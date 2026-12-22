@@ -1,46 +1,92 @@
 name: Publish HarmonyOS Release
 
 on:
+  push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.0.81)'
+        description: 'Release tag to publish (e.g. v0.0.81 or latest)'
         required: true
+        default: 'latest'
         type: string
       overwrite:
         description: 'Overwrite an existing release asset if present'
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: harmony-release-${{ inputs.tag }}
-  cancel-in-progress: false
+  group: harmony-release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
 jobs:
   release-hap:
     name: Build & Publish Unsigned Release HAP
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      TARGET_TAG: ${{ inputs.tag }}
     steps:
-      - name: Validate release tag format
+      - name: Resolve release target
+        id: target
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
-            echo "Invalid release tag '$TARGET_TAG'; expected vX.Y.Z" >&2
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TARGET_TAG="${{ inputs.tag }}"
+            OVERWRITE="${{ inputs.overwrite }}"
+            IS_ROLLING="false"
+            if [[ "$TARGET_TAG" == "latest" ]]; then
+              IS_ROLLING="true"
+              CHECKOUT_REF="main"
+            else
+              CHECKOUT_REF="$TARGET_TAG"
+            fi
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TARGET_TAG="${{ github.ref_name }}"
+            OVERWRITE="true"
+            IS_ROLLING="false"
+            CHECKOUT_REF="${{ github.sha }}"
+          else
+            TARGET_TAG="latest"
+            OVERWRITE="true"
+            IS_ROLLING="true"
+            CHECKOUT_REF="${{ github.sha }}"
+          fi
+
+          if [[ "$TARGET_TAG" != "latest" && ! "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid release tag '$TARGET_TAG'; expected 'latest' or vX.Y.Z" >&2
             exit 1
           fi
+
+          echo "tag=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+          echo "overwrite=${OVERWRITE}" >> "$GITHUB_OUTPUT"
+          echo "is_rolling=${IS_ROLLING}" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=${CHECKOUT_REF}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ steps.target.outputs.checkout_ref }}
+
+      - name: Read HarmonyOS app version metadata
+        id: appver
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("fs");
+            const raw = fs.readFileSync("harmony-app/AppScope/app.json5", "utf8");
+            const nameMatch = raw.match(/versionName["\x27]?\s*:\s*["\x27]([^"\x27]+)["\x27]/);
+            const codeMatch = raw.match(/versionCode["\x27]?\s*:\s*(\d+)/);
+            if (!nameMatch || !codeMatch) {
+              throw new Error("Failed to parse versionName/versionCode from app.json5");
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version_name=${nameMatch[1]}\nversion_code=${codeMatch[1]}\n`);
+          '
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -90,32 +136,68 @@ jobs:
           test -f entry/build/default/outputs/default/entry-default-unsigned.hap
 
       - name: Prepare release artifacts & SHA-256 checksum
+        id: artifact
         shell: bash
+        env:
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+          IS_ROLLING: ${{ steps.target.outputs.is_rolling }}
+          VERSION_NAME: ${{ steps.appver.outputs.version_name }}
+          VERSION_CODE: ${{ steps.appver.outputs.version_code }}
         run: |
           set -euo pipefail
           mkdir -p dist/release
-          HAP_OUT="dist/release/orca-harmony-${TARGET_TAG}-unsigned.hap"
+          if [[ "$IS_ROLLING" == "true" ]]; then
+            HAP_NAME="orca-harmony-v${VERSION_NAME}-b${VERSION_CODE}-unsigned.hap"
+          else
+            HAP_NAME="orca-harmony-${TARGET_TAG}-b${VERSION_CODE}-unsigned.hap"
+          fi
+          HAP_OUT="dist/release/${HAP_NAME}"
           cp harmony-app/entry/build/default/outputs/default/entry-default-unsigned.hap "$HAP_OUT"
-          (cd dist/release && sha256sum "orca-harmony-${TARGET_TAG}-unsigned.hap" > SHA256SUMS.txt)
+          (cd dist/release && sha256sum "$HAP_NAME" > SHA256SUMS.txt)
           cat dist/release/SHA256SUMS.txt
+          echo "hap_name=${HAP_NAME}" >> "$GITHUB_OUTPUT"
+          echo "hap_out=${HAP_OUT}" >> "$GITHUB_OUTPUT"
+
+      - name: Sync rolling latest tag to current commit
+        if: steps.target.outputs.is_rolling == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git tag -f latest HEAD
+          git push --force origin refs/tags/latest
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          OVERWRITE_EXISTING: ${{ inputs.overwrite }}
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+          OVERWRITE_EXISTING: ${{ steps.target.outputs.overwrite }}
+          IS_ROLLING: ${{ steps.target.outputs.is_rolling }}
+          VERSION_NAME: ${{ steps.appver.outputs.version_name }}
+          VERSION_CODE: ${{ steps.appver.outputs.version_code }}
+          HAP_NAME: ${{ steps.artifact.outputs.hap_name }}
+          HAP_OUT: ${{ steps.artifact.outputs.hap_out }}
         shell: bash
         run: |
           set -euo pipefail
-          HAP_OUT="dist/release/orca-harmony-${TARGET_TAG}-unsigned.hap"
           SUMS="dist/release/SHA256SUMS.txt"
           SHA="$(awk '{print $1}' "$SUMS")"
-          cat > /tmp/release-notes.md <<EOF
-          ## Orca HarmonyOS NEXT ${TARGET_TAG}
+          SHORT_SHA="$(git rev-parse --short HEAD)"
 
-          Non-invasive HarmonyOS NEXT build tracking official \`stablyai/orca\` (all 42+ mobile routes bundled, zero upstream edits, zero restricted ACL permissions).
+          if [[ "$IS_ROLLING" == "true" ]]; then
+            RELEASE_TITLE="Orca HarmonyOS NEXT v${VERSION_NAME} (b${VERSION_CODE} · Latest)"
+            HEADER_LINE="## Orca HarmonyOS NEXT v${VERSION_NAME} (Build ${VERSION_CODE} · \`${SHORT_SHA}\`)"
+          else
+            RELEASE_TITLE="Orca HarmonyOS NEXT ${TARGET_TAG}"
+            HEADER_LINE="## Orca HarmonyOS NEXT ${TARGET_TAG} (Build ${VERSION_CODE} · \`${SHORT_SHA}\`)"
+          fi
+
+          cat > /tmp/release-notes.md <<EOF
+          ${HEADER_LINE}
+
+          Automated HarmonyOS NEXT build tracking official \`stablyai/orca\` (all 42+ mobile routes bundled, zero upstream edits, zero restricted ACL permissions).
 
           ### Artifacts
-          - \`orca-harmony-${TARGET_TAG}-unsigned.hap\`
+          - \`${HAP_NAME}\`
           - SHA-256: \`${SHA}\`
 
           ### Install on HarmonyOS NEXT
@@ -127,8 +209,16 @@ jobs:
               echo "Release $TARGET_TAG already exists; re-run with overwrite=true to replace assets." >&2
               exit 1
             fi
+            if [[ "$IS_ROLLING" == "true" ]]; then
+              OLD_ASSETS="$(gh release view "$TARGET_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name')"
+              for asset in $OLD_ASSETS; do
+                if [[ "$asset" != "$HAP_NAME" && "$asset" != "SHA256SUMS.txt" ]]; then
+                  gh release delete-asset "$TARGET_TAG" "$asset" --repo "${{ github.repository }}" --yes || true
+                fi
+              done
+            fi
             gh release upload "$TARGET_TAG" "$HAP_OUT" "$SUMS" --repo "${{ github.repository }}" --clobber
-            gh release edit "$TARGET_TAG" --repo "${{ github.repository }}" --title "Orca HarmonyOS NEXT ${TARGET_TAG}" --notes-file /tmp/release-notes.md --latest
+            gh release edit "$TARGET_TAG" --repo "${{ github.repository }}" --title "$RELEASE_TITLE" --notes-file /tmp/release-notes.md --latest
           else
-            gh release create "$TARGET_TAG" "$HAP_OUT" "$SUMS" --repo "${{ github.repository }}" --title "Orca HarmonyOS NEXT ${TARGET_TAG}" --notes-file /tmp/release-notes.md --latest
+            gh release create "$TARGET_TAG" "$HAP_OUT" "$SUMS" --repo "${{ github.repository }}" --title "$RELEASE_TITLE" --notes-file /tmp/release-notes.md --latest
           fi
