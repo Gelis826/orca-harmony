@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v0.0.81 or latest)'
+        description: 'Release tag to publish (e.g. v0.0.81-hm.1 or latest)'
         required: true
         default: 'latest'
         type: string
@@ -77,6 +77,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node scripts/sync-version.mjs --check
           node -e '
             const fs = require("fs");
             const raw = fs.readFileSync("harmony-app/AppScope/app.json5", "utf8");

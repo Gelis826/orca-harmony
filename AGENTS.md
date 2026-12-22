@@ -11,6 +11,22 @@ This project MUST strictly adhere to the **"Non-Invasive Full-Feature Upstream T
    - `harmony-app/`: HarmonyOS NEXT native shell (`ArkWeb` + virtual HTTPS origin + `@kit.*` system capability bridges + native system-level enhancements such as `ImmersiveTabBar`, `PasteButton`, `PrivacyConsentDialog`, window/safe-area/lifecycle/network management).
 4. **Progressive Compatibility**: Keep `compatibleSdkVersion` at `6.0.2(22)` (HarmonyOS 6.0.2+) and gate newer HarmonyOS APIs (API 23+/24+/26+) behind runtime `deviceInfo.sdkApiVersion` / `canIUse(...)` checks.
 
+## Versioning Policy (版本号规范)
+
+Version source of truth lives in `harmony-version.json` (`upstreamVersion` + `harmonyRevision`), managed via `scripts/sync-version.mjs`:
+
+- **Track Upstream Main Version**: `upstreamVersion` (`major.minor.patch`, e.g. `0.0.81`) always mirrors `orca-upstream/mobile/app.json` (`expo.version`). Never invent an unrelated major/minor/patch version.
+- **Independent HarmonyOS Iteration (`harmonyRevision`)**: Starts at `1` for each upstream version; increments (`1 -> 2 -> 3 ...`, up to `99`) when releasing HarmonyOS shell/adapter updates while upstream version stays unchanged. Resets to `1` automatically whenever `upstreamVersion` advances.
+- **Derived Manifest & Release Formats**:
+  - `harmony-app/AppScope/app.json5` `versionName`: `<upstreamVersion>.<harmonyRevision>` (e.g. `0.0.81.1` — 4-segment pure numeric for 100% Huawei AGC / AppTest compatibility).
+  - `harmony-app/AppScope/app.json5` `versionCode`: `major * 10_000_000 + minor * 100_000 + patch * 100 + harmonyRevision` (e.g. `8101` — strictly monotonic across upstream and HarmonyOS iterations).
+  - `harmony-app/entry/oh-package.json5` `version`: `<upstreamVersion>-hm.<harmonyRevision>` (e.g. `0.0.81-hm.1` — valid 3-segment SemVer for `ohpm`).
+  - GitHub Release tag & artifact name: `v<upstreamVersion>-hm.<harmonyRevision>` (e.g. `v0.0.81-hm.1`, `orca-harmony-v0.0.81-hm.1-unsigned.hap`).
+- **Commands**:
+  - After syncing upstream: `node scripts/sync-version.mjs`
+  - For a new HarmonyOS-only release on the same upstream version: `node scripts/sync-version.mjs --bump`
+  - Verify consistency: `node scripts/sync-version.mjs --check`
+
 ## Mandatory Post-Change Workflow (Build, Sign & Install)
 
 Every time code under `web-adapter/` or `harmony-app/` is modified, **always** run the full rebuild, verification, packaging, signing, and device installation pipeline before finishing:

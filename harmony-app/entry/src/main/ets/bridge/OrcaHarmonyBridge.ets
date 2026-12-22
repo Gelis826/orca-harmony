@@ -23,8 +23,8 @@ import { SystemBridge } from './SystemBridge';
 const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
 const BRIDGE_VERSION = '1.0.0';
-const FALLBACK_APP_VERSION = '0.0.81';
-const FALLBACK_BUILD_NUMBER = '45';
+const FALLBACK_APP_VERSION = '0.0.81.1';
+const FALLBACK_BUILD_NUMBER = '8101';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
 
 interface WriteTextParams {

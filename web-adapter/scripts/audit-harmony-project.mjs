@@ -85,9 +85,33 @@ function verifyMediaIcon(mediaDir, mediaRef, label) {
   fail(`Missing ${label}: ${name}.png or ${name}.json`)
 }
 
-// 2. Validate AppScope & module.json5 references
+// 2. Validate AppScope & module.json5 references + version consistency
 const appJson = JSON.parse(readFileSync(join(harmonyRoot, 'AppScope/app.json5'), 'utf8'))
 verifyMediaIcon(join(harmonyRoot, 'AppScope/resources/base/media'), appJson.app.icon, 'AppScope icon')
+
+const versionFilePath = join(projectRoot, 'harmony-version.json')
+if (existsSync(versionFilePath)) {
+  const hmVer = JSON.parse(readFileSync(versionFilePath, 'utf8'))
+  const m = String(hmVer.upstreamVersion || '').match(/^(\d+)\.(\d+)\.(\d+)$/)
+  const rev = Number(hmVer.harmonyRevision)
+  if (!m || !Number.isInteger(rev) || rev < 1 || rev > 99) {
+    fail(`Invalid harmony-version.json: ${JSON.stringify(hmVer)}`)
+  } else {
+    const expectedName = `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}.${rev}`
+    const expectedCode = Number(m[1]) * 10_000_000 + Number(m[2]) * 100_000 + Number(m[3]) * 100 + rev
+    const expectedOhpm = `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}-hm.${rev}`
+    const entryOhPkg = JSON.parse(readFileSync(join(harmonyRoot, 'entry/oh-package.json5'), 'utf8'))
+    if (appJson.app.versionName !== expectedName || appJson.app.versionCode !== expectedCode) {
+      fail(
+        `AppScope version mismatch: got ${appJson.app.versionName} (${appJson.app.versionCode}), expected ${expectedName} (${expectedCode})`
+      )
+    } else if (entryOhPkg.version !== expectedOhpm) {
+      fail(`entry/oh-package.json5 version mismatch: got ${entryOhPkg.version}, expected ${expectedOhpm}`)
+    } else {
+      ok(`Version policy synchronized: ${expectedName} (code=${expectedCode}, ohpm=${expectedOhpm})`)
+    }
+  }
+}
 
 const entryMain = join(harmonyRoot, 'entry/src/main')
 const modRaw = readFileSync(join(entryMain, 'module.json5'), 'utf8')

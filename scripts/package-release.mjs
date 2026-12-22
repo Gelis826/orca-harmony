@@ -40,15 +40,25 @@ function runChecked(cmd, args, options = {}) {
 
 function readVersions() {
   const appJson = JSON.parse(readFileSync(join(harmonyDir, 'AppScope/app.json5'), 'utf8'))
-  const upstreamPkgPath = join(projectRoot, 'orca-upstream/package.json')
-  const upstreamVersion = existsSync(upstreamPkgPath)
-    ? JSON.parse(readFileSync(upstreamPkgPath, 'utf8')).version
+  const hmVerPath = join(projectRoot, 'harmony-version.json')
+  const hmVer = existsSync(hmVerPath)
+    ? JSON.parse(readFileSync(hmVerPath, 'utf8'))
+    : { upstreamVersion: '0.0.81', harmonyRevision: 1 }
+  const upstreamDesktopPkgPath = join(projectRoot, 'orca-upstream/package.json')
+  const upstreamDesktopVersion = existsSync(upstreamDesktopPkgPath)
+    ? JSON.parse(readFileSync(upstreamDesktopPkgPath, 'utf8')).version
     : 'unknown'
+  const versionName = appJson.app?.versionName || `${hmVer.upstreamVersion}.${hmVer.harmonyRevision}`
+  const versionCode = appJson.app?.versionCode || 8101
+  const releaseTag = `v${hmVer.upstreamVersion}-hm.${hmVer.harmonyRevision}`
   return {
-    versionName: appJson.app?.versionName || '0.0.81',
-    versionCode: appJson.app?.versionCode || 45,
+    versionName,
+    versionCode,
     bundleName: appJson.app?.bundleName || 'dev.orca.hm',
-    upstreamVersion
+    upstreamMobileVersion: hmVer.upstreamVersion,
+    harmonyRevision: hmVer.harmonyRevision,
+    releaseTag,
+    upstreamDesktopVersion
   }
 }
 
@@ -103,9 +113,17 @@ function main() {
     throw new Error(`No *unsigned.hap found in ${outputDir}`)
   }
 
-  const { versionName, versionCode, bundleName, upstreamVersion } = readVersions()
+  const {
+    versionName,
+    versionCode,
+    bundleName,
+    upstreamMobileVersion,
+    harmonyRevision,
+    releaseTag,
+    upstreamDesktopVersion
+  } = readVersions()
   mkdirSync(distDir, { recursive: true })
-  const releaseFileName = `orca-harmony-v${versionName}-b${versionCode}-unsigned.hap`
+  const releaseFileName = `orca-harmony-${releaseTag}-unsigned.hap`
   const releaseHapPath = join(distDir, releaseFileName)
   copyFileSync(join(outputDir, hapName), releaseHapPath)
 
@@ -116,13 +134,14 @@ function main() {
   writeFileSync(join(distDir, 'SHA256SUMS.txt'), `${sha256}  ${releaseFileName}\n`, 'utf8')
 
   const releaseNotes = [
-    `# Orca HarmonyOS NEXT v${versionName} (build ${versionCode})`,
+    `# Orca HarmonyOS ${releaseTag} (${versionName}, build ${versionCode})`,
     '',
-    `Unofficial community HarmonyOS NEXT (API 12+) companion build synchronized with upstream [\`stablyai/orca\`](https://github.com/stablyai/orca) \`v${upstreamVersion}\`.`,
+    `Unofficial community HarmonyOS 6 (API 22+ / \`6.0.2(22)\`) companion build synchronized with upstream [\`stablyai/orca\`](https://github.com/stablyai/orca) Mobile \`v${upstreamMobileVersion}\` (Desktop \`v${upstreamDesktopVersion}\`, HarmonyOS revision #${harmonyRevision}).`,
     '',
     '## Artifact',
     `- **File**: \`${releaseFileName}\` (${sizeMb} MB)`,
     `- **Bundle Name**: \`${bundleName}\``,
+    `- **Version**: \`${versionName}\` (\`versionCode: ${versionCode}\`)`,
     `- **SHA-256**: \`${sha256}\``,
     '',
     '## Highlights',
