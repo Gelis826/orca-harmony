@@ -1,5 +1,9 @@
 import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
-import { registerVirtualFileBytes } from './expo-file-system'
+import {
+  base64ToBytes,
+  registerRemoteVirtualFile,
+  registerVirtualFileBytes
+} from './expo-file-system'
 
 export interface DocumentPickerOptions {
   type?: string | string[]
@@ -17,19 +21,6 @@ export interface DocumentPickerAsset {
 export interface DocumentPickerResult {
   canceled: boolean
   assets: DocumentPickerAsset[] | null
-}
-
-function base64ToBytes(b64: string): Uint8Array {
-  if (typeof Buffer !== 'undefined') {
-    const buf = Buffer.from(b64, 'base64')
-    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
-  }
-  const binary = atob(b64)
-  const out = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i)
-  }
-  return out
 }
 
 function pickDocumentsViaBrowserInput(
@@ -104,6 +95,11 @@ export async function getDocumentAsync(
     const assets: DocumentPickerAsset[] = result.assets.map((asset) => {
       if (asset.base64) {
         registerVirtualFileBytes(asset.uri, base64ToBytes(asset.base64))
+      } else {
+        registerRemoteVirtualFile(asset.uri, {
+          size: asset.size,
+          mimeType: asset.mimeType
+        })
       }
       return {
         uri: asset.uri,

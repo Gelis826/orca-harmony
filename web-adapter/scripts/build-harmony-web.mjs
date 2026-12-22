@@ -307,7 +307,6 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/platform/media-picking/media-picker',
   'src/platform/shell-storage/shell-storage',
   'src/platform/speech/on-device-speech',
-  'src/session/native-chat/visual/use-mobile-native-chat-visual-frame-grant',
   'src/terminal/session/accessory-keys/shell-terminal-key-rail',
   'src/terminal/session/accessory-keys/terminal-in-installed-app',
   'src/terminal/session/streaming/terminal-snapshot-byte-budget',
@@ -316,6 +315,10 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
 
 // Specific upstream source modules replaced by our HarmonyOS bridge shims
 export const HARMONY_SOURCE_OVERRIDES = new Map([
+  [
+    'src/navigation/use-open-host-stack-route',
+    resolve(adapterDir, 'src/shims/harmony-open-host-stack-route.ts')
+  ],
   [
     'src/navigation/use-back-claim',
     resolve(adapterDir, 'src/shims/harmony-back-claim.ts')
@@ -357,8 +360,32 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-new-workspace-overlay.tsx')
   ],
   [
+    'src/layout/side-safe-area',
+    resolve(adapterDir, 'src/shims/harmony-side-safe-area.tsx')
+  ],
+  [
     'src/platform/keyboard/keyboard-occlusion',
     resolve(adapterDir, 'src/shims/harmony-keyboard-occlusion.ts')
+  ],
+  [
+    'src/platform/keyboard/keyboard-close-blur',
+    resolve(adapterDir, 'src/shims/harmony-keyboard-close-blur.ts')
+  ],
+  [
+    'src/platform/host-os',
+    resolve(adapterDir, 'src/shims/harmony-host-os.ts')
+  ],
+  [
+    'src/platform/text-input/live-input-composing-range',
+    resolve(adapterDir, 'src/shims/harmony-live-input-composing-range.ts')
+  ],
+  [
+    'src/platform/text-selection/inline-text-selection',
+    resolve(adapterDir, 'src/shims/harmony-inline-text-selection.ts')
+  ],
+  [
+    'src/session/native-chat/visual/use-mobile-native-chat-visual-frame-grant',
+    resolve(adapterDir, 'src/shims/harmony-visual-frame-grant.ts')
   ],
   [
     'src/home/tabs/MobileHomeTabBar',
@@ -371,6 +398,14 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
   [
     'src/components/nav-bar/BottomSearchBar',
     resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
+  ],
+  [
+    'src/diagnostics/mobile-feedback-post',
+    resolve(adapterDir, 'src/shims/harmony-mobile-feedback-post.ts')
+  ],
+  [
+    'src/bots/shared-agents/phone-shared-agent-cloud',
+    resolve(adapterDir, 'src/shims/harmony-phone-shared-agent-cloud.ts')
   ],
   [
     'modules/orca-gzip-utf8-codec/src/index',
@@ -413,10 +448,13 @@ export const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
   'src/host-credentials/mobile-relay-credential-bundle',
   'src/transport/relay/mobile-relay-direct-upgrade-journal',
   'src/diagnostics/connection/connection-revival-triggers',
+  'src/diagnostics/native-diagnostics-operations',
+  'src/diagnostics/use-troubleshoot-diagnostics',
   'src/host-credentials/host-device-key-store',
   'src/pairing/mobile-device-key-registration',
   'src/pairing/mobile-host-device-key-migration',
-  'src/host-credentials/reported-device-label-store'
+  'src/host-credentials/reported-device-label-store',
+  'src/query/native-query-persistence'
 ])
 
 const HARMONY_TRANSPORT_RN_SHIM = resolve(adapterDir, 'src/shims/harmony-transport-react-native.ts')
@@ -544,7 +582,7 @@ function normalizeMobileRelativeStem(absPath) {
   if (rel.startsWith('..')) {
     return null
   }
-  return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
+  return rel.replace(/\.(tsx?|jsx?)$/, '').replace(/\.web$/, '')
 }
 
 async function viaDependency(build, via, dependency) {
@@ -743,10 +781,16 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         loader: 'js'
       }))
 
-      // 6. Suppress expo-router dev sitemap
+      // 6. Suppress expo-router dev sitemap & pass through HarmonySafeAreaWrapper insets
       build.onResolve({ filter: /^\.\/views\/Sitemap$/ }, (args) => {
         if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
           return { path: resolve(mobileDir, 'web-entry/expo-router-sitemap.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/SafeAreaProvider$/ }, (args) => {
+        if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-expo-safe-area-provider.tsx') }
         }
         return undefined
       })
@@ -756,7 +800,7 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         path: resolve(adapterDir, 'src/shims/reanimated-harmony.mjs')
       }))
       build.onResolve({ filter: /^react-native-gesture-handler$/ }, () => ({
-        path: resolve(mobileDir, 'web-entry/gesture-handler-page.mjs')
+        path: resolve(adapterDir, 'src/shims/gesture-handler-harmony.mjs')
       }))
       build.onResolve({ filter: /^\.\/exports\/AppState$/ }, (args) => {
         if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
@@ -770,9 +814,57 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         }
         return undefined
       })
+      build.onResolve({ filter: /^\.\/exports\/Linking$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-linking.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/Alert$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-alert.ts') }
+        }
+        return undefined
+      })
       build.onResolve({ filter: /^\.\/exports\/Modal$/ }, (args) => {
         if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
           return { path: resolve(adapterDir, 'src/shims/harmony-modal.tsx') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/ModalFocusTrap$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]exports[\\/]Modal[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-modal-focus-trap.tsx') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/KeyboardAvoidingView$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-keyboard-avoiding-view.tsx') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/AccessibilityInfo$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-accessibility-info.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/Keyboard$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-keyboard.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/Share$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-share.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /(?:^\.|\.\.)\/exports\/RefreshControl$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-refresh-control.tsx') }
         }
         return undefined
       })
@@ -903,6 +995,46 @@ function createBuildOptions(
         mobileDir,
         'src/components/nav-bar/BottomSearchBar.tsx'
       ),
+      '@orca-upstream-host-stack-navigation': resolve(
+        mobileDir,
+        'src/navigation/host-stack-navigation.ts'
+      ),
+      '@orca-upstream-page-device-store': resolve(
+        mobileDir,
+        'src/mobile-web-shell/bridge/page-storage/page-device-store.ts'
+      ),
+      '@orca-upstream-device-store': resolve(
+        mobileDir,
+        'src/device-store/device-store.ts'
+      ),
+      '@orca-upstream-host-client-hooks': resolve(
+        mobileDir,
+        'src/transport/connection/host-client-hooks.ts'
+      ),
+      '@orca-upstream-workspace-execution-host': resolve(
+        mobileDir,
+        'src/navigation/workspace-execution-host.ts'
+      ),
+      '@orca-upstream-execution-host-scoped-rpc': resolve(
+        mobileDir,
+        'src/worktree/execution-hosts/execution-host-scoped-rpc-client.ts'
+      ),
+      '@orca-upstream-mobile-file-media-download': resolve(
+        mobileDir,
+        'src/files/media/mobile-file-media-download.ts'
+      ),
+      '@orca-upstream-mobile-chat-attachment-read': resolve(
+        mobileDir,
+        'src/files/attachments/mobile-chat-attachment-read.ts'
+      ),
+      '@orca-upstream-attachment-paged-read': resolve(
+        upstreamRoot,
+        'src/shared/agent-session/agent-session-attachment-paged-read.ts'
+      ),
+      '@orca-upstream-connector-share-contract': resolve(
+        upstreamRoot,
+        'src/shared/connector-share-contract.ts'
+      ),
       '@rnw-modal-original': resolve(
         mobileNodeModules,
         'react-native-web/dist/exports/Modal/index.js'
@@ -1013,6 +1145,94 @@ function assertTransportPlatformInjection(metafile) {
   }
 }
 
+function assertCoreShimInjection(metafile) {
+  const allInputKeys = Object.keys(metafile.inputs).map((k) => k.replace(/\\/g, '/'))
+  const requiredShims = [
+    'web-adapter/src/shims/harmony-open-host-stack-route.ts',
+    'web-adapter/src/shims/harmony-linking.ts',
+    'web-adapter/src/shims/harmony-alert.ts',
+    'web-adapter/src/shims/harmony-host-os.ts',
+    'web-adapter/src/shims/harmony-live-input-composing-range.ts',
+    'web-adapter/src/shims/harmony-inline-text-selection.ts',
+    'web-adapter/src/shims/harmony-visual-frame-grant.ts',
+    'web-adapter/src/shims/harmony-document-opener.ts',
+    'web-adapter/src/shims/harmony-file-sharer.ts',
+    'web-adapter/src/shims/harmony-keyboard-avoiding-view.tsx',
+    'web-adapter/src/shims/harmony-accessibility-info.ts',
+    'web-adapter/src/shims/harmony-keyboard.ts',
+    'web-adapter/src/shims/harmony-share.ts',
+    'web-adapter/src/shims/harmony-refresh-control.tsx',
+    'web-adapter/src/shims/gesture-handler-harmony.mjs',
+    'web-adapter/src/shims/harmony-keyboard-close-blur.ts',
+    'web-adapter/src/shims/harmony-mobile-feedback-post.ts',
+    'web-adapter/src/shims/harmony-phone-shared-agent-cloud.ts',
+    'web-adapter/src/shims/harmony-side-safe-area.tsx',
+    'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
+    'web-adapter/src/shims/harmony-modal-focus-trap.tsx'
+  ]
+  for (const suffix of requiredShims) {
+    if (!allInputKeys.some((k) => k.endsWith(suffix))) {
+      throw new Error(`[build-harmony-web] Missing required HarmonyOS shim in bundle: ${suffix}`)
+    }
+  }
+
+  const forbiddenLeaks = [
+    'src/navigation/use-open-host-stack-route.ts',
+    'src/platform/host-os.web.ts',
+    'src/platform/text-input/live-input-composing-range.ts',
+    'src/platform/text-selection/inline-text-selection.ts',
+    'src/platform/keyboard/keyboard-close-blur.ts',
+    'src/session/native-chat/visual/use-mobile-native-chat-visual-frame-grant.ts',
+    'react-native-web/dist/exports/Linking/index.js',
+    'react-native-web/dist/exports/Alert/index.js',
+    'react-native-web/dist/exports/KeyboardAvoidingView/index.js',
+    'react-native-web/dist/exports/AccessibilityInfo/index.js',
+    'react-native-web/dist/exports/Keyboard/index.js',
+    'react-native-web/dist/exports/Share/index.js',
+    'react-native-web/dist/exports/RefreshControl/index.js'
+  ]
+  for (const suffix of forbiddenLeaks) {
+    const leaked = allInputKeys.filter((k) => k.endsWith(suffix))
+    if (leaked.length > 0) {
+      throw new Error(`[build-harmony-web] Unshimmed module leaked into bundle: ${leaked.join(', ')}`)
+    }
+  }
+
+  // Verify Round 2 bundle-level shims (RNGH v3 wrapper + Celia keyboard close-blur override) are wired
+  const expectedBundleShimSuffixes = [
+    'web-adapter/src/shims/gesture-handler-harmony.mjs',
+    'web-adapter/src/shims/harmony-keyboard-close-blur.ts'
+  ]
+  for (const shimSuffix of expectedBundleShimSuffixes) {
+    if (!allInputKeys.some((k) => k.endsWith(shimSuffix))) {
+      throw new Error(`[build-harmony-web] Bundle did not wire required shim ${shimSuffix}`)
+    }
+  }
+
+  // Verify RN shims wire cleanly through react-native-web/dist/index.js
+  const rnwIndexKey = allInputKeys.find((k) => k.endsWith('react-native-web/dist/index.js'))
+  if (!rnwIndexKey) {
+    throw new Error('[build-harmony-web] Missing react-native-web/dist/index.js in bundle')
+  }
+  const rnwImports = (metafile.inputs[rnwIndexKey]?.imports ?? []).map((i) =>
+    i.path.replace(/\\/g, '/')
+  )
+  const expectedRnwShimSuffixes = [
+    'web-adapter/src/shims/harmony-linking.ts',
+    'web-adapter/src/shims/harmony-alert.ts',
+    'web-adapter/src/shims/harmony-keyboard-avoiding-view.tsx',
+    'web-adapter/src/shims/harmony-accessibility-info.ts',
+    'web-adapter/src/shims/harmony-keyboard.ts',
+    'web-adapter/src/shims/harmony-share.ts',
+    'web-adapter/src/shims/harmony-refresh-control.tsx'
+  ]
+  for (const shimSuffix of expectedRnwShimSuffixes) {
+    if (!rnwImports.some((p) => p.endsWith(shimSuffix))) {
+      throw new Error(`[build-harmony-web] react-native-web/dist/index.js did not wire ${shimSuffix}`)
+    }
+  }
+}
+
 function stripRepeatedBanner(metafile, outputFiles) {
   const prefix = Buffer.from(`${HARMONY_BANNER}\n`, 'utf8')
   const importing = new Set(
@@ -1080,6 +1300,7 @@ async function main() {
   }
   assertNoZodLocaleTables(result.metafile)
   assertTransportPlatformInjection(result.metafile)
+  assertCoreShimInjection(result.metafile)
 
   const finalEntryPath = Object.keys(result.metafile.outputs).find(
     (output) => basename(output) === 'entry.js'
@@ -1127,7 +1348,7 @@ async function main() {
     '<title>Orca</title>\n' +
     `${MOBILE_WEB_APP_ROOT_RESET}\n` +
     `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
-    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}</style>\n' +
+    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}</style>\n' +
     `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
     '</head>\n' +
     '<body>\n' +
@@ -1137,6 +1358,56 @@ async function main() {
     '</html>\n'
 
   await writeFile(join(outDir, 'index.html'), html, 'utf8')
+
+  // Upstream opaque-origin subframe host document for `::orca-visual` inline interactive HTML visuals.
+  // Served by ArkWeb at `/chat-visual-frame` with the strict upstream sandbox CSP.
+  const chatVisualFrameHtml =
+    '<!doctype html>\n' +
+    '<html>\n' +
+    '<head>\n' +
+    '<meta charset="utf-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
+    '<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;border:0;width:100%;height:100%;background:transparent}</style>\n' +
+    '</head>\n' +
+    '<body>\n' +
+    '<script>\n' +
+    '(function () {\n' +
+    "'use strict'\n" +
+    'var host = window.parent\n' +
+    'var frame = null\n' +
+    "window.addEventListener('message', function (event) {\n" +
+    '  if (event.source !== host) return\n' +
+    '  if (frame) {\n' +
+    "    if (frame.contentWindow) frame.contentWindow.postMessage(event.data, '*')\n" +
+    '    return\n' +
+    '  }\n' +
+    '  var data = event.data\n' +
+    "  if (!data || data.type !== 'orca-visual-document' || typeof data.html !== 'string') return\n" +
+    "  frame = document.createElement('iframe')\n" +
+    "  frame.setAttribute('sandbox', 'allow-scripts')\n" +
+    "  frame.setAttribute('referrerpolicy', 'no-referrer')\n" +
+    '  frame.setAttribute(\'allow\', "camera \'none\'; microphone \'none\'; geolocation \'none\'; clipboard-read \'none\'; clipboard-write \'none\'; display-capture \'none\'")\n' +
+    "  if (typeof data.title === 'string') frame.setAttribute('title', data.title)\n" +
+    '  frame.srcdoc = data.html\n' +
+    '  document.body.appendChild(frame)\n' +
+    '})\n' +
+    '})()\n' +
+    '</script>\n' +
+    '</body>\n' +
+    '</html>\n'
+
+  await writeFile(join(outDir, 'chat-visual-frame.html'), chatVisualFrameHtml, 'utf8')
+
+  const bootStaticScripts = manifestAssets
+    .filter((a) => isScriptOutput(a.path) && closureBasenames.has(basename(a.path)))
+    .sort((a, b) => {
+      if (a.path === `assets/${entryFileName}`) return -1
+      if (b.path === `assets/${entryFileName}`) return 1
+      return b.bytes - a.bytes
+    })
+    .slice(0, 4)
+    .map((a) => a.path)
+
   const manifest = {
     schemaVersion: 2,
     builtAt: new Date().toISOString(),
@@ -1146,6 +1417,7 @@ async function main() {
     reactCompilerEnabled: Boolean(reactCompilerPlugin),
     routes: routes.map((r) => r.key),
     entry: `./assets/${entryFileName}`,
+    entryStaticPaths: bootStaticScripts,
     entryStaticBytes,
     assetCount: manifestAssets.length,
     totalBytes,

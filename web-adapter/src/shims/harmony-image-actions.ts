@@ -1,21 +1,15 @@
 import { useCallback } from 'react'
+import {
+  ImageActionRefusedError,
+  type ImageAction,
+  type ImageActionRefusal,
+  type ImageActionsFor
+} from '../../../orca-upstream/mobile/src/platform/image-actions/image-actions-contract'
+import type { BridgeImageOperation as ImageOperation } from '../../../orca-upstream/mobile/src/mobile-web-shell/bridge/native-capabilities/bridge-image-verbs'
 import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 
-export type ImageActionRefusal = 'photos-access-denied' | 'too-large'
-
-export class ImageActionRefusedError extends Error {
-  readonly reason: ImageActionRefusal
-
-  constructor(reason: ImageActionRefusal, message: string) {
-    super(message)
-    this.name = 'ImageActionRefusedError'
-    this.reason = reason
-  }
-}
-
-export type ImageOperation = 'copy' | 'save' | 'share'
-export type ImageAction = (operation: ImageOperation) => Promise<void>
-export type ImageActionsFor = (uri: string) => ImageAction | null
+export { ImageActionRefusedError }
+export type { ImageAction, ImageActionRefusal, ImageActionsFor, ImageOperation }
 
 function parseDataUri(uri: string): { mimeType: string; base64: string } | null {
   const match = /^data:([^;,]+);base64,(.+)$/i.exec(uri)

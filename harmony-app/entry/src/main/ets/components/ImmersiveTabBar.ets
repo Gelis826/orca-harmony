@@ -59,6 +59,8 @@ export struct ImmersiveTabBar {
   onTabPress: (tabId: string) => void = () => {};
 
   private tabsController: HdsTabsController = new HdsTabsController();
+  private lastWillChangeIndex: number = -1;
+  private lastWillChangeAtMs: number = 0;
   @State currentIndex: number = 0;
 
   aboutToAppear(): void {
@@ -171,6 +173,8 @@ export struct ImmersiveTabBar {
         if (!target) {
           return false;
         }
+        this.lastWillChangeIndex = comingIndex;
+        this.lastWillChangeAtMs = Date.now();
         if (target.id === 'more') {
           this.onTabPress('more');
           return false;
@@ -185,6 +189,13 @@ export struct ImmersiveTabBar {
         }
         const target = this.tabs[index];
         if (!target) {
+          return;
+        }
+        if (
+          index === this.lastWillChangeIndex &&
+          Date.now() - this.lastWillChangeAtMs < 250
+        ) {
+          this.lastWillChangeIndex = -1;
           return;
         }
         if (index === this.currentIndex) {
@@ -206,6 +217,7 @@ export struct ImmersiveTabBar {
                 if (item.badge > 0) {
                   Text(formatBadgeText(item.badge))
                     .fontSize(9.5)
+                    .maxFontScale(1.2)
                     .fontWeight(FontWeight.Bold)
                     .fontColor('#FFFFFF')
                     .backgroundColor('#E12D33')

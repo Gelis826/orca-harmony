@@ -121,9 +121,13 @@ export function emitHarmonyEvent<K extends HarmonyEventName>(
   payload: HarmonyEventMap[K]
 ): void {
   if (event === 'safeAreaChange' && cachedInitialState) {
+    const nextInsets = payload as HarmonySafeAreaInsets
     cachedInitialState = {
       ...cachedInitialState,
-      safeAreaInsets: payload as HarmonySafeAreaInsets
+      safeAreaInsets: nextInsets,
+      ...(typeof nextInsets.nativeBottom === 'number'
+        ? { nativeBottomInset: nextInsets.nativeBottom }
+        : {})
     }
   } else if (event === 'keyboardHeightChange' && cachedInitialState) {
     cachedInitialState = {
@@ -220,7 +224,11 @@ export function getHarmonyInitialState(): HarmonyInitialState {
           type: 'WIFI'
         },
         filesDir: parsed.filesDir ?? 'file:///harmony-sandbox/files',
-        cacheDir: parsed.cacheDir ?? 'file:///harmony-sandbox/cache'
+        cacheDir: parsed.cacheDir ?? 'file:///harmony-sandbox/cache',
+        nativeBottomInset:
+          typeof parsed.nativeBottomInset === 'number'
+            ? parsed.nativeBottomInset
+            : parsed.safeAreaInsets?.nativeBottom ?? 0
       }
       return cachedInitialState
     } catch (error) {

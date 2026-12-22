@@ -46,6 +46,21 @@ export interface CameraViewProps extends ViewProps {
   onBarcodeScanned?: (result: BarcodeScanningResult) => void
 }
 
+// Track whether ScanKit was already auto-launched for the current route visit so closing a sibling
+// Paste modal (which unmounts/remounts CameraView inside pair-scan.tsx) never force-reopens ScanKit.
+let autoLaunchedRouteKey: string | null = null
+
+function currentCameraRouteKey(): string {
+  if (typeof window !== 'undefined' && window.location) {
+    return `${window.location.pathname}${window.location.search}`
+  }
+  return '/pair-scan'
+}
+
+export function __resetCameraAutoLaunchForTests(): void {
+  autoLaunchedRouteKey = null
+}
+
 /**
  * On HarmonyOS NEXT, triggers the system ScanKit QR scanner (`scanBarcode.startScanForResult`)
  * and forwards the decoded QR string to `onBarcodeScanned`.
@@ -53,9 +68,14 @@ export interface CameraViewProps extends ViewProps {
  */
 export function CameraView({ onBarcodeScanned, style, children }: CameraViewProps) {
   const scanningRef = useRef(false)
-  const [scanMessage, setScanMessage] = useState<string>(
-    isRunningInHarmonyOS() ? '正在启动华为扫一扫…' : '浏览器预览模式：请点击下方“粘贴配对码”'
-  )
+  const routeKey = currentCameraRouteKey()
+  const alreadyAutoLaunched = autoLaunchedRouteKey === routeKey
+  const [scanMessage, setScanMessage] = useState<string>(() => {
+    if (!isRunningInHarmonyOS()) {
+      return '浏览器预览模式：请点击下方“粘贴配对码”'
+    }
+    return alreadyAutoLaunched ? '点击下方按钮重新打开华为扫一扫' : '正在启动华为扫一扫…'
+  })
 
   const launchHarmonyScan = useCallback(async () => {
     if (scanningRef.current || !onBarcodeScanned) {
@@ -70,6 +90,7 @@ export function CameraView({ onBarcodeScanned, style, children }: CameraViewProp
     try {
       const result = await invokeHarmonyAsync('scan.qrCode', {}, 120_000)
       if (!result.canceled && result.data) {
+        autoLaunchedRouteKey = null
         onBarcodeScanned({ type: 'qr', data: result.data })
       } else {
         setScanMessage('已取消扫码，点击重新打开扫一扫')
@@ -84,10 +105,28 @@ export function CameraView({ onBarcodeScanned, style, children }: CameraViewProp
   }, [onBarcodeScanned])
 
   useEffect(() => {
-    if (isRunningInHarmonyOS() && onBarcodeScanned) {
-      void launchHarmonyScan()
+    if (!isRunningInHarmonyOS() || !onBarcodeScanned) {
+      return
     }
+    const key = currentCameraRouteKey()
+    if (autoLaunchedRouteKey === key) {
+      return
+    }
+    autoLaunchedRouteKey = key
+    void launchHarmonyScan()
   }, [launchHarmonyScan, onBarcodeScanned])
+
+  useEffect(() => {
+    const key = currentCameraRouteKey()
+    return () => {
+      // Clear auto-launch guard once navigation leaves this route so a future visit auto-launches.
+      setTimeout(() => {
+        if (currentCameraRouteKey() !== key && autoLaunchedRouteKey === key) {
+          autoLaunchedRouteKey = null
+        }
+      }, 0)
+    }
+  }, [])
 
   return (
     <View style={[styles.container, style]}>

@@ -1,5 +1,11 @@
 import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
-import { registerVirtualFileBytes } from './expo-file-system'
+import type { HarmonyPickedMediaAsset } from '../bridge/harmony-bridge-protocol'
+import {
+  base64ToBytes,
+  bytesToBase64,
+  registerRemoteVirtualFile,
+  registerVirtualFileBytes
+} from './expo-file-system'
 
 export enum UIImagePickerPreferredAssetRepresentationMode {
   Automatic = 'automatic',
@@ -32,20 +38,53 @@ export interface ImagePickerResult {
   assets: ImagePickerAsset[] | null
 }
 
-function base64ToBytes(b64: string): Uint8Array {
-  if (typeof Buffer !== 'undefined') {
-    const buf = Buffer.from(b64, 'base64')
-    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+async function fetchStreamedAssetBase64(uri: string): Promise<string | null> {
+  try {
+    const res = await fetch(uri)
+    if (!res.ok) {
+      return null
+    }
+    return bytesToBase64(new Uint8Array(await res.arrayBuffer()))
+  } catch {
+    return null
   }
-  const binary = atob(b64)
-  const out = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i += 1) {
-    out[i] = binary.charCodeAt(i)
-  }
-  return out
 }
 
-function pickImagesViaBrowserInput(options: ImagePickerOptions): Promise<ImagePickerResult> {
+async function mapHarmonyMediaAssets(
+  nativeAssets: HarmonyPickedMediaAsset[],
+  includeBase64: boolean
+): Promise<ImagePickerAsset[]> {
+  const mapped: ImagePickerAsset[] = []
+  for (const asset of nativeAssets) {
+    if (asset.base64) {
+      registerVirtualFileBytes(asset.uri, base64ToBytes(asset.base64))
+    } else {
+      registerRemoteVirtualFile(asset.uri, {
+        size: asset.size,
+        mimeType: asset.mimeType
+      })
+    }
+    let b64: string | null = null
+    if (includeBase64) {
+      b64 = asset.base64 || (await fetchStreamedAssetBase64(asset.uri))
+    }
+    mapped.push({
+      uri: asset.uri,
+      width: asset.width ?? 0,
+      height: asset.height ?? 0,
+      fileName: asset.name,
+      fileSize: asset.size,
+      mimeType: asset.mimeType,
+      base64: b64
+    })
+  }
+  return mapped
+}
+
+function pickImagesViaBrowserInput(
+  options: ImagePickerOptions,
+  captureCamera = false
+): Promise<ImagePickerResult> {
   if (typeof document === 'undefined') {
     return Promise.resolve({ canceled: true, assets: null })
   }
@@ -53,7 +92,10 @@ function pickImagesViaBrowserInput(options: ImagePickerOptions): Promise<ImagePi
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = 'image/*'
-    input.multiple = Boolean(options.allowsMultipleSelection)
+    input.multiple = !captureCamera && Boolean(options.allowsMultipleSelection)
+    if (captureCamera) {
+      input.setAttribute('capture', 'environment')
+    }
     input.style.display = 'none'
     document.body.appendChild(input)
 
@@ -72,7 +114,7 @@ function pickImagesViaBrowserInput(options: ImagePickerOptions): Promise<ImagePi
         finish({ canceled: true, assets: null })
         return
       }
-      const limit = options.allowsMultipleSelection ? (options.selectionLimit ?? 10) : 1
+      const limit = !captureCamera && options.allowsMultipleSelection ? (options.selectionLimit ?? 10) : 1
       const assets: ImagePickerAsset[] = []
       for (const file of files.slice(0, limit)) {
         const bytes = new Uint8Array(await file.arrayBuffer())
@@ -84,7 +126,8 @@ function pickImagesViaBrowserInput(options: ImagePickerOptions): Promise<ImagePi
           height: 0,
           fileName: file.name,
           fileSize: bytes.byteLength,
-          mimeType: file.type || 'image/jpeg'
+          mimeType: file.type || 'image/jpeg',
+          base64: options.base64 ? bytesToBase64(bytes) : null
         })
       }
       finish({ canceled: false, assets })
@@ -116,27 +159,22 @@ export async function launchImageLibraryAsync(
     if (result.canceled || !result.assets.length) {
       return { canceled: true, assets: null }
     }
-    const assets: ImagePickerAsset[] = result.assets.map((asset) => {
-      if (asset.base64) {
-        registerVirtualFileBytes(asset.uri, base64ToBytes(asset.base64))
-      }
-      return {
-        uri: asset.uri,
-        width: asset.width ?? 0,
-        height: asset.height ?? 0,
-        fileName: asset.name,
-        fileSize: asset.size,
-        mimeType: asset.mimeType,
-        base64: options.base64 ? (asset.base64 ?? null) : null
-      }
-    })
+    const assets = await mapHarmonyMediaAssets(result.assets, Boolean(options.base64))
     return { canceled: false, assets }
   }
-  return pickImagesViaBrowserInput(options)
+  return pickImagesViaBrowserInput(options, false)
 }
 
 export async function launchCameraAsync(
   options: ImagePickerOptions = {}
 ): Promise<ImagePickerResult> {
-  return launchImageLibraryAsync({ ...options, allowsMultipleSelection: false })
+  if (isRunningInHarmonyOS()) {
+    const result = await invokeHarmonyAsync('media.takePhoto', {}, 120_000)
+    if (result.canceled || !result.assets.length) {
+      return { canceled: true, assets: null }
+    }
+    const assets = await mapHarmonyMediaAssets(result.assets, Boolean(options.base64))
+    return { canceled: false, assets }
+  }
+  return pickImagesViaBrowserInput({ ...options, allowsMultipleSelection: false }, true)
 }

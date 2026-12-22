@@ -99,8 +99,12 @@ const AsyncStorage = {
       if (bridge) {
         const cache = getBridgeKvCache(bridge)
         if (cache.get(key) !== value) {
+          const ok = bridge.kvSetSync(key, value)
+          if (!ok) {
+            cache.delete(key)
+            throw new Error(`[AsyncStorage] HarmonyOS kvSetSync failed for key "${key}"`)
+          }
           cache.set(key, value)
-          bridge.kvSetSync(key, value)
         }
       } else {
         lsSet(key, value)

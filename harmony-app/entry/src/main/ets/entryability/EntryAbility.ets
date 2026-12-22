@@ -17,6 +17,10 @@ export const STORAGE_KEY_DEEP_LINK = 'orcaDeepLink';
 export const STORAGE_KEY_NOTIFICATION_TAP = 'orcaNotificationTap';
 export const STORAGE_KEY_APP_STATE = 'orcaAppState';
 export const STORAGE_KEY_MAIN_WINDOW = 'orcaMainWindow';
+export const STORAGE_KEY_LOCALE_TAG = 'orcaLocaleTag';
+export const STORAGE_KEY_SYSTEM_COLOR_SCHEME = 'orcaSystemColorScheme';
+export const STORAGE_KEY_APPEARANCE_PREF = 'orcaAppearancePreference';
+export const STORAGE_KEY_FONT_SIZE_SCALE = 'orcaFontSizeScale';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
@@ -25,6 +29,13 @@ export default class EntryAbility extends UIAbility {
   private layoutFullScreenActive: boolean = false;
   private lastKnownFullscreenTopVp: number = 0;
   private insetResyncTimer: number = -1;
+
+  private clampFontSizeScale(raw: number | undefined): number {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
+      return 1.0;
+    }
+    return Math.max(1.0, Math.min(1.3, raw));
+  }
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onCreate');
@@ -41,7 +52,14 @@ export default class EntryAbility extends UIAbility {
     const colorMode = this.context.config.colorMode;
     const scheme =
       colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
+    AppStorage.setOrCreate(STORAGE_KEY_APPEARANCE_PREF, 'system');
     AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, scheme);
+    AppStorage.setOrCreate(STORAGE_KEY_SYSTEM_COLOR_SCHEME, scheme);
+    AppStorage.setOrCreate(STORAGE_KEY_LOCALE_TAG, this.context.config.language ?? '');
+    AppStorage.setOrCreate(
+      STORAGE_KEY_FONT_SIZE_SCALE,
+      this.clampFontSizeScale(this.context.config.fontSizeScale)
+    );
 
     this.captureDeepLinkFromWant(want);
     this.captureNotificationTapFromWant(want);
@@ -55,10 +73,26 @@ export default class EntryAbility extends UIAbility {
 
   onConfigurationUpdate(newConfig: Configuration): void {
     if (newConfig.colorMode !== undefined) {
+      const pref = AppStorage.get<string>(STORAGE_KEY_APPEARANCE_PREF) ?? 'system';
       const scheme =
         newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
-      AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, scheme);
-      this.applySystemBarColors(scheme);
+      if (pref === 'system') {
+        AppStorage.setOrCreate(STORAGE_KEY_SYSTEM_COLOR_SCHEME, scheme);
+        AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, scheme);
+        this.applySystemBarColors(scheme);
+      }
+    }
+    if (newConfig.language !== undefined) {
+      const prevLang = AppStorage.get<string>(STORAGE_KEY_LOCALE_TAG) ?? '';
+      if (newConfig.language !== prevLang) {
+        AppStorage.setOrCreate(STORAGE_KEY_LOCALE_TAG, newConfig.language);
+      }
+    }
+    if (newConfig.fontSizeScale !== undefined) {
+      AppStorage.setOrCreate(
+        STORAGE_KEY_FONT_SIZE_SCALE,
+        this.clampFontSizeScale(newConfig.fontSizeScale)
+      );
     }
   }
 

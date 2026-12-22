@@ -5,6 +5,32 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.81-hm.3
+
+### 中文更新说明
+- **鸿蒙手势、动画与原生交互全面升级**：
+  - 新增并强化 `gesture-handler` 与 `reanimated` 鸿蒙适配层，支持垂直抽屉顶部防误触、长按滚动容器手势协调及共享值回调跟踪；
+  - 新增原生体验下拉刷新控件（`harmony-refresh-control`）、弹窗焦点陷阱（`harmony-modal-focus-trap`）、侧滑返回栈接管（`harmony-back-claim`）以及悬浮底栏与安全区动态联动（`harmony-home-overlay-inset` / `harmony-expo-safe-area-provider` / `harmony-side-safe-area`）。
+- **软键盘避让与输入体验优化**：
+  - 新增完整软键盘避让与兜底避让机制（`harmony-keyboard` / `harmony-keyboard-avoiding-view` / `harmony-fallback-keyboard-avoidance` / `harmony-keyboard-close-blur`），优化中文输入法组合输入态（`harmony-live-input-composing-range`）与行内文本选择体验。
+- **原生桥接与系统能力增强**：
+  - 全面加固 `AudioBridge`、`MediaBridge`、`NotificationBridge`、`StorageBridge`、`SystemBridge`、`OrcaHarmonyBridge`、`EntryAbility`、`Index` 及 `ImmersiveTabBar` / `PastePromptSheet` / `PrivacyConsentDialog`；
+  - 补全原生弹窗（`Alert`）、系统分享（`Share`）、无障碍（`AccessibilityInfo`）、深度链接（`Linking`）、宿主文件交接、内嵌视觉帧授权、反馈提交与亮暗色外观同步等适配能力。
+- **多轮审计加固与测试扩充**：完成多轮红队审计与回归修复，新增 6 组单元测试文件覆盖导航、手势、刷新、键盘避让、安全区、文件系统与原生桥接等关键链路。
+
+### English What's Changed
+- **Upgraded Gestures, Animations & Native Interactions**:
+  - Added and hardened HarmonyOS `gesture-handler` and `reanimated` shims with vertical-drawer top-drag guards, long-press scroll container coordination, and shared-value callback tracking;
+  - Added native-feel pull-to-refresh (`harmony-refresh-control`), modal focus trap (`harmony-modal-focus-trap`), predictive back-stack handling (`harmony-back-claim`), and dynamic bottom-bar / safe-area inset coordination (`harmony-home-overlay-inset`, `harmony-expo-safe-area-provider`, `harmony-side-safe-area`).
+- **Keyboard Avoidance & Input Polish**:
+  - Added full keyboard occlusion & fallback avoidance shims (`harmony-keyboard`, `harmony-keyboard-avoiding-view`, `harmony-fallback-keyboard-avoidance`, `harmony-keyboard-close-blur`), IME composing-range handling (`harmony-live-input-composing-range`), and inline text selection support.
+- **Native Bridge & System Capability Enhancements**:
+  - Hardened `AudioBridge`, `MediaBridge`, `NotificationBridge`, `StorageBridge`, `SystemBridge`, `OrcaHarmonyBridge`, `EntryAbility`, `Index`, `ImmersiveTabBar`, `PastePromptSheet`, and `PrivacyConsentDialog`;
+  - Added/enhanced native `Alert`, `Share`, `AccessibilityInfo`, `Linking`, host file handoff, visual-frame grant, mobile feedback posting, shared agent cloud, and light/dark appearance synchronization shims.
+- **Multi-Round Audit Hardening & Expanded Test Suite**: Completed multiple red-team audit fix rounds with 6 new unit test suites covering navigation, gestures, pull-to-refresh, keyboard avoidance, safe areas, virtual filesystem, and native bridges.
+
+---
+
 ## v0.0.81-hm.2
 
 ### 中文更新说明

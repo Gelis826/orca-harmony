@@ -28,7 +28,7 @@ export type EventType = {
 
 export type URLListener = (event: EventType) => void
 
-let initialDeepLinkConsumed = false
+let initialDeepLinkCleared = false
 let latestLinkingUrl: string | null = null
 
 export function unwrapDevLaunchURL(url: string): string {
@@ -39,9 +39,11 @@ export function getLinkingURL(): string | null {
   if (latestLinkingUrl !== null) {
     return latestLinkingUrl
   }
-  const nativeInitial = getHarmonyInitialState().initialDeepLink
-  if (nativeInitial) {
-    return nativeInitial
+  if (!initialDeepLinkCleared) {
+    const nativeInitial = getHarmonyInitialState().initialDeepLink
+    if (nativeInitial) {
+      return nativeInitial
+    }
   }
   if (typeof window !== 'undefined' && window.location?.href) {
     return window.location.href
@@ -50,13 +52,22 @@ export function getLinkingURL(): string | null {
 }
 
 export function clearInitialURL(): void {
-  initialDeepLinkConsumed = true
+  initialDeepLinkCleared = true
   latestLinkingUrl = null
 }
 
+export function __resetLinkingForTests(): void {
+  initialDeepLinkCleared = false
+  latestLinkingUrl = null
+}
+
+/**
+ * Idempotent initial launch URL lookup matching React Native / Expo Linking semantics so both
+ * `ExpoRoot` and `usePairingLinks` / `app/pair.tsx` receive cold-start `orca://` deep links and
+ * OAuth connector returns.
+ */
 export async function getInitialURL(): Promise<string | null> {
-  if (!initialDeepLinkConsumed) {
-    initialDeepLinkConsumed = true
+  if (!initialDeepLinkCleared) {
     const nativeInitial = getHarmonyInitialState().initialDeepLink
     if (nativeInitial) {
       return nativeInitial
@@ -156,7 +167,27 @@ export function createURL(path: string, options?: CreateURLOptions): string {
   const scheme = options?.scheme || 'orca'
   const normalized = path.replace(/^\/+/, '')
   const prefix = options?.isTripleSlashed ? `${scheme}:///` : `${scheme}://`
-  return `${prefix}${normalized}`
+  let base = `${prefix}${normalized}`
+  if (options?.queryParams) {
+    const search = new URLSearchParams()
+    for (const [key, value] of Object.entries(options.queryParams)) {
+      if (value === undefined) {
+        continue
+      }
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          search.append(key, item)
+        }
+      } else {
+        search.append(key, value)
+      }
+    }
+    const query = search.toString()
+    if (query.length > 0) {
+      base += base.includes('?') ? `&${query}` : `?${query}`
+    }
+  }
+  return base
 }
 
 export function parse(url: string): ParsedURL {

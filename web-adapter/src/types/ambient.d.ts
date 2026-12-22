@@ -7,6 +7,11 @@ declare module 'react-dom/client' {
   export function createRoot(container: Element | DocumentFragment): Root
 }
 
+declare module 'react-dom/server' {
+  import type { ReactNode } from 'react'
+  export function renderToStaticMarkup(element: ReactNode): string
+}
+
 declare var Buffer: {
   from(input: string, encoding?: string): Uint8Array & { toString(encoding?: string): string }
   from(
@@ -23,6 +28,183 @@ declare module '@orca-upstream-bottom-search-bar' {
   export const BottomSearchBar: ComponentType<
     Record<string, unknown> & { inSheet?: boolean; grouped?: boolean; prominent?: boolean }
   >
+}
+
+declare module '@orca-upstream-host-stack-navigation' {
+  export type HostStackNavigationState = Readonly<{
+    key?: string
+    index?: number
+    routes: readonly HostStackNavigationRoute[]
+  }>
+  export type HostStackNavigationRoute = Readonly<{
+    key?: string
+    name: string
+    params?: Readonly<
+      Partial<Record<'hostId' | 'worktreeId' | 'groupId' | 'executionHost', unknown>>
+    >
+    state?: HostStackNavigationState
+  }>
+  export type HostStackRouteTarget = Readonly<{
+    name: string
+    params: Readonly<Record<string, string>>
+  }>
+  export type HostStackRootNavigation = {
+    addListener: (event: 'state', listener: () => void) => () => void
+    dispatch: (action: unknown) => void
+    getState: () => HostStackNavigationState | undefined
+  }
+  export type HostStackHostRoute = `/h/${string}`
+  export type HostStackRouteHref = Readonly<{
+    pathname: `/h/${string}`
+    params: Readonly<Record<string, string>>
+  }>
+  export type HostStackRouter = {
+    push: (route: HostStackHostRoute | HostStackRouteHref) => void
+    replace: (route: HostStackRouteHref) => void
+  }
+  export type HostStackNavigationController = Readonly<{
+    cancel: () => void
+    isActive: () => boolean
+    retarget: (target: HostStackRouteTarget, openInHostDocument: boolean) => void
+  }>
+  export type PendingHostStackNavigation = Readonly<{
+    hostId: string
+    controller: HostStackNavigationController
+  }>
+  export const HOST_SESSION_ROUTE: '[hostId]/session/[worktreeId]'
+  export const STANDALONE_SESSION_PARAM: 'standalone'
+  export function hostStackRouteHref(target: HostStackRouteTarget): HostStackRouteHref
+  export function coordinateHostStackNavigation(
+    current: PendingHostStackNavigation | null,
+    navigation: HostStackRootNavigation,
+    router: HostStackRouter,
+    hostId: string,
+    target: HostStackRouteTarget,
+    openInHostDocument?: boolean
+  ): PendingHostStackNavigation
+}
+
+declare module '@orca-upstream-page-device-store' {
+  export type PageDeviceStoreTable = 'cache' | 'draft'
+  export type PageDeviceStoreWriteOp = { key: string; value: string | null }
+  export type PageDeviceStoreRead =
+    | { readonly status: 'ok'; readonly values: readonly (string | null)[] }
+    | { readonly status: 'unavailable' }
+  export type PageDeviceStoreWriteResult =
+    | { readonly written: true }
+    | { readonly written: false; readonly refusal: 'too-large' | 'over-cap' | 'unavailable' | 'bad-key' }
+  export type PageDeviceStore = {
+    readonly available: () => boolean
+    read(table: PageDeviceStoreTable, keys: readonly string[]): Promise<PageDeviceStoreRead>
+    write(
+      table: PageDeviceStoreTable,
+      ops: readonly PageDeviceStoreWriteOp[]
+    ): Promise<PageDeviceStoreWriteResult>
+  }
+  export function publishPageDeviceStore(store: PageDeviceStore | null): void
+  export function readPageDeviceStore(): PageDeviceStore | null
+}
+
+declare module '@orca-upstream-device-store' {
+  import type {
+    PageDeviceStoreRead,
+    PageDeviceStoreTable,
+    PageDeviceStoreWriteOp,
+    PageDeviceStoreWriteResult
+  } from '@orca-upstream-page-device-store'
+  export type DeviceStore = {
+    open(): Promise<'ready' | 'unavailable'>
+    read(
+      hostId: string,
+      table: PageDeviceStoreTable,
+      keys: readonly string[]
+    ): Promise<PageDeviceStoreRead>
+    write(
+      hostId: string,
+      table: PageDeviceStoreTable,
+      ops: readonly PageDeviceStoreWriteOp[]
+    ): Promise<PageDeviceStoreWriteResult>
+  }
+  export function processDeviceStore(): DeviceStore
+}
+
+declare module '@orca-upstream-host-client-hooks' {
+  export function useHostClient(
+    hostId: string | undefined,
+    options?: { passive?: boolean }
+  ): {
+    client: unknown | null
+    clientId: string | null
+    state: string
+  }
+}
+
+declare module '@orca-upstream-workspace-execution-host' {
+  export function useWorkspaceExecutionHost(): string | undefined
+}
+
+declare module '@orca-upstream-execution-host-scoped-rpc' {
+  export function scopeRpcClientToExecutionHost(
+    client: unknown,
+    executionHost: string
+  ): unknown
+}
+
+declare module '@orca-upstream-mobile-file-media-download' {
+  export type MobileMediaSink = {
+    append(bytes: Uint8Array): void | Promise<void>
+    finish(): string
+    dispose(): void
+  }
+  export class MobileMediaHostOutdatedError extends Error {}
+  export class MobileMediaTooLargeError extends Error {}
+  export function downloadMobileFileMedia(
+    client: unknown,
+    media: { worktreeId: string; relativePath: string },
+    sink: MobileMediaSink | (() => MobileMediaSink),
+    signal: AbortSignal,
+    onProgress: (bytes: number, total: number) => void,
+    download?: { allowEmpty?: boolean; maxBytes?: number }
+  ): Promise<string>
+}
+
+declare module '@orca-upstream-mobile-chat-attachment-read' {
+  export const TEXT_ATTACHMENT_HOST_UPDATE_ERROR: string
+  export function createMobileChatAttachmentReader(
+    client: unknown
+  ): (request: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>
+}
+
+declare module '@orca-upstream-attachment-paged-read' {
+  export function readAttachmentBase64InRanges(
+    read: (request: Record<string, unknown>) => Promise<unknown>,
+    path: string,
+    maxBytes: number
+  ): Promise<string | null>
+}
+
+declare module '@orca-upstream-connector-share-contract' {
+  import type { z } from 'zod'
+  export type ConnectorShareHoldRequest = {
+    v: 1
+    clientMessageId: string
+    sealed: string
+  }
+  export type ConnectorShareHold = { status: 'held' | 'duplicate' }
+  export type ConnectorShareHeld = {
+    v: 1
+    held: Array<{ clientMessageId: string; state: 'waiting' | 'delivered' | 'not_sent' }>
+  }
+  export const ConnectorShareHoldSchema: z.ZodType<ConnectorShareHold>
+  export const ConnectorShareHeldSchema: z.ZodType<ConnectorShareHeld>
+  export function sharePath(shareId: string, tail: 'accept' | 'decline' | 'messages'): string
+}
+
+declare module '*/build-harmony-web.mjs' {
+  export const FORCE_NATIVE_OVER_WEB: Set<string>
+  export const HARMONY_SOURCE_OVERRIDES: Map<string, string>
+  export const HARMONY_UPSTREAM_SHARED_OVERRIDES: Map<string, string>
+  export const HARMONY_TRANSPORT_PLATFORM_MODULES: Set<string>
 }
 
 declare module '@rnw-modal-original' {

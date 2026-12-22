@@ -1,18 +1,24 @@
 // Extends upstream's lightweight web-entry/reanimated-page.mjs with layout animations used on root
 // Home tabs AND automatic SharedValue dependency tracking for web builds without the Babel plugin.
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import {
   useAnimatedReaction as origUseAnimatedReaction,
   useAnimatedStyle as origUseAnimatedStyle,
   useDerivedValue as origUseDerivedValue,
-  useSharedValue as origUseSharedValue
+  useSharedValue as origUseSharedValue,
+  withTiming as origWithTiming
 } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
+import {
+  createLatestCallbackProxy,
+  discoverSharedValues,
+  instrumentSharedValue,
+  sameSharedValueList
+} from './reanimated-tracker'
 
 export { default } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
 export {
   cancelAnimation,
   withSpring,
-  withTiming,
   ReduceMotion,
   cubicBezier,
   NativeEventsManager,
@@ -45,62 +51,53 @@ export {
   FadingTransition
 } from '../../../orca-upstream/mobile/node_modules/react-native-reanimated/lib/module/layoutReanimation/defaultTransitions/index.js'
 
-let activeSharedValueTracker = null
+export { instrumentSharedValue }
 
-function instrumentSharedValue(sv) {
-  if (!sv || typeof sv !== 'object' || sv.__orcaTracked) {
-    return sv
+/**
+ * Anchors the first animation tick when a `withTiming` animation starts during a heavy mount
+ * frame (such as presenting `HomeMoreSheet` / `BottomDrawer`), so mount + initial raster time
+ * does not consume the opening 80%+ of an ease-out curve and teleport the sheet on Frame 1.
+ */
+export function withTiming(toValue, userConfig, callback) {
+  const anim = origWithTiming(toValue, userConfig, callback)
+  if (!anim || typeof anim !== 'object') {
+    return anim
   }
-  const desc = Object.getOwnPropertyDescriptor(sv, 'value')
-  if (desc && desc.configurable && typeof desc.get === 'function') {
-    Object.defineProperty(sv, 'value', {
-      configurable: true,
-      enumerable: desc.enumerable ?? true,
-      get() {
-        if (activeSharedValueTracker) {
-          activeSharedValueTracker.add(sv)
+  const duration =
+    typeof userConfig?.duration === 'number' && Number.isFinite(userConfig.duration)
+      ? userConfig.duration
+      : 300
+  const origOnStart = anim.onStart
+  const origOnFrame = anim.onFrame
+  if (typeof origOnStart === 'function' && typeof origOnFrame === 'function' && duration > 48) {
+    anim.onStart = (animation, value, now, previousAnimation) => {
+      const continuingSame =
+        previousAnimation &&
+        previousAnimation.type === 'timing' &&
+        previousAnimation.toValue === toValue &&
+        previousAnimation.startTime
+      origOnStart(animation, value, now, previousAnimation)
+      animation.__harmonyHasMoved = Boolean(continuingSame)
+    }
+    anim.onFrame = (animation, now) => {
+      if (!animation.__harmonyHasMoved && typeof animation.startTime === 'number') {
+        const lag = now - animation.startTime
+        if (lag > 0) {
+          animation.__harmonyHasMoved = true
+          if (
+            typeof window !== 'undefined' &&
+            typeof requestAnimationFrame === 'function' &&
+            lag > 32 &&
+            lag < duration
+          ) {
+            animation.startTime = now - 16
+          }
         }
-        return desc.get.call(this)
-      },
-      set: desc.set
-    })
-  }
-  try {
-    Object.defineProperty(sv, '__orcaTracked', {
-      value: true,
-      enumerable: false,
-      configurable: false
-    })
-  } catch {
-    sv.__orcaTracked = true
-  }
-  return sv
-}
-
-function discoverSharedValues(fn) {
-  const prev = activeSharedValueTracker
-  const tracked = new Set()
-  activeSharedValueTracker = tracked
-  try {
-    fn()
-  } catch {
-    // Ignore probe errors if updater depends on transient state
-  } finally {
-    activeSharedValueTracker = prev
-  }
-  return Array.from(tracked)
-}
-
-function sameList(a, b) {
-  if (!a || !b || a.length !== b.length) {
-    return false
-  }
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) {
-      return false
+      }
+      return origOnFrame(animation, now)
     }
   }
-  return true
+  return anim
 }
 
 export function useSharedValue(initialValue) {
@@ -113,31 +110,59 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
 
   const stableWrapperRef = useRef(null)
   if (!stableWrapperRef.current) {
-    stableWrapperRef.current = () => latestUpdaterRef.current()
+    stableWrapperRef.current = createLatestCallbackProxy(latestUpdaterRef)
   }
 
   const trackedRef = useRef(null)
   let resolvedDeps = dependencies
-  if (dependencies === undefined && !updater?.__closure) {
-    const discovered = discoverSharedValues(updater)
-    if (!sameList(trackedRef.current, discovered)) {
+  const autoTrack = dependencies === undefined && !updater?.__closure
+  if (autoTrack) {
+    // Union newly reached conditional-branch SharedValues with previously discovered ones so
+    // turning a branch on later immediately subscribes to its SharedValues.
+    const discovered = discoverSharedValues(updater, trackedRef.current)
+    if (!sameSharedValueList(trackedRef.current, discovered)) {
       trackedRef.current = discovered
     }
     resolvedDeps = trackedRef.current
   }
 
+  const useStableProxy = !updater?.__closure
+
   // Trigger an immediate style sync whenever the component re-renders with updated React props/state
-  // (for example, `display` switching between 'used' and 'remaining' or `reduceMotion` toggling).
+  // (for example, `AutoHeight`'s `measured: false -> true`, `DragReorderRow`'s `ready`, or
+  // `display` switching). Running in `useLayoutEffect` paints updated DOM styles BEFORE browser
+  // paint so `AutoHeight` never flashes a 1-frame collapse to 0px while switching to position:absolute.
   const handle = origUseAnimatedStyle(
-    dependencies === undefined && !updater?.__closure ? stableWrapperRef.current : updater,
+    useStableProxy ? stableWrapperRef.current : updater,
     resolvedDeps,
     adapters,
     isAnimatedProps
   )
 
-  useEffect(() => {
-    if (dependencies === undefined && !updater?.__closure && handle?.initial) {
+  const prevDepsRef = useRef(resolvedDeps)
+  const didMountRef = useRef(false)
+
+  useLayoutEffect(() => {
+    const depsChanged =
+      autoTrack || !sameSharedValueList(prevDepsRef.current, resolvedDeps)
+    prevDepsRef.current = resolvedDeps
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      return
+    }
+    if (!depsChanged || !handle) {
+      return
+    }
+    if (handle.initial && useStableProxy) {
       handle.initial.updater = stableWrapperRef.current
+    }
+    const runner = handle.styleUpdaterContainer?.current
+    if (typeof runner === 'function') {
+      try {
+        runner(true)
+      } catch {
+        // Best-effort live sync
+      }
     }
   })
 
@@ -145,27 +170,57 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
 }
 
 export function useDerivedValue(updater, dependencies) {
+  const latestUpdaterRef = useRef(updater)
+  latestUpdaterRef.current = updater
+
+  const stableWrapperRef = useRef(null)
+  if (!stableWrapperRef.current) {
+    stableWrapperRef.current = createLatestCallbackProxy(latestUpdaterRef)
+  }
+
   const trackedRef = useRef(null)
   let resolvedDeps = dependencies
-  if (dependencies === undefined && !updater?.__closure) {
-    const discovered = discoverSharedValues(updater)
-    if (!sameList(trackedRef.current, discovered)) {
+  const autoTrack = dependencies === undefined && !updater?.__closure
+  if (autoTrack) {
+    const discovered = discoverSharedValues(updater, trackedRef.current)
+    if (!sameSharedValueList(trackedRef.current, discovered)) {
       trackedRef.current = discovered
     }
     resolvedDeps = trackedRef.current
   }
-  return instrumentSharedValue(origUseDerivedValue(updater, resolvedDeps))
+  return instrumentSharedValue(
+    origUseDerivedValue(autoTrack ? stableWrapperRef.current : updater, resolvedDeps)
+  )
 }
 
 export function useAnimatedReaction(prepare, react, dependencies) {
+  const latestPrepareRef = useRef(prepare)
+  latestPrepareRef.current = prepare
+  const latestReactRef = useRef(react)
+  latestReactRef.current = react
+
+  const stablePrepareRef = useRef(null)
+  if (!stablePrepareRef.current) {
+    stablePrepareRef.current = createLatestCallbackProxy(latestPrepareRef)
+  }
+  const stableReactRef = useRef(null)
+  if (!stableReactRef.current) {
+    stableReactRef.current = createLatestCallbackProxy(latestReactRef)
+  }
+
   const trackedRef = useRef(null)
   let resolvedDeps = dependencies
-  if (dependencies === undefined && !prepare?.__closure) {
-    const discovered = discoverSharedValues(prepare)
-    if (!sameList(trackedRef.current, discovered)) {
+  const autoTrack = dependencies === undefined && !prepare?.__closure
+  if (autoTrack) {
+    const discovered = discoverSharedValues(prepare, trackedRef.current)
+    if (!sameSharedValueList(trackedRef.current, discovered)) {
       trackedRef.current = discovered
     }
     resolvedDeps = trackedRef.current
   }
-  return origUseAnimatedReaction(prepare, react, resolvedDeps)
+  return origUseAnimatedReaction(
+    autoTrack ? stablePrepareRef.current : prepare,
+    autoTrack ? stableReactRef.current : react,
+    resolvedDeps
+  )
 }

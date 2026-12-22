@@ -141,6 +141,7 @@ export async function scheduleNotificationAsync(request: {
   content: {
     title?: string
     body?: string
+    sound?: string | boolean | null
     data?: Record<string, unknown>
   }
   trigger?: unknown
@@ -158,10 +159,14 @@ export async function scheduleNotificationAsync(request: {
       trigger: request.trigger ?? null
     }
   }
+  let shouldPlaySound = request.content.sound !== false && request.content.sound !== null
   if (activeHandler) {
     const behavior = await activeHandler.handleNotification(notification).catch(() => null)
     if (behavior && behavior.shouldShowAlert === false && behavior.shouldShowBanner === false) {
       return identifier
+    }
+    if (behavior && behavior.shouldPlaySound === false) {
+      shouldPlaySound = false
     }
   }
   if (isRunningInHarmonyOS()) {
@@ -169,6 +174,7 @@ export async function scheduleNotificationAsync(request: {
       identifier,
       title: request.content.title ?? 'Orca',
       body: request.content.body ?? '',
+      sound: shouldPlaySound,
       data: request.content.data
     })
     return res.identifier

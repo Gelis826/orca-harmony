@@ -48,6 +48,7 @@ function installMockWindow(bridge?: Partial<NativeOrcaHarmonyBridge>): Window {
       setBackClaimActive: () => {},
       setBottomTabBarJson: () => {},
       setAppColorScheme: () => {},
+      hideSplashScreen: () => {},
       fileReadSync: () => null,
       fileWriteSync: () => true,
       fileStatJson: () => '{"exists":false,"isDirectory":false,"size":0,"modificationTime":null}',

@@ -1,6 +1,8 @@
-import { common } from '@kit.AbilityKit';
+import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { camera, cameraPicker } from '@kit.CameraKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { filePreview } from '@kit.PreviewKit';
@@ -16,17 +18,32 @@ import {
   PastePromptStatePayload,
   PickedMediaAssetPayload,
   PickMediaResultPayload,
+  SandboxMediaEntry,
   TextPayload
 } from './BridgeTypes';
 
 const TAG = 'OrcaMediaBridge';
 const DOMAIN = 0x0000;
-const MAX_READ_BYTES = 24 * 1024 * 1024;
+const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
+const SANDBOX_MEDIA_ROUTE_PREFIX = '__sandbox-media/';
+const MAX_SANDBOX_MEDIA_FILE_BYTES = 64 * 1024 * 1024;
+const MAX_SANDBOX_MEDIA_ENTRIES = 64;
+const SANDBOX_MEDIA_TTL_MS = 30 * 60 * 1000;
+const COPY_CHUNK_BYTES = 256 * 1024;
 const STALE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const STORAGE_KEY_PASTE_PROMPT = 'orca_paste_prompt_json';
 
-interface ReadBytesResult {
-  base64: string;
+interface StagedImageInfo {
+  path: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  width: number;
+  height: number;
+}
+
+interface CopiedFileResult {
+  path: string;
   size: number;
 }
 
@@ -38,6 +55,8 @@ export class MediaBridge {
   private context: common.UIAbilityContext;
   private base64Helper: util.Base64Helper = new util.Base64Helper();
   private pendingPasteResolver: ((authorized: boolean) => void) | null = null;
+  private sandboxMediaRegistry: Map<string, SandboxMediaEntry> = new Map();
+  private sandboxFileSeq: number = 1;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -70,7 +89,31 @@ export class MediaBridge {
   private async tryReadClipboardTextDirect(): Promise<string> {
     const sysPasteboard = pasteboard.getSystemPasteboard();
     const data = await sysPasteboard.getData();
-    return data.getPrimaryText() ?? '';
+    try {
+      const plain = data.getPrimaryText() ?? '';
+      if (plain.length > 0) {
+        return plain;
+      }
+    } catch {
+      // Fall through to URI/HTML extraction
+    }
+    try {
+      const uri = data.getPrimaryUri() ?? '';
+      if (uri.length > 0) {
+        return uri;
+      }
+    } catch {
+      // Fall through to HTML extraction
+    }
+    try {
+      const html = data.getPrimaryHtml() ?? '';
+      if (html.length > 0) {
+        return html.replace(/<[^>]+>/g, '').trim();
+      }
+    } catch {
+      // No readable text representation
+    }
+    return '';
   }
 
   async readClipboardText(): Promise<TextPayload> {
@@ -78,6 +121,10 @@ export class MediaBridge {
       const text = await this.tryReadClipboardTextDirect();
       return { text: text };
     } catch {
+      const hasTxt = await this.hasClipboardText();
+      if (!hasTxt.hasText) {
+        return { text: '' };
+      }
       const authorized = await this.requestTemporaryPasteAuthorization('text');
       if (!authorized) {
         return { text: '' };
@@ -102,7 +149,10 @@ export class MediaBridge {
   async hasClipboardText(): Promise<HasTextPayload> {
     try {
       const sysPasteboard = pasteboard.getSystemPasteboard();
-      const has = sysPasteboard.hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN);
+      const has =
+        sysPasteboard.hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN) ||
+        sysPasteboard.hasDataType(pasteboard.MIMETYPE_TEXT_URI) ||
+        sysPasteboard.hasDataType(pasteboard.MIMETYPE_TEXT_HTML);
       return { hasText: has };
     } catch {
       try {
@@ -211,7 +261,11 @@ export class MediaBridge {
       const names = fileIo.listFileSync(cacheDir);
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
-        if (!name.startsWith('share_') && !name.startsWith('orca_')) {
+        if (
+          !name.startsWith('share_') &&
+          !name.startsWith('orca_') &&
+          !name.startsWith('orca-')
+        ) {
           continue;
         }
         const fullPath = `${cacheDir}/${name}`;
@@ -229,21 +283,166 @@ export class MediaBridge {
     }
   }
 
-  // ---- Photo & Document Pickers ----
+  // ---- Sandbox Binary Streaming Registry (`https://orca.harmony.local/__sandbox-media/<token>`) ----
 
-  private readUriAsBase64AndSize(uri: string): ReadBytesResult {
-    const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+  private generateSandboxToken(): string {
     try {
-      const stat = fileIo.statSync(file.fd);
-      const size = Math.min(stat.size, MAX_READ_BYTES);
-      const buffer = new ArrayBuffer(size);
-      fileIo.readSync(file.fd, buffer);
-      return {
-        base64: this.base64Helper.encodeToStringSync(new Uint8Array(buffer)),
-        size: size
-      };
+      const rand = cryptoFramework.createRandom();
+      const bytes = rand.generateRandomSync(16).data;
+      let hex = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        hex += bytes[i].toString(16).padStart(2, '0');
+      }
+      return hex;
+    } catch {
+      const seq = (this.sandboxFileSeq++).toString(16).padStart(8, '0');
+      const ts = Date.now().toString(16).padStart(12, '0');
+      const rnd = Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0');
+      return `${ts}${seq}${rnd}0000`.substring(0, 32);
+    }
+  }
+
+  private evictStaleSandboxMedia(): void {
+    const now = Date.now();
+    const expiredTokens: Array<string> = [];
+    this.sandboxMediaRegistry.forEach((entry: SandboxMediaEntry, token: string) => {
+      if (now - entry.createdAt > SANDBOX_MEDIA_TTL_MS) {
+        expiredTokens.push(token);
+      }
+    });
+    for (let i = 0; i < expiredTokens.length; i++) {
+      const token = expiredTokens[i];
+      const entry = this.sandboxMediaRegistry.get(token);
+      this.sandboxMediaRegistry.delete(token);
+      if (entry) {
+        try {
+          fileIo.unlinkSync(entry.path);
+        } catch {
+          // Ignore already removed file
+        }
+      }
+    }
+    while (this.sandboxMediaRegistry.size >= MAX_SANDBOX_MEDIA_ENTRIES) {
+      const firstKey = this.sandboxMediaRegistry.keys().next().value as string | undefined;
+      if (!firstKey) {
+        break;
+      }
+      const oldest = this.sandboxMediaRegistry.get(firstKey);
+      this.sandboxMediaRegistry.delete(firstKey);
+      if (oldest) {
+        try {
+          fileIo.unlinkSync(oldest.path);
+        } catch {
+          // Ignore already removed file
+        }
+      }
+    }
+  }
+
+  private registerSandboxMedia(path: string, mimeType: string, name: string, size: number): string {
+    this.evictStaleSandboxMedia();
+    const token = this.generateSandboxToken();
+    const entry: SandboxMediaEntry = {
+      path: path,
+      mimeType: mimeType,
+      name: name,
+      size: size,
+      createdAt: Date.now()
+    };
+    this.sandboxMediaRegistry.set(token, entry);
+    return `${VIRTUAL_ORIGIN}/${SANDBOX_MEDIA_ROUTE_PREFIX}${token}`;
+  }
+
+  resolveSandboxMedia(token: string): SandboxMediaEntry | null {
+    if (!/^[0-9a-f]{32}$/.test(token)) {
+      return null;
+    }
+    const entry = this.sandboxMediaRegistry.get(token);
+    if (!entry) {
+      return null;
+    }
+    if (Date.now() - entry.createdAt > SANDBOX_MEDIA_TTL_MS) {
+      this.sandboxMediaRegistry.delete(token);
+      try {
+        fileIo.unlinkSync(entry.path);
+      } catch {
+        // Ignore
+      }
+      return null;
+    }
+    try {
+      if (!fileIo.accessSync(entry.path)) {
+        this.sandboxMediaRegistry.delete(token);
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    return entry;
+  }
+
+  cleanupAllSandboxMedia(): void {
+    this.sandboxMediaRegistry.forEach((entry: SandboxMediaEntry) => {
+      try {
+        fileIo.unlinkSync(entry.path);
+      } catch {
+        // Ignore
+      }
+    });
+    this.sandboxMediaRegistry.clear();
+  }
+
+  private sanitizeCacheFileName(rawName: string, fallback: string): string {
+    const cleaned = rawName
+      .replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_')
+      .replace(/^\.+/, '_')
+      .trim();
+    return cleaned.length > 0 ? cleaned : fallback;
+  }
+
+  private copyUriToCacheFileSync(sourceUri: string, targetName: string): CopiedFileResult {
+    const srcFile = fileIo.openSync(sourceUri, fileIo.OpenMode.READ_ONLY);
+    try {
+      const stat = fileIo.statSync(srcFile.fd);
+      if (stat.size > MAX_SANDBOX_MEDIA_FILE_BYTES) {
+        throw new Error(
+          `File size (${stat.size} bytes) exceeds maximum supported limit (${MAX_SANDBOX_MEDIA_FILE_BYTES} bytes)`
+        );
+      }
+      const safeName = this.sanitizeCacheFileName(targetName, 'media');
+      const dstPath = `${this.context.cacheDir}/orca_media_${Date.now()}_${this.sandboxFileSeq++}_${safeName}`;
+      const dstFile = fileIo.openSync(
+        dstPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
+      );
+      let totalWritten = 0;
+      try {
+        const chunkBuf = new ArrayBuffer(COPY_CHUNK_BYTES);
+        while (true) {
+          const n = fileIo.readSync(srcFile.fd, chunkBuf);
+          if (n <= 0) {
+            break;
+          }
+          if (n === COPY_CHUNK_BYTES) {
+            fileIo.writeSync(dstFile.fd, chunkBuf);
+          } else {
+            fileIo.writeSync(dstFile.fd, chunkBuf.slice(0, n));
+          }
+          totalWritten += n;
+        }
+      } catch (writeErr) {
+        try {
+          fileIo.unlinkSync(dstPath);
+        } catch {
+          // Ignore cleanup error
+        }
+        throw writeErr instanceof Error ? writeErr : new Error(JSON.stringify(writeErr));
+      } finally {
+        fileIo.closeSync(dstFile);
+      }
+      return { path: dstPath, size: totalWritten };
     } finally {
-      fileIo.closeSync(file);
+      fileIo.closeSync(srcFile);
     }
   }
 
@@ -268,6 +467,9 @@ export class MediaBridge {
     if (lower.endsWith('.gif')) {
       return 'image/gif';
     }
+    if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+      return 'image/heif';
+    }
     if (lower.endsWith('.pdf')) {
       return 'application/pdf';
     }
@@ -275,6 +477,107 @@ export class MediaBridge {
       return 'text/plain';
     }
     return fallback;
+  }
+
+  private isWebSafeImageMime(mimeType: string): boolean {
+    const lower = mimeType.toLowerCase();
+    return (
+      lower === 'image/jpeg' ||
+      lower === 'image/jpg' ||
+      lower === 'image/png' ||
+      lower === 'image/webp' ||
+      lower === 'image/gif'
+    );
+  }
+
+  private replaceExtensionWithJpg(name: string): string {
+    const dotIdx = name.lastIndexOf('.');
+    if (dotIdx > 0) {
+      return `${name.substring(0, dotIdx)}.jpg`;
+    }
+    return `${name}.jpg`;
+  }
+
+  private async stagePhotoToSandbox(sourceUri: string, fallbackName: string): Promise<StagedImageInfo> {
+    const rawName = this.extractFileName(sourceUri, fallbackName);
+    const copied = this.copyUriToCacheFileSync(sourceUri, rawName);
+    let finalPath = copied.path;
+    let finalSize = copied.size;
+    let finalName = rawName;
+    let finalMime = this.guessMimeType(rawName, 'image/jpeg');
+    let width = 0;
+    let height = 0;
+
+    let imgSource: image.ImageSource | null = null;
+    try {
+      imgSource = image.createImageSource(copied.path);
+      const info = await imgSource.getImageInfo();
+      if (info && info.size) {
+        width = info.size.width;
+        height = info.size.height;
+      }
+      if (info && info.mimeType && info.mimeType.length > 0) {
+        finalMime = info.mimeType;
+      }
+      const lowerName = rawName.toLowerCase();
+      const needsJpegTranscode =
+        lowerName.endsWith('.heic') ||
+        lowerName.endsWith('.heif') ||
+        !this.isWebSafeImageMime(finalMime);
+      if (needsJpegTranscode) {
+        const packer = image.createImagePacker();
+        try {
+          const packed = await packer.packToData(imgSource, {
+            format: 'image/jpeg',
+            quality: 92
+          });
+          const jpgName = this.replaceExtensionWithJpg(rawName);
+          const safeJpgName = this.sanitizeCacheFileName(jpgName, 'image.jpg');
+          const jpgPath = `${this.context.cacheDir}/orca_media_${Date.now()}_${this.sandboxFileSeq++}_${safeJpgName}`;
+          const dstFile = fileIo.openSync(
+            jpgPath,
+            fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
+          );
+          try {
+            fileIo.writeSync(dstFile.fd, packed);
+          } finally {
+            fileIo.closeSync(dstFile);
+          }
+          try {
+            fileIo.unlinkSync(copied.path);
+          } catch {
+            // Ignore temp cleanup failure
+          }
+          finalPath = jpgPath;
+          finalSize = packed.byteLength;
+          finalName = jpgName;
+          finalMime = 'image/jpeg';
+        } finally {
+          packer.release();
+        }
+      }
+    } catch (inspectErr) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'ImageKit inspect/transcode skipped for %{public}s: %{public}s',
+        rawName,
+        JSON.stringify(inspectErr)
+      );
+    } finally {
+      if (imgSource) {
+        imgSource.release();
+      }
+    }
+
+    return {
+      path: finalPath,
+      name: finalName,
+      mimeType: finalMime,
+      size: finalSize,
+      width: width,
+      height: height
+    };
   }
 
   async pickImages(multiple: boolean, maxSelectNumber: number): Promise<PickMediaResultPayload> {
@@ -289,35 +592,162 @@ export class MediaBridge {
         return { canceled: true, assets: [] };
       }
       const assets: PickedMediaAssetPayload[] = [];
+      let oversizeError: Error | null = null;
       for (let i = 0; i < selectResult.photoUris.length; i++) {
         const uri = selectResult.photoUris[i];
         try {
-          const read = this.readUriAsBase64AndSize(uri);
-          const name = this.extractFileName(uri, `image_${i}.jpg`);
+          const staged = await this.stagePhotoToSandbox(uri, `image_${i}.jpg`);
+          const streamUrl = this.registerSandboxMedia(
+            staged.path,
+            staged.mimeType,
+            staged.name,
+            staged.size
+          );
           assets.push({
-            uri: uri,
-            name: name,
-            mimeType: this.guessMimeType(name, 'image/jpeg'),
-            size: read.size,
-            width: 0,
-            height: 0,
-            base64: read.base64
+            uri: streamUrl,
+            name: staged.name,
+            mimeType: staged.mimeType,
+            size: staged.size,
+            width: staged.width,
+            height: staged.height,
+            base64: ''
           });
         } catch (readErr) {
-          hilog.warn(DOMAIN, TAG, 'Failed reading picked photo %{public}s: %{public}s', uri, JSON.stringify(readErr));
+          if (readErr instanceof Error && readErr.message.includes('exceeds maximum supported limit')) {
+            oversizeError = readErr;
+          }
+          hilog.warn(DOMAIN, TAG, 'Failed staging picked photo %{public}s: %{public}s', uri, JSON.stringify(readErr));
         }
+      }
+      if (oversizeError !== null && assets.length === 0) {
+        throw oversizeError;
       }
       return { canceled: assets.length === 0, assets: assets };
     } catch (err) {
+      if (err instanceof Error && err.message.includes('exceeds maximum supported limit')) {
+        throw err;
+      }
       hilog.warn(DOMAIN, TAG, 'PhotoViewPicker canceled or failed: %{public}s', JSON.stringify(err));
       return { canceled: true, assets: [] };
     }
   }
 
-  async pickDocuments(multiple: boolean): Promise<PickMediaResultPayload> {
+  async takePhoto(): Promise<PickMediaResultPayload> {
+    const captureName = `orca_cam_${Date.now()}_${this.sandboxFileSeq++}.jpg`;
+    const capturePath = `${this.context.cacheDir}/${captureName}`;
+    try {
+      // Pre-create writable sandbox file as required by HarmonyOS cameraPicker.PickerProfile.saveUri.
+      const placeholder = fileIo.openSync(
+        capturePath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
+      );
+      fileIo.closeSync(placeholder);
+
+      const profile: cameraPicker.PickerProfile = {
+        cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK,
+        saveUri: fileUri.getUriFromPath(capturePath)
+      };
+      const result = await cameraPicker.pick(
+        this.context,
+        [cameraPicker.PickerMediaType.PHOTO],
+        profile
+      );
+      if (!result || result.resultCode !== 0 || !result.resultUri || result.resultUri.length === 0) {
+        try {
+          fileIo.unlinkSync(capturePath);
+        } catch {
+          // Ignore cleanup
+        }
+        return { canceled: true, assets: [] };
+      }
+      const staged = await this.stagePhotoToSandbox(result.resultUri, captureName);
+      // Remove initial capture file if stagePhotoToSandbox produced a distinct path.
+      if (staged.path !== capturePath) {
+        try {
+          fileIo.unlinkSync(capturePath);
+        } catch {
+          // Ignore cleanup
+        }
+      }
+      const streamUrl = this.registerSandboxMedia(
+        staged.path,
+        staged.mimeType,
+        staged.name,
+        staged.size
+      );
+      return {
+        canceled: false,
+        assets: [
+          {
+            uri: streamUrl,
+            name: staged.name,
+            mimeType: staged.mimeType,
+            size: staged.size,
+            width: staged.width,
+            height: staged.height,
+            base64: ''
+          }
+        ]
+      };
+    } catch (err) {
+      try {
+        fileIo.unlinkSync(capturePath);
+      } catch {
+        // Ignore cleanup
+      }
+      hilog.warn(DOMAIN, TAG, 'cameraPicker canceled or failed: %{public}s', JSON.stringify(err));
+      return { canceled: true, assets: [] };
+    }
+  }
+
+  private mapMimeTypesToSuffixFilters(mimeTypes?: string[]): Array<string> {
+    if (!mimeTypes || mimeTypes.length === 0) {
+      return [];
+    }
+    const suffixes: Array<string> = [];
+    for (let i = 0; i < mimeTypes.length; i++) {
+      const raw = mimeTypes[i].trim().toLowerCase();
+      if (raw.length === 0 || raw === '*/*' || raw === '*') {
+        return [];
+      }
+      if (raw === 'image/*') {
+        suffixes.push('.png', '.jpg', '.jpeg', '.webp', '.gif', '.heic', '.heif', '.bmp', '.svg');
+      } else if (raw === 'text/*') {
+        suffixes.push('.txt', '.md', '.json', '.csv', '.xml', '.html', '.css', '.js', '.ts');
+      } else if (raw === 'application/pdf') {
+        suffixes.push('.pdf');
+      } else if (raw === 'application/json') {
+        suffixes.push('.json');
+      } else if (raw === 'text/plain') {
+        suffixes.push('.txt', '.md', '.log');
+      } else if (raw === 'text/csv') {
+        suffixes.push('.csv');
+      } else if (raw === 'image/png') {
+        suffixes.push('.png');
+      } else if (raw === 'image/jpeg') {
+        suffixes.push('.jpg', '.jpeg');
+      } else if (raw === 'image/webp') {
+        suffixes.push('.webp');
+      } else if (raw === 'image/gif') {
+        suffixes.push('.gif');
+      } else if (raw.startsWith('.')) {
+        suffixes.push(raw);
+      } else {
+        // Unknown specific MIME type: avoid over-filtering so user can still pick the file.
+        return [];
+      }
+    }
+    return suffixes;
+  }
+
+  async pickDocuments(multiple: boolean, mimeTypes?: string[]): Promise<PickMediaResultPayload> {
     const docPicker = new picker.DocumentViewPicker(this.context);
     const selectOptions = new picker.DocumentSelectOptions();
     selectOptions.maxSelectNumber = multiple ? 10 : 1;
+    const suffixFilters = this.mapMimeTypesToSuffixFilters(mimeTypes);
+    if (suffixFilters.length > 0) {
+      selectOptions.fileSuffixFilters = suffixFilters;
+    }
 
     try {
       const uris = await docPicker.select(selectOptions);
@@ -325,26 +755,38 @@ export class MediaBridge {
         return { canceled: true, assets: [] };
       }
       const assets: PickedMediaAssetPayload[] = [];
+      let oversizeError: Error | null = null;
       for (let i = 0; i < uris.length; i++) {
         const uri = uris[i];
         try {
-          const read = this.readUriAsBase64AndSize(uri);
           const name = this.extractFileName(uri, `file_${i}`);
+          const copied = this.copyUriToCacheFileSync(uri, name);
+          const mimeType = this.guessMimeType(name, 'application/octet-stream');
+          const streamUrl = this.registerSandboxMedia(copied.path, mimeType, name, copied.size);
           assets.push({
-            uri: uri,
+            uri: streamUrl,
             name: name,
-            mimeType: this.guessMimeType(name, 'application/octet-stream'),
-            size: read.size,
+            mimeType: mimeType,
+            size: copied.size,
             width: 0,
             height: 0,
-            base64: read.base64
+            base64: ''
           });
         } catch (readErr) {
-          hilog.warn(DOMAIN, TAG, 'Failed reading picked doc %{public}s: %{public}s', uri, JSON.stringify(readErr));
+          if (readErr instanceof Error && readErr.message.includes('exceeds maximum supported limit')) {
+            oversizeError = readErr;
+          }
+          hilog.warn(DOMAIN, TAG, 'Failed staging picked doc %{public}s: %{public}s', uri, JSON.stringify(readErr));
         }
+      }
+      if (oversizeError !== null && assets.length === 0) {
+        throw oversizeError;
       }
       return { canceled: assets.length === 0, assets: assets };
     } catch (err) {
+      if (err instanceof Error && err.message.includes('exceeds maximum supported limit')) {
+        throw err;
+      }
       hilog.warn(DOMAIN, TAG, 'DocumentViewPicker canceled or failed: %{public}s', JSON.stringify(err));
       return { canceled: true, assets: [] };
     }
@@ -353,10 +795,11 @@ export class MediaBridge {
   // ---- Save Image to Gallery (zero restricted ACL via showAssetsCreationDialog) ----
 
   async saveImageToGallery(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
+    let tempPath = '';
     try {
       const ext = mimeType.includes('jpeg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : 'png';
       const safeName = fileName && fileName.length > 0 ? fileName : `orca_${Date.now()}.${ext}`;
-      const tempPath = `${this.context.cacheDir}/${safeName}`;
+      tempPath = `${this.context.cacheDir}/${safeName}`;
       const bytes = this.base64Helper.decodeSync(base64);
 
       const tempFile = fileIo.openSync(
@@ -394,13 +837,21 @@ export class MediaBridge {
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'saveImageToGallery failed: %{public}s', JSON.stringify(err));
       return { ok: false, reason: 'failed' };
+    } finally {
+      if (tempPath.length > 0) {
+        try {
+          fileIo.unlinkSync(tempPath);
+        } catch {
+          // Ignore best-effort temp cleanup error
+        }
+      }
     }
   }
 
   // ---- System Share & File Preview ----
 
   private stageBase64ToCache(base64: string, fileName: string): string {
-    const safeName = fileName.replace(/[^A-Za-z0-9._-]/g, '_');
+    const safeName = this.sanitizeCacheFileName(fileName, 'file');
     const path = `${this.context.cacheDir}/share_${Date.now()}_${safeName}`;
     const bytes = this.base64Helper.decodeSync(base64);
     const file = fileIo.openSync(
@@ -437,39 +888,117 @@ export class MediaBridge {
     return uniformTypeDescriptor.UniformDataType.FILE;
   }
 
+  private async showSystemShareForPath(
+    cachedPath: string,
+    mimeType: string,
+    fileName: string
+  ): Promise<OkPayload> {
+    const utd = this.resolveUtdFromMime(mimeType);
+    const sharedData = new systemShare.SharedData({
+      utd: utd,
+      uri: fileUri.getUriFromPath(cachedPath),
+      title: fileName,
+      label: 'FILE',
+      description: fileName
+    });
+    const controller = new systemShare.ShareController(sharedData);
+    await controller.show(this.context, {
+      selectionMode: systemShare.SelectionMode.SINGLE,
+      previewMode: systemShare.SharePreviewMode.DETAIL
+    });
+    return { ok: true };
+  }
+
   async shareFile(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
     try {
       const cachedPath = this.stageBase64ToCache(base64, fileName);
-      const utd = this.resolveUtdFromMime(mimeType);
-      const sharedData = new systemShare.SharedData({
-        utd: utd,
-        uri: fileUri.getUriFromPath(cachedPath),
-        title: fileName,
-        label: 'FILE',
-        description: fileName
-      });
-      const controller = new systemShare.ShareController(sharedData);
-      await controller.show(this.context, {
-        selectionMode: systemShare.SelectionMode.SINGLE,
-        previewMode: systemShare.SharePreviewMode.DETAIL
-      });
-      return { ok: true };
+      return await this.showSystemShareForPath(cachedPath, mimeType, fileName);
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'shareFile failed: %{public}s', JSON.stringify(err));
       return { ok: false, reason: 'failed' };
     }
   }
 
-  async openDocument(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
+  async shareText(title: string, text: string, shareUrl: string): Promise<OkPayload> {
     try {
-      const cachedPath = this.stageBase64ToCache(base64, fileName);
-      const info: filePreview.PreviewInfo = {
-        title: fileName,
-        uri: fileUri.getUriFromPath(cachedPath),
-        mimeType: mimeType
-      };
-      await filePreview.openPreview(this.context, info);
+      const content = text.length > 0 ? text : shareUrl;
+      if (content.length === 0) {
+        return { ok: false, reason: 'empty-content' };
+      }
+      const isUrlOnly = text.length === 0 && shareUrl.length > 0;
+      const sharedData = new systemShare.SharedData({
+        utd: isUrlOnly
+          ? uniformTypeDescriptor.UniformDataType.HYPERLINK
+          : uniformTypeDescriptor.UniformDataType.PLAIN_TEXT,
+        content: content,
+        title: title.length > 0 ? title : 'Orca',
+        description: content.length > 120 ? content.substring(0, 120) : content
+      });
+      const controller = new systemShare.ShareController(sharedData);
+      await controller.show(this.context, {
+        selectionMode: systemShare.SelectionMode.SINGLE,
+        previewMode: systemShare.SharePreviewMode.DEFAULT
+      });
       return { ok: true };
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'shareText failed: %{public}s', JSON.stringify(err));
+      return { ok: false, reason: 'failed' };
+    }
+  }
+
+  async openDocument(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
+    let cachedPath = '';
+    try {
+      cachedPath = this.stageBase64ToCache(base64, fileName);
+      const uri = fileUri.getUriFromPath(cachedPath);
+      let canPreview = false;
+      try {
+        canPreview = await filePreview.canPreview(this.context, uri);
+      } catch {
+        canPreview = false;
+      }
+      if (canPreview) {
+        try {
+          const info: filePreview.PreviewInfo = {
+            title: fileName,
+            uri: uri,
+            mimeType: mimeType
+          };
+          await filePreview.openPreview(this.context, info);
+          return { ok: true };
+        } catch (previewErr) {
+          hilog.warn(
+            DOMAIN,
+            TAG,
+            'filePreview.openPreview failed for %{public}s, falling back to external viewer/share: %{public}s',
+            fileName,
+            JSON.stringify(previewErr)
+          );
+        }
+      }
+
+      // Fallback 1: hand off to an installed viewer app (e.g. WPS / Office / Files) with read URI grant.
+      try {
+        const viewWant: Want = {
+          action: 'ohos.want.action.viewData',
+          uri: uri,
+          type: mimeType,
+          flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
+        };
+        await this.context.startAbility(viewWant);
+        return { ok: true };
+      } catch (viewErr) {
+        hilog.info(
+          DOMAIN,
+          TAG,
+          'viewData handoff unavailable for %{public}s, falling back to system share: %{public}s',
+          fileName,
+          JSON.stringify(viewErr)
+        );
+      }
+
+      // Fallback 2: present HarmonyOS system share sheet so user can open/save in any capable app.
+      return await this.showSystemShareForPath(cachedPath, mimeType, fileName);
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'openDocument failed: %{public}s', JSON.stringify(err));
       return { ok: false, reason: 'failed' };

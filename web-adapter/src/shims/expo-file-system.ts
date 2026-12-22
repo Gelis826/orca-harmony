@@ -19,17 +19,94 @@ const memFs = new Map<string, MemNode>()
 
 // Ephemeral picked-file registry so blob/base64 assets returned by browser <input type="file">
 // or HarmonyOS PhotoViewPicker/DocumentViewPicker can be read via `new File(uri)`.
+// Bounded LRU cache prevents unbounded JS heap growth across repeated media/document picks.
+const VIRTUAL_URI_MAX_ENTRIES = 20
+const VIRTUAL_URI_MAX_TOTAL_BYTES = 48 * 1024 * 1024
 const virtualUriBytes = new Map<string, Uint8Array>()
+let virtualUriTotalBytes = 0
+
+// Metadata-only registry for HarmonyOS sandbox streaming URLs (`https://orca.harmony.local/__sandbox-media/<token>`).
+// Avoids copying multi-megabyte file bytes over JSBridge or holding them permanently in JS heap.
+const REMOTE_VIRTUAL_URI_MAX_ENTRIES = 64
+interface RemoteVirtualFileMeta {
+  size: number
+  mimeType?: string
+}
+const remoteVirtualFiles = new Map<string, RemoteVirtualFileMeta>()
+
+function deleteVirtualEntry(uri: string): void {
+  const existing = virtualUriBytes.get(uri)
+  if (existing) {
+    virtualUriBytes.delete(uri)
+    virtualUriTotalBytes = Math.max(0, virtualUriTotalBytes - existing.byteLength)
+  }
+  remoteVirtualFiles.delete(uri)
+}
+
+function readVirtualEntry(uri: string): Uint8Array | undefined {
+  const existing = virtualUriBytes.get(uri)
+  if (!existing) {
+    return undefined
+  }
+  // Refresh LRU recency on access
+  virtualUriBytes.delete(uri)
+  virtualUriBytes.set(uri, existing)
+  return existing
+}
+
+export function registerRemoteVirtualFile(
+  uri: string,
+  meta: { size: number; mimeType?: string }
+): void {
+  deleteVirtualEntry(uri)
+  remoteVirtualFiles.set(uri, {
+    size: Math.max(0, meta.size),
+    mimeType: meta.mimeType
+  })
+  while (remoteVirtualFiles.size > REMOTE_VIRTUAL_URI_MAX_ENTRIES) {
+    const oldestKey = remoteVirtualFiles.keys().next().value
+    if (oldestKey === undefined) {
+      break
+    }
+    remoteVirtualFiles.delete(oldestKey)
+  }
+}
 
 export function registerVirtualFileBytes(uri: string, bytes: Uint8Array): void {
+  deleteVirtualEntry(uri)
   virtualUriBytes.set(uri, bytes)
+  virtualUriTotalBytes += bytes.byteLength
+  while (
+    virtualUriBytes.size > VIRTUAL_URI_MAX_ENTRIES ||
+    (virtualUriBytes.size > 1 && virtualUriTotalBytes > VIRTUAL_URI_MAX_TOTAL_BYTES)
+  ) {
+    const oldestKey = virtualUriBytes.keys().next().value
+    if (oldestKey === undefined) {
+      break
+    }
+    deleteVirtualEntry(oldestKey)
+  }
 }
 
 export function clearVirtualFileBytes(uri?: string): void {
   if (uri) {
-    virtualUriBytes.delete(uri)
+    deleteVirtualEntry(uri)
   } else {
     virtualUriBytes.clear()
+    remoteVirtualFiles.clear()
+    virtualUriTotalBytes = 0
+  }
+}
+
+export function __getVirtualFileCacheStatsForTests(): {
+  count: number
+  totalBytes: number
+  remoteCount: number
+} {
+  return {
+    count: virtualUriBytes.size,
+    totalBytes: virtualUriTotalBytes,
+    remoteCount: remoteVirtualFiles.size
   }
 }
 
@@ -71,7 +148,7 @@ function basenameOf(uri: string): string {
   return lastSlash === -1 ? trimmed : trimmed.slice(lastSlash + 1)
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
   }
@@ -83,7 +160,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-function base64ToBytes(b64: string): Uint8Array {
+export function base64ToBytes(b64: string): Uint8Array {
   if (typeof Buffer !== 'undefined') {
     const buf = Buffer.from(b64, 'base64')
     return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
@@ -96,10 +173,28 @@ function base64ToBytes(b64: string): Uint8Array {
   return out
 }
 
+async function fetchRemoteVirtualBytes(uri: string): Promise<Uint8Array> {
+  const response = await fetch(uri)
+  if (!response.ok) {
+    throw new Error(`Failed to stream file (${response.status}): ${uri}`)
+  }
+  const buffer = await response.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  const meta = remoteVirtualFiles.get(uri)
+  if (meta && meta.size !== bytes.byteLength) {
+    meta.size = bytes.byteLength
+  }
+  return bytes
+}
+
 function statUri(uri: string): HarmonyFileStat {
-  const virtual = virtualUriBytes.get(uri)
+  const virtual = readVirtualEntry(uri)
   if (virtual) {
     return { exists: true, isDirectory: false, size: virtual.byteLength, modificationTime: Date.now() }
+  }
+  const remote = remoteVirtualFiles.get(uri)
+  if (remote) {
+    return { exists: true, isDirectory: false, size: remote.size, modificationTime: Date.now() }
   }
   const bridge = getNativeHarmonyBridge()
   if (bridge) {
@@ -123,9 +218,14 @@ function statUri(uri: string): HarmonyFileStat {
 }
 
 function readUriBytesSync(uri: string): Uint8Array {
-  const virtual = virtualUriBytes.get(uri)
+  const virtual = readVirtualEntry(uri)
   if (virtual) {
     return new Uint8Array(virtual)
+  }
+  if (remoteVirtualFiles.has(uri)) {
+    throw new Error(
+      `Cannot synchronously read streaming sandbox URI (${uri}); use async bytes()/text()/readBytes() instead`
+    )
   }
   const bridge = getNativeHarmonyBridge()
   if (bridge) {
@@ -170,43 +270,143 @@ function ensureMemParents(uri: string): void {
 }
 
 export class FileHandle {
-  private readonly bytes: Uint8Array
-  private offset = 0
+  private bytes: Uint8Array | null
+  private readonly remoteUri: string | null
+  private readonly knownSize: number
+  private readonly writeUri: string | null
+  private readonly mode: FileMode
+  private dirty = false
+  private loadPromise: Promise<Uint8Array> | null = null
+  private _offset = 0
   private closed = false
 
-  constructor(bytes: Uint8Array) {
+  constructor(
+    bytes: Uint8Array | null,
+    options?: { remoteUri?: string; knownSize?: number; writeUri?: string; mode?: FileMode }
+  ) {
     this.bytes = bytes
+    this.remoteUri = options?.remoteUri ?? null
+    this.knownSize = bytes ? bytes.byteLength : (options?.knownSize ?? 0)
+    this.writeUri = options?.writeUri ?? null
+    this.mode = options?.mode ?? FileMode.ReadOnly
+    if (this.mode === FileMode.Append && bytes) {
+      this._offset = bytes.byteLength
+    }
   }
 
   get size(): number | null {
-    return this.bytes.byteLength
+    return this.bytes ? this.bytes.byteLength : this.knownSize
   }
 
-  readBytes(length: number): Promise<Uint8Array> {
+  get offset(): number {
+    return this._offset
+  }
+
+  set offset(value: number) {
     if (this.closed) {
-      return Promise.reject(new Error('FileHandle is closed'))
+      throw new Error('FileHandle is closed')
     }
-    if (this.offset >= this.bytes.byteLength || length <= 0) {
-      return Promise.resolve(new Uint8Array(0))
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`Invalid FileHandle offset: ${value}`)
     }
-    const end = Math.min(this.bytes.byteLength, this.offset + length)
-    const slice = this.bytes.slice(this.offset, end)
-    this.offset = end
-    return Promise.resolve(slice)
+    this._offset = Math.floor(value)
   }
 
-  readBytesSync(length: number): Uint8Array {
-    if (this.closed || this.offset >= this.bytes.byteLength || length <= 0) {
+  private async ensureLoaded(): Promise<Uint8Array> {
+    if (this.bytes) {
+      return this.bytes
+    }
+    if (!this.remoteUri) {
       return new Uint8Array(0)
     }
-    const end = Math.min(this.bytes.byteLength, this.offset + length)
-    const slice = this.bytes.slice(this.offset, end)
-    this.offset = end
+    if (!this.loadPromise) {
+      this.loadPromise = fetchRemoteVirtualBytes(this.remoteUri).then((loaded) => {
+        if (!this.closed) {
+          this.bytes = loaded
+        }
+        return loaded
+      })
+    }
+    return this.loadPromise
+  }
+
+  async readBytes(length: number): Promise<Uint8Array> {
+    if (this.closed) {
+      throw new Error('FileHandle is closed')
+    }
+    if (length <= 0) {
+      return new Uint8Array(0)
+    }
+    const buf = await this.ensureLoaded()
+    if (this.closed) {
+      throw new Error('FileHandle is closed')
+    }
+    if (this._offset >= buf.byteLength) {
+      return new Uint8Array(0)
+    }
+    const end = Math.min(buf.byteLength, this._offset + length)
+    const slice = buf.slice(this._offset, end)
+    this._offset = end
     return slice
   }
 
+  readBytesSync(length: number): Uint8Array {
+    if (this.closed) {
+      throw new Error('FileHandle is closed')
+    }
+    if (this.remoteUri && !this.bytes) {
+      throw new Error(
+        `Cannot synchronously read streaming sandbox URI (${this.remoteUri}); use async readBytes() instead`
+      )
+    }
+    if (!this.bytes || this._offset >= this.bytes.byteLength || length <= 0) {
+      return new Uint8Array(0)
+    }
+    const end = Math.min(this.bytes.byteLength, this._offset + length)
+    const slice = this.bytes.slice(this._offset, end)
+    this._offset = end
+    return slice
+  }
+
+  writeBytes(chunk: Uint8Array): void {
+    if (this.closed) {
+      throw new Error('FileHandle is closed')
+    }
+    if (this.mode === FileMode.Append) {
+      const current = this.bytes ?? new Uint8Array(0)
+      const next = new Uint8Array(current.byteLength + chunk.byteLength)
+      next.set(current, 0)
+      next.set(chunk, current.byteLength)
+      this.bytes = next
+      this._offset = next.byteLength
+      this.dirty = true
+      return
+    }
+    const current = this.bytes ?? new Uint8Array(0)
+    const writeStart = this._offset
+    const requiredLength = Math.max(current.byteLength, writeStart + chunk.byteLength)
+    const next =
+      requiredLength === current.byteLength ? new Uint8Array(current) : new Uint8Array(requiredLength)
+    if (requiredLength !== current.byteLength && current.byteLength > 0) {
+      next.set(current, 0)
+    }
+    next.set(chunk, writeStart)
+    this.bytes = next
+    this._offset = writeStart + chunk.byteLength
+    this.dirty = true
+  }
+
   close(): void {
+    if (this.closed) {
+      return
+    }
+    if (this.writeUri && this.dirty) {
+      writeUriBytesSync(this.writeUri, this.bytes ?? new Uint8Array(0))
+    }
     this.closed = true
+    this.bytes = null
+    this.loadPromise = null
+    this.dirty = false
   }
 }
 
@@ -367,18 +567,28 @@ export class File {
     writeUriBytesSync(this.uri, new Uint8Array(0))
   }
 
-  async write(content: string | Uint8Array): Promise<void> {
-    const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
-    writeUriBytesSync(this.uri, bytes)
+  async write(
+    content: string | Uint8Array,
+    options?: { encoding?: 'utf8' | 'base64' }
+  ): Promise<void> {
+    this.writeSync(content, options)
   }
 
-  writeSync(content: string | Uint8Array): void {
-    const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
+  writeSync(
+    content: string | Uint8Array,
+    options?: { encoding?: 'utf8' | 'base64' }
+  ): void {
+    const bytes =
+      typeof content === 'string'
+        ? options?.encoding === 'base64'
+          ? base64ToBytes(content)
+          : new TextEncoder().encode(content)
+        : content
     writeUriBytesSync(this.uri, bytes)
   }
 
   async text(): Promise<string> {
-    return new TextDecoder().decode(readUriBytesSync(this.uri))
+    return new TextDecoder().decode(await this.bytes())
   }
 
   textSync(): string {
@@ -386,6 +596,9 @@ export class File {
   }
 
   async bytes(): Promise<Uint8Array> {
+    if (remoteVirtualFiles.has(this.uri) && !virtualUriBytes.has(this.uri)) {
+      return fetchRemoteVirtualBytes(this.uri)
+    }
     return readUriBytesSync(this.uri)
   }
 
@@ -393,12 +606,32 @@ export class File {
     return readUriBytesSync(this.uri)
   }
 
-  open(_mode?: FileMode): FileHandle {
-    return new FileHandle(readUriBytesSync(this.uri))
+  async base64(): Promise<string> {
+    return bytesToBase64(await this.bytes())
+  }
+
+  open(mode: FileMode = FileMode.ReadOnly): FileHandle {
+    const remote = remoteVirtualFiles.get(this.uri)
+    if (remote && !virtualUriBytes.has(this.uri)) {
+      return new FileHandle(null, { remoteUri: this.uri, knownSize: remote.size, mode })
+    }
+    if (mode === FileMode.WriteOnly || mode === FileMode.Truncate) {
+      return new FileHandle(new Uint8Array(0), { writeUri: this.uri, mode })
+    }
+    if (mode === FileMode.ReadWrite || mode === FileMode.Append) {
+      let existing: Uint8Array | null = null
+      try {
+        existing = readUriBytesSync(this.uri)
+      } catch {
+        existing = new Uint8Array(0)
+      }
+      return new FileHandle(existing, { writeUri: this.uri, mode })
+    }
+    return new FileHandle(readUriBytesSync(this.uri), { writeUri: this.uri, mode })
   }
 
   delete(): void {
-    virtualUriBytes.delete(this.uri)
+    deleteVirtualEntry(this.uri)
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
       bridge.fileDeleteSync(this.uri)
@@ -409,17 +642,17 @@ export class File {
 
   async copy(destination: File): Promise<void> {
     const bridge = getNativeHarmonyBridge()
-    if (bridge && !virtualUriBytes.has(this.uri)) {
+    if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
       bridge.fileCopySync(this.uri, destination.uri)
       return
     }
     destination.parentDirectory.create({ intermediates: true, idempotent: true })
-    writeUriBytesSync(destination.uri, readUriBytesSync(this.uri))
+    writeUriBytesSync(destination.uri, await this.bytes())
   }
 
   async move(destination: File): Promise<void> {
     const bridge = getNativeHarmonyBridge()
-    if (bridge && !virtualUriBytes.has(this.uri)) {
+    if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
       bridge.fileMoveSync(this.uri, destination.uri)
       return
     }
@@ -442,5 +675,5 @@ export const Paths = {
 
 export function __resetMemFsForTests(): void {
   memFs.clear()
-  virtualUriBytes.clear()
+  clearVirtualFileBytes()
 }

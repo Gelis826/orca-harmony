@@ -12,6 +12,7 @@ export interface HarmonySafeAreaInsets {
   right: number
   bottom: number
   left: number
+  nativeBottom?: number
 }
 
 export interface HarmonyLocaleEntry {
@@ -52,6 +53,7 @@ export interface HarmonyInitialState {
   networkState: HarmonyNetworkState
   filesDir: string
   cacheDir: string
+  nativeBottomInset?: number
 }
 
 export type HarmonyHapticKind =
@@ -123,6 +125,10 @@ export interface HarmonyAsyncMethodMap {
     params: { multiple: boolean; maxSelectNumber: number }
     result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
   }
+  'media.takePhoto': {
+    params: Record<string, never>
+    result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
+  }
   'media.pickDocuments': {
     params: { multiple: boolean; mimeTypes?: string[] }
     result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
@@ -133,6 +139,10 @@ export interface HarmonyAsyncMethodMap {
   }
   'media.shareFile': {
     params: { base64: string; mimeType: string; fileName: string }
+    result: { ok: boolean }
+  }
+  'media.shareText': {
+    params: { title?: string; text?: string; url?: string }
     result: { ok: boolean }
   }
   'media.openDocument': {
@@ -163,6 +173,10 @@ export interface HarmonyAsyncMethodMap {
     params: Record<string, never>
     result: { opened: boolean }
   }
+  'system.moveToBackground': {
+    params: Record<string, never>
+    result: { ok: boolean }
+  }
   'network.getState': {
     params: Record<string, never>
     result: HarmonyNetworkState
@@ -180,6 +194,19 @@ export interface HarmonyAsyncMethodMap {
       contentLength: string | null
     }
   }
+  'network.cloudFetch': {
+    params: {
+      url: string
+      method: 'GET' | 'POST'
+      headers?: Record<string, string>
+      body?: string
+      timeoutMs?: number
+    }
+    result: {
+      status: number
+      body: string
+    }
+  }
   'notification.getPermissions': {
     params: Record<string, never>
     result: { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean }
@@ -193,6 +220,7 @@ export interface HarmonyAsyncMethodMap {
       identifier: string
       title: string
       body: string
+      sound?: boolean
       data?: Record<string, unknown>
     }
     result: { identifier: string }
@@ -246,6 +274,7 @@ export interface HarmonyBottomTabBarState {
   visible: boolean
   colorScheme: 'light' | 'dark'
   tabs: HarmonyBottomTabItem[]
+  fullBleedBottom?: boolean
 }
 
 export interface NativeOrcaHarmonyBridge {
@@ -270,6 +299,7 @@ export interface NativeOrcaHarmonyBridge {
   setBackClaimActive(active: boolean): void
   setBottomTabBarJson(stateJson: string): void
   setAppColorScheme(preference: string): void
+  hideSplashScreen(): void
 
   // Sandbox file I/O (base64 encoded payloads)
   fileReadSync(uri: string): string | null

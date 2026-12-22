@@ -1,4 +1,5 @@
 import { common, WantAgent, wantAgent } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -9,6 +10,8 @@ import {
 
 const TAG = 'OrcaNotificationBridge';
 const DOMAIN = 0x0000;
+const NOTIF_PREF_NAME = 'orca_harmony_notifications';
+const KEY_PERMISSION_REQUESTED = 'notification_permission_requested_v1';
 
 export interface PushTokenPayload {
   platform: string;
@@ -32,12 +35,43 @@ export class NotificationBridge {
     this.context = context;
   }
 
+  private hasRequestedPermission(): boolean {
+    try {
+      const pref = preferences.getPreferencesSync(this.context, { name: NOTIF_PREF_NAME });
+      return pref.getSync(KEY_PERMISSION_REQUESTED, false) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private markPermissionRequested(): void {
+    try {
+      const pref = preferences.getPreferencesSync(this.context, { name: NOTIF_PREF_NAME });
+      pref.putSync(KEY_PERMISSION_REQUESTED, true);
+      pref.flush().catch(() => {});
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'Persist notification request flag failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
   async getPermissions(): Promise<NotificationPermissionPayload> {
     try {
       const enabled = await notificationManager.isNotificationEnabled();
+      if (enabled) {
+        return {
+          status: 'granted',
+          canAskAgain: false
+        };
+      }
+      if (!this.hasRequestedPermission()) {
+        return {
+          status: 'undetermined',
+          canAskAgain: true
+        };
+      }
       return {
-        status: enabled ? 'granted' : 'denied',
-        canAskAgain: !enabled
+        status: 'denied',
+        canAskAgain: false
       };
     } catch {
       return { status: 'undetermined', canAskAgain: true };
@@ -50,11 +84,12 @@ export class NotificationBridge {
       if (already) {
         return { status: 'granted', canAskAgain: false };
       }
+      this.markPermissionRequested();
       await notificationManager.requestEnableNotification(this.context);
       const granted = await notificationManager.isNotificationEnabled();
       return {
         status: granted ? 'granted' : 'denied',
-        canAskAgain: !granted
+        canAskAgain: false
       };
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'requestEnableNotification declined: %{public}s', JSON.stringify(err));
@@ -66,7 +101,8 @@ export class NotificationBridge {
     identifier: string,
     title: string,
     body: string,
-    tapPayloadJson: string
+    tapPayloadJson: string,
+    sound: boolean = true
   ): Promise<IdentifierPayload> {
     let numericId = this.idMap.get(identifier);
     if (numericId === undefined) {
@@ -98,7 +134,9 @@ export class NotificationBridge {
 
     const request: notificationManager.NotificationRequest = {
       id: numericId,
-      notificationSlotType: notificationManager.SlotType.SOCIAL_COMMUNICATION,
+      notificationSlotType: sound
+        ? notificationManager.SlotType.SOCIAL_COMMUNICATION
+        : notificationManager.SlotType.CONTENT_INFORMATION,
       wantAgent: tapAgent,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,

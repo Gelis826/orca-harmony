@@ -17,7 +17,9 @@ const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
   'src/host-credentials/host-device-key-store',
   'src/pairing/mobile-device-key-registration',
   'src/pairing/mobile-host-device-key-migration',
-  'src/host-credentials/reported-device-label-store'
+  'src/host-credentials/reported-device-label-store',
+  'src/diagnostics/native-diagnostics-operations',
+  'src/diagnostics/use-troubleshoot-diagnostics'
 ])
 
 const HARMONY_TRANSPORT_RN_SHIM = resolve(adapterDir, 'src/shims/harmony-transport-react-native.ts')
@@ -122,12 +124,45 @@ export default defineConfig({
       'expo-keep-awake': resolve(adapterDir, 'src/shims/expo-keep-awake.ts'),
       'expo-linking': resolve(adapterDir, 'src/shims/expo-linking.ts'),
       'expo-localization': resolve(adapterDir, 'src/shims/expo-localization.ts'),
+      'expo-modules-core': resolve(adapterDir, 'src/shims/expo-modules-core.ts'),
       'expo-network': resolve(adapterDir, 'src/shims/expo-network.ts'),
       'expo-notifications': resolve(adapterDir, 'src/shims/expo-notifications.ts'),
       'expo-file-system': resolve(adapterDir, 'src/shims/expo-file-system.ts'),
       'expo-image-picker': resolve(adapterDir, 'src/shims/expo-image-picker.ts'),
       'expo-document-picker': resolve(adapterDir, 'src/shims/expo-document-picker.ts'),
       '@orca/expo-two-way-audio': resolve(adapterDir, 'src/shims/expo-two-way-audio.ts'),
+      '@orca-upstream-host-stack-navigation': resolve(
+        mobileDir,
+        'src/navigation/host-stack-navigation.ts'
+      ),
+      '@orca-upstream-host-client-hooks': resolve(
+        mobileDir,
+        'src/transport/connection/host-client-hooks.ts'
+      ),
+      '@orca-upstream-workspace-execution-host': resolve(
+        mobileDir,
+        'src/navigation/workspace-execution-host.ts'
+      ),
+      '@orca-upstream-execution-host-scoped-rpc': resolve(
+        mobileDir,
+        'src/worktree/execution-hosts/execution-host-scoped-rpc-client.ts'
+      ),
+      '@orca-upstream-mobile-file-media-download': resolve(
+        mobileDir,
+        'src/files/media/mobile-file-media-download.ts'
+      ),
+      '@orca-upstream-mobile-chat-attachment-read': resolve(
+        mobileDir,
+        'src/files/attachments/mobile-chat-attachment-read.ts'
+      ),
+      '@orca-upstream-attachment-paged-read': resolve(
+        upstreamRoot,
+        'src/shared/agent-session/agent-session-attachment-paged-read.ts'
+      ),
+      '@orca-upstream-connector-share-contract': resolve(
+        upstreamRoot,
+        'src/shared/connector-share-contract.ts'
+      ),
       '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
       zod: resolve(mobileDir, 'node_modules/zod'),
       tweetnacl: resolve(mobileDir, 'node_modules/tweetnacl'),

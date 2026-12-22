@@ -61,6 +61,7 @@ export struct PrivacyConsentDialog {
 
           Text(this.showFullPolicy ? '完整隐私政策与用户协议' : '隐私政策与用户协议')
             .fontSize(18)
+            .maxFontScale(1.3)
             .fontWeight(FontWeight.Bold)
             .fontColor(this.primaryText())
             .layoutWeight(1)
@@ -167,9 +168,10 @@ export struct PrivacyConsentDialog {
         // Footer action buttons (fixed, never clipped)
         Row({ space: 12 }) {
           Button('不同意并退出', { type: ButtonType.Capsule })
-            .height(44)
+            .constraintSize({ minHeight: 44 })
             .layoutWeight(1)
             .fontSize(14.5)
+            .labelStyle({ maxLines: 1, minFontSize: 12, maxFontSize: 17, overflow: TextOverflow.Ellipsis })
             .fontColor(this.isLight() ? '#333333' : '#E0E0E0')
             .backgroundColor(this.isLight() ? '#E8E9EC' : '#2C2C2E')
             .onClick(() => {
@@ -177,9 +179,10 @@ export struct PrivacyConsentDialog {
             })
 
           Button('同意并继续', { type: ButtonType.Capsule })
-            .height(44)
+            .constraintSize({ minHeight: 44 })
             .layoutWeight(1)
             .fontSize(14.5)
+            .labelStyle({ maxLines: 1, minFontSize: 12, maxFontSize: 17, overflow: TextOverflow.Ellipsis })
             .fontWeight(FontWeight.Medium)
             .fontColor('#FFFFFF')
             .backgroundColor('#0A59F7')

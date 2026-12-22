@@ -99,8 +99,8 @@ export function startMobileAppearance(prefetchedStored?: Promise<string | null>)
   // Listen for HarmonyOS system theme updates (triggered when device switches light/dark or returns to system).
   subscribeHarmonyEvent('colorSchemeChange', ({ colorScheme }) => {
     const nextSystem: MobileColorScheme = colorScheme === 'light' ? 'light' : 'dark'
+    systemScheme = nextSystem
     if (preference === 'system') {
-      systemScheme = nextSystem
       applyResolvedScheme()
     }
   })
@@ -151,4 +151,12 @@ function subscribePreference(listener: () => void): () => void {
 
 export function useMobileAppearancePreference(): MobileAppearancePreference {
   return useSyncExternalStore(subscribePreference, () => preference, () => preference)
+}
+
+export function __resetAppearanceForTests(initialSystem: MobileColorScheme = 'dark'): void {
+  systemScheme = initialSystem
+  preference = 'system'
+  chosenThisLaunch = false
+  started = null
+  preferenceListeners.clear()
 }

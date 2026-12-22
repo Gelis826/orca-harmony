@@ -8,6 +8,7 @@ import { ExpoRoot, router } from 'expo-router'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { preloadBootRoutes, scheduleCommonRouteWarmup } from './boot-route-preload'
 import { requestHomeTabSelection } from '../shims/harmony-mobile-home-tab-bar'
+import { setLatestHarmonyModalMetrics } from '../shims/harmony-home-overlay-inset'
 import {
   getMobileColorScheme,
   getMobilePalette,
@@ -17,9 +18,16 @@ import { startMobileAppearance } from '../shims/harmony-mobile-appearance'
 import { startHarmonyAppStateBridge } from '../shims/harmony-app-state'
 import { subscribeMobileUiLanguage } from '../../../orca-upstream/mobile/src/i18n/mobile-i18n'
 import { getUiIntlLocale } from '../../../orca-upstream/mobile/src/i18n/ui-intl-locale'
-import { startBlurringOnKeyboardClose } from '../../../orca-upstream/mobile/src/platform/keyboard/keyboard-close-blur.web'
+import { startBlurringOnKeyboardClose } from '../shims/harmony-keyboard-close-blur'
+import { startHarmonyFallbackKeyboardAvoidance } from '../shims/harmony-fallback-keyboard-avoidance'
 import { publishShellKeyboardSource } from '../../../orca-upstream/mobile/src/platform/keyboard/keyboard-occlusion.web'
 import { startKeepingArrowKeysInTextFields } from '../../../orca-upstream/mobile/src/platform/keyboard/text-field-arrow-keys.web'
+import { publishConnectorReturnReach } from '../../../orca-upstream/mobile/src/bots/connectors/connector-return-link'
+import { processDeviceStore } from '@orca-upstream-device-store'
+import {
+  publishPageDeviceStore,
+  type PageDeviceStore
+} from '@orca-upstream-page-device-store'
 import { providePairedE2EENativeBindings } from '../../../orca-upstream/mobile/src/transport/encryption/paired-e2ee-native-codec'
 import {
   ensureHarmonyBridgeReceivers,
@@ -33,10 +41,63 @@ import routeContext from './route-manifest'
 // 1. Register wire-compatible E2EE (XSalsa20-Poly1305 / Curve25519) + gzip/UTF-8 codec bindings.
 providePairedE2EENativeBindings(loadHarmonyPairedE2EEBindings)
 
-// 2. Wire ArkWeb JSBridge callbacks & events.
+// Disable xterm WebGL2 renderer on HarmonyOS ArkWeb (matching upstream Android WebView blacklist)
+// to prevent mobile GPU glyph-atlas clipping, elevated RSS, and multi-tab WebGL context exhaustion.
+if (typeof window !== 'undefined') {
+  ;(window as unknown as { __orcaTerminalWebgl?: boolean }).__orcaTerminalWebgl = false
+}
+
+// 2. Wire ArkWeb JSBridge callbacks, lifecycle events, OAuth connector return reach, and offline PageDeviceStore.
 ensureHarmonyBridgeReceivers()
 startHarmonyAppStateBridge()
 const initialState = getHarmonyInitialState()
+
+// Standalone HarmonyOS receives `orca://<source>/link` directly via EntryAbility + usePairingLinks.
+publishConnectorReturnReach(true)
+
+// Bridge upstream's page-level encrypted cache/draft store (`readPageDeviceStore`) directly onto
+// `processDeviceStore()`, strictly scoped to the active `/h/<hostId>/...` route so navigating back
+// to Home or removing a host never cross-contaminates another host's namespace.
+function readActiveRouteHostId(): string | null {
+  if (typeof window !== 'undefined' && window.location?.pathname) {
+    const match = /^\/h\/([^/?#]+)/.exec(window.location.pathname)
+    if (match?.[1]) {
+      try {
+        return decodeURIComponent(match[1])
+      } catch {
+        return match[1]
+      }
+    }
+  }
+  return null
+}
+
+const standalonePageDeviceStore: PageDeviceStore = {
+  available: () => readActiveRouteHostId() !== null,
+  async read(table, keys) {
+    const hostId = readActiveRouteHostId()
+    if (!hostId) {
+      return { status: 'unavailable' }
+    }
+    const store = processDeviceStore()
+    if ((await store.open()) !== 'ready') {
+      return { status: 'unavailable' }
+    }
+    return store.read(hostId, table, keys)
+  },
+  async write(table, ops) {
+    const hostId = readActiveRouteHostId()
+    if (!hostId) {
+      return { written: false, refusal: 'unavailable' }
+    }
+    const store = processDeviceStore()
+    if ((await store.open()) !== 'ready') {
+      return { written: false, refusal: 'unavailable' }
+    }
+    return store.write(hostId, table, ops)
+  }
+}
+publishPageDeviceStore(standalonePageDeviceStore)
 
 // 3. Synchronize document theme, lang, safe-area CSS custom properties, and keyboard height.
 const rootDoc = document.documentElement
@@ -61,6 +122,11 @@ function paintDocumentScheme(): void {
 }
 
 void startMobileAppearance()
+setLatestHarmonyModalMetrics({
+  nativeBottomInset:
+    initialState.safeAreaInsets.nativeBottom ?? initialState.nativeBottomInset ?? 0,
+  keyboardHeight: initialState.keyboardHeight
+})
 applySafeAreaCssVars(initialState.safeAreaInsets)
 applyKeyboardCssVar(initialState.keyboardHeight)
 paintDocumentScheme()
@@ -76,6 +142,7 @@ const keyboardListeners = new Set<(height: number) => void>()
 
 subscribeHarmonyEvent('keyboardHeightChange', ({ height }) => {
   latestKeyboardHeight = Math.max(0, height)
+  setLatestHarmonyModalMetrics({ keyboardHeight: latestKeyboardHeight })
   applyKeyboardCssVar(latestKeyboardHeight)
   for (const listener of [...keyboardListeners]) {
     listener(latestKeyboardHeight)
@@ -95,6 +162,7 @@ if (initialState.bridgeVersion !== 'web-fallback') {
 }
 
 startBlurringOnKeyboardClose()
+startHarmonyFallbackKeyboardAvoidance()
 startKeepingArrowKeysInTextFields()
 
 function readWindowFrame() {
@@ -123,9 +191,6 @@ function parseOrcaDeepLinkRoute(rawUrl: string | null | undefined): {
     if (host === 'pair-scan') {
       return { pathname: '/pair-scan' }
     }
-    if (host === 'pair') {
-      return { pathname: `/pair${parsed.search}` }
-    }
     if (host === 'settings') {
       return { pathname: '/settings' }
     }
@@ -136,13 +201,34 @@ function parseOrcaDeepLinkRoute(rawUrl: string | null | undefined): {
 }
 
 function HarmonySafeAreaWrapper({ children }: PropsWithChildren) {
-  const [insets, setInsets] = useState<HarmonySafeAreaInsets>(() => initialState.safeAreaInsets)
+  const [insets, setInsets] = useState<HarmonySafeAreaInsets>(() => ({
+    ...initialState.safeAreaInsets,
+    nativeBottom:
+      initialState.safeAreaInsets.nativeBottom ?? initialState.nativeBottomInset ?? 0
+  }))
   const [frame, setFrame] = useState(readWindowFrame)
 
   useEffect(() => {
     const unsubSafeArea = subscribeHarmonyEvent('safeAreaChange', (next) => {
+      const nextNativeBottom = next.nativeBottom ?? initialState.nativeBottomInset ?? 0
+      setLatestHarmonyModalMetrics({ nativeBottomInset: nextNativeBottom })
       applySafeAreaCssVars(next)
-      setInsets(next)
+      setInsets((prev) => {
+        const resolvedNativeBottom = next.nativeBottom ?? prev.nativeBottom ?? nextNativeBottom
+        if (
+          prev.top === next.top &&
+          prev.right === next.right &&
+          prev.bottom === next.bottom &&
+          prev.left === next.left &&
+          prev.nativeBottom === resolvedNativeBottom
+        ) {
+          return prev
+        }
+        return {
+          ...next,
+          nativeBottom: resolvedNativeBottom
+        }
+      })
     })
     const unsubDeepLink = subscribeHarmonyEvent('deepLink', ({ url }) => {
       const target = parseOrcaDeepLinkRoute(url)

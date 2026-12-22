@@ -8,6 +8,7 @@ export interface SafeAreaInsetsPayload {
   right: number;
   bottom: number;
   left: number;
+  nativeBottom?: number;
 }
 
 export interface LocaleEntryPayload {
@@ -38,6 +39,15 @@ export interface InitialStatePayload {
   networkState: NetworkStatePayload;
   filesDir: string;
   cacheDir: string;
+  nativeBottomInset?: number;
+}
+
+export interface SandboxMediaEntry {
+  path: string;
+  mimeType: string;
+  name: string;
+  size: number;
+  createdAt: number;
 }
 
 export interface FileStatPayload {
@@ -127,6 +137,11 @@ export interface RelayResolveResponsePayload {
   contentLength: string | null;
 }
 
+export interface CloudFetchResponsePayload {
+  status: number;
+  body: string;
+}
+
 export interface IdentifierPayload {
   identifier: string;
 }
@@ -175,6 +190,7 @@ export interface BottomTabBarStatePayload {
   visible: boolean;
   colorScheme: string;
   tabs: BottomTabItemPayload[];
+  fullBleedBottom?: boolean;
 }
 
 export interface BottomTabPressPayload {

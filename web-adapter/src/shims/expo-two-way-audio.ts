@@ -9,7 +9,7 @@ export type MicrophoneDataEvent = {
 }
 
 export type AudioInterruptionEvent = {
-  data: 'begin' | 'end' | 'ended'
+  data: 'began' | 'ended' | 'blocked'
 }
 
 export type SpeechAvailabilityStatus =
@@ -73,7 +73,7 @@ function ensureBridgeAudioSubscriptions(): void {
     }
   })
   unsubInterrupt = subscribeHarmonyEvent('audioInterruption', ({ type }) => {
-    emit('onAudioInterruption', { data: type === 'begin' ? 'begin' : 'end' })
+    emit('onAudioInterruption', { data: type === 'begin' ? 'began' : 'ended' })
   })
 }
 

@@ -38,6 +38,7 @@ export struct PastePromptSheet {
       Column({ space: 14 }) {
         Text(this.titleText())
           .fontSize(17)
+          .maxFontScale(1.3)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.isLight() ? '#111111' : '#F2F2F2')
           .width('100%')
@@ -45,6 +46,7 @@ export struct PastePromptSheet {
 
         Text(this.subtitleText())
           .fontSize(13)
+          .maxFontScale(1.3)
           .fontColor(this.isLight() ? '#666666' : '#A0A0A0')
           .width('100%')
           .textAlign(TextAlign.Center)
@@ -52,9 +54,10 @@ export struct PastePromptSheet {
 
         Row({ space: 12 }) {
           Button('取消', { type: ButtonType.Capsule })
-            .height(42)
+            .constraintSize({ minHeight: 42 })
             .layoutWeight(1)
             .fontSize(15)
+            .labelStyle({ maxLines: 1, minFontSize: 12, maxFontSize: 18, overflow: TextOverflow.Ellipsis })
             .fontColor(this.isLight() ? '#333333' : '#E0E0E0')
             .backgroundColor(this.isLight() ? '#EBEBEB' : '#2C2C2E')
             .onClick(() => {
@@ -66,7 +69,7 @@ export struct PastePromptSheet {
             text: PasteDescription.PASTE,
             buttonType: ButtonType.Capsule
           })
-            .height(42)
+            .constraintSize({ minHeight: 42 })
             .padding({ left: 24, right: 24, top: 8, bottom: 8 })
             .fontSize(15)
             .iconSize(16)

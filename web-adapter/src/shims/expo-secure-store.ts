@@ -18,9 +18,11 @@ export interface SecureStoreOptions {
 const FALLBACK_PREFIX = 'orca_secure_store::'
 const memoryFallback = new Map<string, string>()
 let cachedBridgeForSecure: object | null = null
-const bridgeSecureCache = new Map<string, string | null>()
+// Cache only non-null hits so transient startup races (e.g. HUKS DEK initialization) never
+// permanently poison subsequent reads with a cached null.
+const bridgeSecureCache = new Map<string, string>()
 
-function getBridgeSecureCache(bridge: object): Map<string, string | null> {
+function getBridgeSecureCache(bridge: object): Map<string, string> {
   if (cachedBridgeForSecure !== bridge) {
     cachedBridgeForSecure = bridge
     bridgeSecureCache.clear()
@@ -83,8 +85,10 @@ export function getItem(key: string, options?: SecureStoreOptions): string | nul
       return cache.get(fullKey) ?? null
     }
     const val = bridge.secureGetSync(fullKey)
-    const normalized = val === undefined ? null : val
-    cache.set(fullKey, normalized)
+    const normalized = val === undefined || val === null ? null : val
+    if (normalized !== null) {
+      cache.set(fullKey, normalized)
+    }
     return normalized
   }
   return readFallback(fullKey)
@@ -123,7 +127,7 @@ export async function deleteItemAsync(key: string, options?: SecureStoreOptions)
   const fullKey = composeKey(key, options)
   const bridge = getNativeHarmonyBridge()
   if (bridge) {
-    getBridgeSecureCache(bridge).set(fullKey, null)
+    getBridgeSecureCache(bridge).delete(fullKey)
     bridge.secureDeleteSync(fullKey)
     return
   }

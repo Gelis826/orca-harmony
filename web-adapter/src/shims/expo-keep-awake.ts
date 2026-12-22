@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { getNativeHarmonyBridge } from '../bridge/harmony-bridge-client'
 
 const activeTags = new Set<string>()
@@ -49,5 +50,10 @@ export function deactivateKeepAwake(tag = 'default'): Promise<void> {
 }
 
 export function useKeepAwake(tag = 'default'): void {
-  void activateKeepAwakeAsync(tag)
+  useEffect(() => {
+    void activateKeepAwakeAsync(tag)
+    return () => {
+      void deactivateKeepAwake(tag)
+    }
+  }, [tag])
 }

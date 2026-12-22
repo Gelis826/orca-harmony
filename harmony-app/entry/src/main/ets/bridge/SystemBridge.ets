@@ -9,9 +9,12 @@ import { vibrator } from '@kit.SensorServiceKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   BridgeEventEmitter,
+  CloudFetchResponsePayload,
+  ColorSchemePayload,
   IpPayload,
   LocaleEntryPayload,
   NetworkStatePayload,
+  OkPayload,
   OpenedPayload,
   RelayResolveResponsePayload
 } from './BridgeTypes';
@@ -23,6 +26,9 @@ const RELAY_RESOLVE_DEFAULT_TIMEOUT_MS = 5000;
 const RELAY_RESOLVE_MIN_TIMEOUT_MS = 1000;
 const RELAY_RESOLVE_MAX_TIMEOUT_MS = 30000;
 const RELAY_RESOLVE_MAX_REQUEST_BODY_LENGTH = 16 * 1024;
+const CLOUD_FETCH_DEFAULT_TIMEOUT_MS = 10000;
+const CLOUD_FETCH_MAX_REQUEST_BODY_LENGTH = 1100 * 1024;
+const CLOUD_FETCH_MAX_HEADER_VALUE_LENGTH = 4096;
 
 /**
  * Bridges HarmonyOS NEXT system services: Vibrator haptics, KeepScreenOn, external links,
@@ -36,7 +42,8 @@ export class SystemBridge {
   private handoverObserverStarted: boolean = false;
   private lastEmittedNetworkSignature: string = '';
   private networkDebounceTimer: number = -1;
-  private lastHapticAtMs: number = 0;
+  private systemPreferenceOverride: string = 'system';
+  private lastSystemColorScheme: string = 'dark';
   private readonly handoverHandler = (info: netHandover.HandoverInfo): void => {
     if (info.handoverComplete !== undefined) {
       hilog.info(DOMAIN, TAG, 'NetworkBoost handover completed; refreshing network state');
@@ -49,6 +56,19 @@ export class SystemBridge {
   constructor(context: common.UIAbilityContext, emitEvent: BridgeEventEmitter) {
     this.context = context;
     this.emitEvent = emitEvent;
+    this.lastSystemColorScheme =
+      context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+        ? 'light'
+        : 'dark';
+  }
+
+  private lastHapticAtMs: number = 0;
+
+  recordSystemColorScheme(scheme: string): void {
+    const normalized = scheme === 'light' ? 'light' : 'dark';
+    if (this.systemPreferenceOverride === 'system') {
+      this.lastSystemColorScheme = normalized;
+    }
   }
 
   setMainWindow(win: window.Window | null): void {
@@ -173,10 +193,15 @@ export class SystemBridge {
   }
 
   setAppColorScheme(preference: string): string {
+    const normalizedPref =
+      preference === 'light' || preference === 'dark' ? preference : 'system';
+    this.systemPreferenceOverride = normalizedPref;
+    AppStorage.setOrCreate('orcaAppearancePreference', normalizedPref);
+
     let targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
-    if (preference === 'light') {
+    if (normalizedPref === 'light') {
       targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-    } else if (preference === 'dark') {
+    } else if (normalizedPref === 'dark') {
       targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     }
     try {
@@ -185,14 +210,24 @@ export class SystemBridge {
       hilog.warn(DOMAIN, TAG, 'setColorMode failed: %{public}s', JSON.stringify(err));
     }
 
-    const effectiveScheme =
-      preference === 'light'
-        ? 'light'
-        : preference === 'dark'
-          ? 'dark'
-          : this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
-            ? 'light'
-            : 'dark';
+    let effectiveScheme: string;
+    if (normalizedPref === 'light') {
+      effectiveScheme = 'light';
+    } else if (normalizedPref === 'dark') {
+      effectiveScheme = 'dark';
+    } else {
+      // Do NOT read `this.context.config.colorMode` synchronously right after `setColorMode(NOT_SET)`,
+      // because the configuration reset completes asynchronously and still reflects the previous override.
+      // Use the recorded real OS color scheme immediately; EntryAbility.onConfigurationUpdate will emit
+      // any subsequent OS color change once the async update lands.
+      const storedSystem = AppStorage.get<string>('orcaSystemColorScheme');
+      if (storedSystem === 'light' || storedSystem === 'dark') {
+        effectiveScheme = storedSystem;
+      } else {
+        effectiveScheme = this.lastSystemColorScheme;
+      }
+      this.lastSystemColorScheme = effectiveScheme;
+    }
 
     AppStorage.setOrCreate('orcaColorScheme', effectiveScheme);
     if (this.mainWindow) {
@@ -205,23 +240,63 @@ export class SystemBridge {
       };
       this.mainWindow.setWindowSystemBarProperties(sysBarProps).catch(() => {});
     }
+    if (normalizedPref === 'system') {
+      const payload: ColorSchemePayload = { colorScheme: effectiveScheme };
+      this.emitEvent('colorSchemeChange', JSON.stringify(payload));
+    }
     return effectiveScheme;
   }
 
   // ---- External Links & Settings ----
 
-  async openExternalUrl(url: string): Promise<OpenedPayload> {
+  async openExternalUrl(rawUrl: string): Promise<OpenedPayload> {
+    const trimmed = rawUrl.trim();
+    if (trimmed.length === 0) {
+      return { opened: false };
+    }
     try {
-      const want: Want = {
-        action: 'ohos.want.action.viewData',
-        entities: ['entity.system.browsable'],
-        uri: url
-      };
+      await this.context.openLink(trimmed, { appLinkingOnly: false });
+      return { opened: true };
+    } catch (openLinkErr) {
+      hilog.info(
+        DOMAIN,
+        TAG,
+        'openLink fallback to startAbility for %{public}s: %{public}s',
+        trimmed,
+        JSON.stringify(openLinkErr)
+      );
+    }
+    const isWebHttp =
+      trimmed.startsWith('http://') ||
+      trimmed.startsWith('https://') ||
+      trimmed.startsWith('HTTP://') ||
+      trimmed.startsWith('HTTPS://');
+    try {
+      const want: Want = isWebHttp
+        ? {
+            action: 'ohos.want.action.viewData',
+            entities: ['entity.system.browsable'],
+            uri: trimmed
+          }
+        : {
+            action: 'ohos.want.action.viewData',
+            uri: trimmed
+          };
       await this.context.startAbility(want);
       return { opened: true };
     } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'openExternalUrl failed for %{public}s: %{public}s', url, JSON.stringify(err));
+      hilog.warn(DOMAIN, TAG, 'openExternalUrl failed for %{public}s: %{public}s', trimmed, JSON.stringify(err));
       return { opened: false };
+    }
+  }
+
+  async moveToBackground(): Promise<OkPayload> {
+    try {
+      await this.context.moveAbilityToBackground();
+      return { ok: true };
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'moveAbilityToBackground failed: %{public}s', JSON.stringify(err));
+      return { ok: false, reason: 'failed' };
     }
   }
 
@@ -279,20 +354,33 @@ export class SystemBridge {
   // ---- NetworkKit ----
 
   private mapBearerType(bearerTypes: Array<connection.NetBearType>): string {
+    let hasWifi = false;
+    let hasEthernet = false;
+    let hasCellular = false;
+    let hasVpn = false;
     for (let i = 0; i < bearerTypes.length; i++) {
       const b = bearerTypes[i];
       if (b === connection.NetBearType.BEARER_WIFI) {
-        return 'WIFI';
+        hasWifi = true;
+      } else if (b === connection.NetBearType.BEARER_ETHERNET) {
+        hasEthernet = true;
+      } else if (b === connection.NetBearType.BEARER_CELLULAR) {
+        hasCellular = true;
+      } else if (b === connection.NetBearType.BEARER_VPN) {
+        hasVpn = true;
       }
-      if (b === connection.NetBearType.BEARER_CELLULAR) {
-        return 'CELLULAR';
-      }
-      if (b === connection.NetBearType.BEARER_ETHERNET) {
-        return 'ETHERNET';
-      }
-      if (b === connection.NetBearType.BEARER_VPN) {
-        return 'VPN';
-      }
+    }
+    if (hasWifi) {
+      return 'WIFI';
+    }
+    if (hasEthernet) {
+      return 'ETHERNET';
+    }
+    if (hasCellular) {
+      return 'CELLULAR';
+    }
+    if (hasVpn) {
+      return 'VPN';
     }
     return 'UNKNOWN';
   }
@@ -514,6 +602,145 @@ export class SystemBridge {
         body: responseBody,
         retryAfter: headers.get('retry-after') ?? null,
         contentLength: headers.get('content-length') ?? null
+      };
+    } finally {
+      httpRequest.destroy();
+    }
+  }
+
+  private isDisallowedPrivateHost(hostname: string): boolean {
+    const lower = hostname.toLowerCase();
+    if (
+      lower === 'localhost' ||
+      lower.endsWith('.local') ||
+      lower.endsWith('.localhost') ||
+      lower.includes(':')
+    ) {
+      return true;
+    }
+    const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+    if (ipv4Match) {
+      const a = Number(ipv4Match[1]);
+      const b = Number(ipv4Match[2]);
+      if (
+        a === 0 ||
+        a === 10 ||
+        a === 127 ||
+        (a === 169 && b === 254) ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168) ||
+        (a === 100 && b >= 64 && b <= 127)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private validateCloudFetchUrl(rawUrl: string): string {
+    const trimmed = rawUrl.trim();
+    if (trimmed.length === 0) {
+      throw new Error('Rejected empty cloudFetch URL');
+    }
+    let parsed: url.URL;
+    try {
+      parsed = url.URL.parseURL(trimmed);
+    } catch {
+      throw new Error('Rejected malformed cloudFetch URL');
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.hostname.length === 0 ||
+      parsed.username.length > 0 ||
+      parsed.password.length > 0 ||
+      parsed.hash.length > 0 ||
+      this.isDisallowedPrivateHost(parsed.hostname)
+    ) {
+      throw new Error('Rejected disallowed cloudFetch URL');
+    }
+    const hostLower = parsed.hostname.toLowerCase();
+    const isOrcaFeedback =
+      hostLower === 'orca.dev' &&
+      parsed.pathname === '/v1/feedback' &&
+      parsed.search.length === 0;
+    const isSharedAgentMessages =
+      parsed.pathname.includes('/shares/') &&
+      parsed.pathname.endsWith('/messages') &&
+      parsed.search.length === 0;
+    if (!isOrcaFeedback && !isSharedAgentMessages) {
+      throw new Error('Rejected cloudFetch URL outside allowlisted endpoints');
+    }
+    return parsed.href;
+  }
+
+  /**
+   * Executes a tightly scoped native HTTPS GET/POST via `@kit.NetworkKit` so allowlisted Orca
+   * cloud calls (diagnostics feedback & shared-agent offline message handoff) bypass ArkWeb CORS.
+   */
+  async cloudFetch(
+    rawUrl: string,
+    rawMethod: string,
+    rawHeaders?: Record<string, string>,
+    body?: string,
+    timeoutMs?: number
+  ): Promise<CloudFetchResponsePayload> {
+    const validatedUrl = this.validateCloudFetchUrl(rawUrl);
+    const upperMethod = rawMethod.toUpperCase();
+    if (upperMethod !== 'GET' && upperMethod !== 'POST') {
+      throw new Error('Rejected unsupported cloudFetch method');
+    }
+    if (body !== undefined && body.length > CLOUD_FETCH_MAX_REQUEST_BODY_LENGTH) {
+      throw new Error('cloudFetch request body too large');
+    }
+    const rawTimeout =
+      typeof timeoutMs === 'number' && Number.isFinite(timeoutMs)
+        ? Math.round(timeoutMs)
+        : CLOUD_FETCH_DEFAULT_TIMEOUT_MS;
+    const effectiveTimeoutMs = Math.max(
+      RELAY_RESOLVE_MIN_TIMEOUT_MS,
+      Math.min(RELAY_RESOLVE_MAX_TIMEOUT_MS, rawTimeout)
+    );
+    const reqHeaders: Record<string, string> = {};
+    if (rawHeaders) {
+      const keys = Object.keys(rawHeaders);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        const lower = key.toLowerCase();
+        const val = rawHeaders[key];
+        if (
+          (lower === 'content-type' || lower === 'authorization') &&
+          typeof val === 'string' &&
+          val.length > 0 &&
+          val.length <= CLOUD_FETCH_MAX_HEADER_VALUE_LENGTH
+        ) {
+          reqHeaders[lower === 'content-type' ? 'Content-Type' : 'Authorization'] = val;
+        }
+      }
+    }
+    const httpRequest = http.createHttp();
+    try {
+      const options: http.HttpRequestOptions = {
+        method: upperMethod === 'POST' ? http.RequestMethod.POST : http.RequestMethod.GET,
+        header: reqHeaders,
+        expectDataType: http.HttpDataType.STRING,
+        usingCache: false,
+        connectTimeout: effectiveTimeoutMs,
+        readTimeout: effectiveTimeoutMs
+      };
+      if (upperMethod === 'POST' && body !== undefined) {
+        options.extraData = body;
+      }
+      const response: http.HttpResponse = await httpRequest.request(validatedUrl, options);
+      const status = Number(response.responseCode);
+      const responseBody =
+        typeof response.result === 'string'
+          ? response.result
+          : response.result !== null && response.result !== undefined
+            ? JSON.stringify(response.result)
+            : '';
+      return {
+        status: status,
+        body: responseBody
       };
     } finally {
       httpRequest.destroy();

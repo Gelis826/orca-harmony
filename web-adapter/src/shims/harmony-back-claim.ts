@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import {
   getNativeHarmonyBridge,
+  invokeHarmonyAsync,
+  isRunningInHarmonyOS,
   subscribeHarmonyEvent
 } from '../bridge/harmony-bridge-client'
 import { useRouteShown } from './harmony-route-shown'
@@ -47,8 +49,14 @@ function ensureBackEventListener(): void {
         // Continue to next claim
       }
     }
-    if (typeof window !== 'undefined' && window.history.length > 1) {
+    const pathname = typeof window !== 'undefined' ? window.location?.pathname ?? '/' : '/'
+    const isAtRoot = pathname === '/' || pathname === '' || pathname === '/index.html'
+    if (!isAtRoot && typeof window !== 'undefined' && window.history.length > 1) {
       window.history.back()
+      return
+    }
+    if (isRunningInHarmonyOS()) {
+      void invokeHarmonyAsync('system.moveToBackground', {}).catch(() => {})
     }
   })
 }

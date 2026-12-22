@@ -8,6 +8,7 @@ import {
   type ReactNode
 } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentSpinnerActiveContext } from '../../../orca-upstream/mobile/src/agents/presentation/agent-spinner-visibility'
 import { pressFeedbackStyle } from '../../../orca-upstream/mobile/src/components/controls/press-feedback'
 import { CountBadge } from '../../../orca-upstream/mobile/src/components/feedback/CountBadge'
@@ -33,13 +34,33 @@ import type {
   HomeTabId
 } from '../../../orca-upstream/mobile/src/home/tabs/home-tabs'
 import {
+  getHarmonyInitialState,
   getNativeHarmonyBridge,
   subscribeHarmonyEvent
 } from '../bridge/harmony-bridge-client'
 import type {
   HarmonyBottomTabBarState,
-  HarmonyBottomTabItem
+  HarmonyBottomTabItem,
+  NativeOrcaHarmonyBridge
 } from '../bridge/harmony-bridge-protocol'
+import {
+  getVisibleHarmonyModalCount,
+  resolveHomeTabBarRenderMode,
+  setHomeFullBleedBottom,
+  subscribeVisibleHarmonyModalCount
+} from './harmony-home-overlay-inset'
+import { InsideHarmonyModalContext } from './harmony-modal'
+
+export {
+  __resetHomeOverlayInsetForTests,
+  getHomeFullBleedBottom,
+  getHomeOverlayNeedsBottomInset,
+  resolveEffectiveHarmonySafeAreaInsets,
+  resolveHomeTabBarRenderMode,
+  setHomeFullBleedBottom,
+  setHomeOverlayNeedsBottomInset,
+  subscribeHomeOverlayNeedsBottomInset
+} from './harmony-home-overlay-inset'
 
 export const HOME_TAB_BAR_HEIGHT = 76
 
@@ -72,49 +93,24 @@ const NativeTabBarHostContext = createContext<NativeTabBarHostState>({
   keyboardUp: false
 })
 
-function hasBlockingDomModal(): boolean {
-  if (typeof document === 'undefined' || !document.body) {
-    return false
-  }
-  return Boolean(document.body.querySelector('[aria-modal="true"], [role="dialog"]'))
-}
-
-function useBlockingDomModal(): boolean {
-  const [blocked, setBlocked] = useState<boolean>(hasBlockingDomModal)
+function useBlockingHarmonyModal(enabled: boolean): boolean {
+  const [blocked, setBlocked] = useState<boolean>(() =>
+    enabled ? getVisibleHarmonyModalCount() > 0 : false
+  )
 
   useEffect(() => {
-    if (typeof document === 'undefined' || !document.body || typeof MutationObserver === 'undefined') {
+    if (!enabled) {
+      setBlocked(false)
       return
     }
-    let rafId: number | null = null
-    const flush = () => {
-      rafId = null
-      const next = hasBlockingDomModal()
+    setBlocked(getVisibleHarmonyModalCount() > 0)
+    return subscribeVisibleHarmonyModalCount((count) => {
+      const next = count > 0
       setBlocked((prev) => (prev === next ? prev : next))
-    }
-    const scheduleCheck = () => {
-      if (rafId !== null) return
-      rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(flush) : (flush(), null)
-    }
-    flush()
-    const observer = new MutationObserver(scheduleCheck)
-    // Watch only structural changes and modal ARIA attributes; never observe `style` mutations
-    // which fire at 60fps during streaming output, animations, and terminal rendering.
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['aria-modal', 'role']
     })
-    return () => {
-      observer.disconnect()
-      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(rafId)
-      }
-    }
-  }, [])
+  }, [enabled])
 
-  return blocked
+  return enabled && blocked
 }
 
 export function useHomeTabLabels(): Record<HomeBarItemId, string> {
@@ -131,18 +127,7 @@ export function useHomeTabLabels(): Record<HomeBarItemId, string> {
   }
 }
 
-/**
- * HarmonyOS NEXT Immersive Light Sense ("沉浸光感") adapter for Orca's Home tab bar.
- *
- * When mounted as Home's primary tab bar inside HarmonyOS ArkWeb, this component delegates
- * visual rendering to the native ArkUI `ImmersiveTabBar` (`uiMaterial.ImmersiveMaterial` +
- * `hdsEffect.pointLight`) layered directly over the full-bleed WebView so scrolled content
- * refracts through real system liquid glass.
- *
- * When mounted as `HomeMoreSheet`'s drag-reorder `PreviewTabBar` or previewed in a browser,
- * it renders a crisp web fallback.
- */
-export function MobileHomeTabBar(props: {
+type MobileHomeTabBarProps = {
   order: readonly HomeDestinationId[]
   active: HomeTabId
   bottomInset: number
@@ -150,13 +135,75 @@ export function MobileHomeTabBar(props: {
   moreOpen: boolean
   onSelect: (id: HomeBarItemId) => void
   onMore: () => void
-}) {
+}
+
+/**
+ * Lightweight safe-area bottom spacer for `HomeMoreSheet`'s `PreviewTabBar` footer on HarmonyOS.
+ * Never reveals the flat RNW Web tab bar over the native ImmersiveTabBar experience, and reads
+ * `HarmonyModal`'s local `SafeAreaInsetsContext` so the sheet clears the ~28vp gesture bar.
+ */
+function HarmonyModalTabBarSpacer({ bottomInset }: { bottomInset: number }) {
+  const modalInsets = useSafeAreaInsets()
+  const height = Math.max(bottomInset, modalInsets.bottom, spacing.lg)
+  return (
+    <View
+      testID="harmony-more-sheet-safe-footer"
+      pointerEvents="none"
+      style={{ height, backgroundColor: 'transparent' }}
+    />
+  )
+}
+
+/**
+ * HarmonyOS NEXT Immersive Light Sense ("沉浸光感") adapter for Orca's Home tab bar.
+ *
+ * - Primary Home bar on HarmonyOS: delegates visual rendering to native ArkUI `ImmersiveTabBar`
+ *   and renders only a transparent clearance spacer.
+ * - `HomeMoreSheet`'s embedded `PreviewTabBar` inside `<Modal>` on HarmonyOS: renders a clean
+ *   gesture-bar safe-area spacer instead of leaking the raw flat Web tab bar.
+ * - Non-Harmony browser preview: renders the standard Web fallback tab bar.
+ */
+export function MobileHomeTabBar(props: MobileHomeTabBarProps) {
+  const hostCtx = useContext(NativeTabBarHostContext)
+  const insideModal = useContext(InsideHarmonyModalContext)
+  const nativeBridge = getNativeHarmonyBridge()
+  const mode = resolveHomeTabBarRenderMode({
+    hasNativeBridge: Boolean(nativeBridge),
+    isHostBar: hostCtx.isHostBar,
+    insideModal
+  })
+
+  if (mode === 'harmony-modal-spacer') {
+    return <HarmonyModalTabBarSpacer bottomInset={props.bottomInset} />
+  }
+
+  return (
+    <MobileHomeTabBarImpl
+      {...props}
+      hostCtx={hostCtx}
+      nativeBridge={nativeBridge}
+      isPrimaryHostBar={hostCtx.isHostBar && !insideModal}
+      useNativeImmersiveBar={mode === 'native-host'}
+    />
+  )
+}
+
+function MobileHomeTabBarImpl(
+  props: MobileHomeTabBarProps & {
+    hostCtx: NativeTabBarHostState
+    nativeBridge: NativeOrcaHarmonyBridge | null
+    isPrimaryHostBar: boolean
+    useNativeImmersiveBar: boolean
+  }
+) {
+  const { hostCtx, nativeBridge, isPrimaryHostBar, useNativeImmersiveBar } = props
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
   const colorScheme = useMobileColorScheme()
   const labels = useHomeTabLabels()
-  const hostCtx = useContext(NativeTabBarHostContext)
-  const blockingModal = useBlockingDomModal()
+  // Only subscribe to other visible modals when `moreOpen` is false; tapping "More" already hides
+  // `ImmersiveTabBar` on frame 0 without triggering a redundant second render when Modal mounts.
+  const blockingModal = useBlockingHarmonyModal(useNativeImmersiveBar && !props.moreOpen)
 
   const inMore = props.order.slice(HOME_BAR_SLOTS)
   const tabs: HomeBarItemId[] = ['feed', ...props.order.slice(0, HOME_BAR_SLOTS)]
@@ -164,8 +211,21 @@ export function MobileHomeTabBar(props: {
   const moreSelected = props.moreOpen || inMore.some((id) => id === props.active)
   const moreBadge = inMore.reduce((sum, id) => sum + (props.badges[id] ?? 0), 0)
 
-  const nativeBridge = getNativeHarmonyBridge()
-  const useNativeImmersiveBar = Boolean(nativeBridge) && hostCtx.isHostBar
+  const [nativeBottomInset, setNativeBottomInset] = useState<number>(() => {
+    const initial = getHarmonyInitialState()
+    return typeof initial.nativeBottomInset === 'number' ? initial.nativeBottomInset : 0
+  })
+
+  useEffect(() => {
+    if (!useNativeImmersiveBar) {
+      return
+    }
+    return subscribeHarmonyEvent('safeAreaChange', (insets) => {
+      if (typeof insets.nativeBottom === 'number') {
+        setNativeBottomInset(insets.nativeBottom)
+      }
+    })
+  }, [useNativeImmersiveBar])
 
   const nativeTabs = useMemo<HarmonyBottomTabItem[]>(
     () => [
@@ -221,6 +281,26 @@ export function MobileHomeTabBar(props: {
 
   const lastSentTabBarJsonRef = useRef<string>('')
 
+  const fullBleedBottom = useNativeImmersiveBar && hostCtx.focused
+
+  // Record Home's full-bleed status at module scope (zero root SafeArea re-renders!).
+  // Visible `HarmonyModal` instances read this locally to supply bottom gesture-bar clearance.
+  useEffect(() => {
+    if (!useNativeImmersiveBar) {
+      return
+    }
+    setHomeFullBleedBottom(fullBleedBottom)
+  }, [useNativeImmersiveBar, fullBleedBottom])
+
+  useEffect(() => {
+    if (!useNativeImmersiveBar) {
+      return
+    }
+    return () => {
+      setHomeFullBleedBottom(false)
+    }
+  }, [useNativeImmersiveBar])
+
   useEffect(() => {
     if (!useNativeImmersiveBar || !nativeBridge) {
       return
@@ -228,7 +308,8 @@ export function MobileHomeTabBar(props: {
     const payload: HarmonyBottomTabBarState = {
       visible: nativeVisible,
       colorScheme,
-      tabs: nativeTabs
+      tabs: nativeTabs,
+      fullBleedBottom
     }
     try {
       const serialized = JSON.stringify(payload)
@@ -239,7 +320,7 @@ export function MobileHomeTabBar(props: {
     } catch {
       // Ignore bridge serialization errors
     }
-  }, [useNativeImmersiveBar, nativeBridge, nativeVisible, colorScheme, nativeTabs])
+  }, [useNativeImmersiveBar, nativeBridge, nativeVisible, fullBleedBottom, colorScheme, nativeTabs])
 
   useEffect(() => {
     if (!useNativeImmersiveBar || !nativeBridge) {
@@ -248,7 +329,12 @@ export function MobileHomeTabBar(props: {
     return () => {
       try {
         nativeBridge.setBottomTabBarJson(
-          JSON.stringify({ visible: false, colorScheme, tabs: [] } satisfies HarmonyBottomTabBarState)
+          JSON.stringify({
+            visible: false,
+            colorScheme,
+            tabs: [],
+            fullBleedBottom: false
+          } satisfies HarmonyBottomTabBarState)
         )
       } catch {
         // Ignore teardown errors
@@ -257,7 +343,7 @@ export function MobileHomeTabBar(props: {
   }, [useNativeImmersiveBar, nativeBridge])
 
   useEffect(() => {
-    if (!hostCtx.isHostBar) {
+    if (!isPrimaryHostBar) {
       return
     }
     const selector = (id: HomeBarItemId) => {
@@ -274,7 +360,7 @@ export function MobileHomeTabBar(props: {
         activeHomeTabSelector = null
       }
     }
-  }, [hostCtx.isHostBar])
+  }, [isPrimaryHostBar])
 
   useEffect(() => {
     if (!useNativeImmersiveBar) {
@@ -290,10 +376,8 @@ export function MobileHomeTabBar(props: {
   }, [useNativeImmersiveBar])
 
   if (useNativeImmersiveBar) {
-    // Reserve clean breathing room above the floating HarmonyOS liquid-glass capsule so bottom
-    // CTAs (e.g. "Scan QR code"), search bars, and FABs sit completely unobscured right above
-    // the frosted capsule while their ambient tint bleeds softly into the top glass rim.
-    const clearanceHeight = HOME_TAB_BAR_HEIGHT + Math.max(props.bottomInset, 24)
+    const clearanceHeight =
+      HOME_TAB_BAR_HEIGHT + Math.max(nativeBottomInset, props.bottomInset, 24)
     return (
       <View
         pointerEvents="none"

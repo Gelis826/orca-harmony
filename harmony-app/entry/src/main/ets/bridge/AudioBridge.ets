@@ -12,10 +12,11 @@ import {
 
 const TAG = 'OrcaAudioBridge';
 const DOMAIN = 0x0000;
+const PCM_BATCH_TARGET_MS = 120;
 
 /**
- * Captures 16 kHz mono 16-bit PCM microphone audio via HarmonyOS AudioKit (`AudioCapturer`)
- * and streams base64 chunks to the Web adapter for Orca voice dictation.
+ * Captures PCM microphone audio via HarmonyOS AudioKit (`AudioCapturer`)
+ * and streams batched base64 chunks (~120 ms) to the Web adapter for Orca voice dictation.
  */
 export class AudioBridge {
   private context: common.UIAbilityContext;
@@ -23,10 +24,65 @@ export class AudioBridge {
   private capturer: audio.AudioCapturer | null = null;
   private isRecording: boolean = false;
   private base64Helper: util.Base64Helper = new util.Base64Helper();
+  private pcmChunks: Array<Uint8Array> = [];
+  private pcmBufferedBytes: number = 0;
+  private pcmBatchTargetBytes: number = 3840;
 
   constructor(context: common.UIAbilityContext, emitEvent: BridgeEventEmitter) {
     this.context = context;
     this.emitEvent = emitEvent;
+  }
+
+  private resolveSamplingRate(sampleRate: number): audio.AudioSamplingRate {
+    if (sampleRate === 8000) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_8000;
+    }
+    if (sampleRate === 11025) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_11025;
+    }
+    if (sampleRate === 12000) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_12000;
+    }
+    if (sampleRate === 22050) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_22050;
+    }
+    if (sampleRate === 24000) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_24000;
+    }
+    if (sampleRate === 32000) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_32000;
+    }
+    if (sampleRate === 44100) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_44100;
+    }
+    if (sampleRate === 48000) {
+      return audio.AudioSamplingRate.SAMPLE_RATE_48000;
+    }
+    return audio.AudioSamplingRate.SAMPLE_RATE_16000;
+  }
+
+  private flushPcmBuffer(): void {
+    if (this.pcmBufferedBytes <= 0 || this.pcmChunks.length === 0) {
+      this.pcmChunks = [];
+      this.pcmBufferedBytes = 0;
+      return;
+    }
+    const merged = new Uint8Array(this.pcmBufferedBytes);
+    let offset = 0;
+    for (let i = 0; i < this.pcmChunks.length; i++) {
+      const part = this.pcmChunks[i];
+      merged.set(part, offset);
+      offset += part.byteLength;
+    }
+    this.pcmChunks = [];
+    this.pcmBufferedBytes = 0;
+    try {
+      const encoded = this.base64Helper.encodeToStringSync(merged);
+      const payload: AudioChunkPayload = { pcm16Base64: encoded };
+      this.emitEvent('audioChunk', JSON.stringify(payload));
+    } catch {
+      // Drop malformed frame rather than breaking capture stream
+    }
   }
 
   async requestPermission(): Promise<PermissionResultPayload> {
@@ -37,9 +93,15 @@ export class AudioBridge {
       const granted =
         result.authResults.length > 0 &&
         result.authResults[0] === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+      const dialogShown =
+        result.dialogShownResults !== undefined &&
+        result.dialogShownResults.length > 0 &&
+        result.dialogShownResults[0] === true;
+      // When denied and the system did not show a prompt (dialogShown === false), the user
+      // permanently refused earlier and must enable Microphone in system App Settings.
       return {
         granted: granted,
-        canAskAgain: !granted
+        canAskAgain: !granted && dialogShown
       };
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'Microphone permission request failed: %{public}s', JSON.stringify(err));
@@ -50,13 +112,19 @@ export class AudioBridge {
   async initialize(sampleRate: number, channels: number): Promise<OkPayload> {
     await this.tearDown();
     try {
+      const resolvedRate = this.resolveSamplingRate(sampleRate);
+      const effectiveChannels = channels === 2 ? 2 : 1;
+      // 16-bit PCM = 2 bytes per sample per channel; target ~120ms per JSBridge batch.
+      this.pcmBatchTargetBytes = Math.max(
+        1024,
+        Math.round((Number(resolvedRate) * effectiveChannels * 2 * PCM_BATCH_TARGET_MS) / 1000)
+      );
+      this.pcmChunks = [];
+      this.pcmBufferedBytes = 0;
       const streamInfo: audio.AudioStreamInfo = {
-        samplingRate:
-          sampleRate === 16000
-            ? audio.AudioSamplingRate.SAMPLE_RATE_16000
-            : audio.AudioSamplingRate.SAMPLE_RATE_16000,
+        samplingRate: resolvedRate,
         channels:
-          channels === 2
+          effectiveChannels === 2
             ? audio.AudioChannel.CHANNEL_2
             : audio.AudioChannel.CHANNEL_1,
         sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE,
@@ -75,19 +143,40 @@ export class AudioBridge {
         if (!this.isRecording || buffer.byteLength === 0) {
           return;
         }
-        try {
-          const encoded = this.base64Helper.encodeToStringSync(new Uint8Array(buffer));
-          const payload: AudioChunkPayload = { pcm16Base64: encoded };
-          this.emitEvent('audioChunk', JSON.stringify(payload));
-        } catch {
-          // Drop malformed frame rather than breaking capture stream
+        const copy = new Uint8Array(buffer.byteLength);
+        copy.set(new Uint8Array(buffer));
+        this.pcmChunks.push(copy);
+        this.pcmBufferedBytes += copy.byteLength;
+        if (this.pcmBufferedBytes >= this.pcmBatchTargetBytes) {
+          this.flushPcmBuffer();
         }
       });
       capturer.on('audioInterrupt', (interruptEvent: audio.InterruptEvent) => {
         const isBegin = interruptEvent.eventType === audio.InterruptType.INTERRUPT_TYPE_BEGIN;
+        const hint = interruptEvent.hintType;
+        if (isBegin) {
+          if (
+            hint === audio.InterruptHint.INTERRUPT_HINT_DUCK ||
+            hint === audio.InterruptHint.INTERRUPT_HINT_UNDUCK
+          ) {
+            return;
+          }
+          const wasRecording = this.isRecording;
+          this.isRecording = false;
+          this.flushPcmBuffer();
+          if (wasRecording && this.capturer && this.capturer.state === audio.AudioState.STATE_RUNNING) {
+            this.capturer.stop().catch(() => {});
+          }
+          const payload: AudioInterruptionPayload = {
+            type: 'begin',
+            shouldResume: false
+          };
+          this.emitEvent('audioInterruption', JSON.stringify(payload));
+          return;
+        }
         const payload: AudioInterruptionPayload = {
-          type: isBegin ? 'begin' : 'end',
-          shouldResume: !isBegin
+          type: 'end',
+          shouldResume: hint === audio.InterruptHint.INTERRUPT_HINT_RESUME
         };
         this.emitEvent('audioInterruption', JSON.stringify(payload));
       });
@@ -113,6 +202,7 @@ export class AudioBridge {
         if (this.capturer.state === audio.AudioState.STATE_RUNNING) {
           await this.capturer.stop();
         }
+        this.flushPcmBuffer();
       }
       return { ok: true };
     } catch (err) {
@@ -136,6 +226,8 @@ export class AudioBridge {
 
   async tearDown(): Promise<OkPayload> {
     this.isRecording = false;
+    this.pcmChunks = [];
+    this.pcmBufferedBytes = 0;
     const cap = this.capturer;
     this.capturer = null;
     if (!cap) {

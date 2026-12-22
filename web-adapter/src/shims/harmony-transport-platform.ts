@@ -1,10 +1,10 @@
-import { isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
+import { getHarmonyInitialState, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 
 export type HarmonyTransportPlatformOS = 'harmony' | 'web'
 
 /**
  * Scoped `Platform` shim injected ONLY into whitelisted upstream non-UI transport, pairing,
- * relay credential, device-key, and network-revival modules.
+ * relay credential, device-key, diagnostics, and network-revival modules.
  *
  * Returns `OS: 'harmony'` when running inside HarmonyOS NEXT ArkWeb (where native AssetStore,
  * NetworkKit, and AppState bridges are active) and falls back to `'web'` in plain browser dev mode.
@@ -29,7 +29,7 @@ export const Platform = {
     return specifics.default
   },
   get Version(): string {
-    return isRunningInHarmonyOS() ? 'harmony' : 'web'
+    return isRunningInHarmonyOS() ? getHarmonyInitialState().osVersion || 'harmony' : 'web'
   },
   constants: {} as Record<string, unknown>,
   isTesting: false,

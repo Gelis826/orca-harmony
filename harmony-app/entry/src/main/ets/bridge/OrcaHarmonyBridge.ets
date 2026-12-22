@@ -11,8 +11,10 @@ import {
   ErrorPayload,
   InitialStatePayload,
   KeyboardHeightPayload,
+  LocaleChangePayload,
   NetworkStatePayload,
-  SafeAreaInsetsPayload
+  SafeAreaInsetsPayload,
+  SandboxMediaEntry
 } from './BridgeTypes';
 import { MediaBridge } from './MediaBridge';
 import { NotificationBridge } from './NotificationBridge';
@@ -23,9 +25,11 @@ import { SystemBridge } from './SystemBridge';
 const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
 const BRIDGE_VERSION = '1.0.0';
-const FALLBACK_APP_VERSION = '0.0.81.2';
-const FALLBACK_BUILD_NUMBER = '8102';
+const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
+const FALLBACK_APP_VERSION = '0.0.81.3';
+const FALLBACK_BUILD_NUMBER = '8103';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
+export const STORAGE_KEY_SPLASH_VISIBLE = 'orca_splash_visible';
 
 interface WriteTextParams {
   text?: string;
@@ -42,6 +46,13 @@ interface PickImagesParams {
 
 interface PickDocumentsParams {
   multiple?: boolean;
+  mimeTypes?: string[];
+}
+
+interface ShareTextParams {
+  title?: string;
+  text?: string;
+  url?: string;
 }
 
 interface SaveImageParams {
@@ -75,10 +86,19 @@ interface RelayResolveParams {
   timeoutMs?: number;
 }
 
+interface CloudFetchParams {
+  url?: string;
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs?: number;
+}
+
 interface ScheduleNotificationParams {
   identifier?: string;
   title?: string;
   body?: string;
+  sound?: boolean;
   data?: Record<string, Object>;
 }
 
@@ -118,6 +138,7 @@ export class OrcaHarmonyBridge {
     'setBackClaimActive',
     'setBottomTabBarJson',
     'setAppColorScheme',
+    'hideSplashScreen',
     'fileReadSync',
     'fileWriteSync',
     'fileStatJson',
@@ -138,6 +159,7 @@ export class OrcaHarmonyBridge {
   private notificationBridge: NotificationBridge;
 
   private safeAreaInsets: SafeAreaInsetsPayload = { top: 0, right: 0, bottom: 0, left: 0 };
+  private nativeBottomInset: number = 0;
   private keyboardHeight: number = 0;
   private colorScheme: string = 'dark';
   private initialDeepLink: string | null = null;
@@ -178,6 +200,10 @@ export class OrcaHarmonyBridge {
     this.systemBridge.setMainWindow(win);
   }
 
+  waitUntilStorageReady(timeoutMs: number = 1500): Promise<void> {
+    return this.storageBridge.waitUntilReady(timeoutMs);
+  }
+
   setPageReady(ready: boolean): void {
     this.pageReady = ready;
     if (ready) {
@@ -196,9 +222,16 @@ export class OrcaHarmonyBridge {
 
   updateSafeAreaInsets(insets: SafeAreaInsetsPayload): void {
     this.safeAreaInsets = insets;
+    if (typeof insets.nativeBottom === 'number' && Number.isFinite(insets.nativeBottom)) {
+      this.nativeBottomInset = Math.max(0, insets.nativeBottom);
+    }
     if (this.pageReady) {
       this.dispatchEventToWeb('safeAreaChange', JSON.stringify(insets));
     }
+  }
+
+  resolveSandboxMedia(token: string): SandboxMediaEntry | null {
+    return this.mediaBridge.resolveSandboxMedia(token);
   }
 
   updateKeyboardHeight(height: number): void {
@@ -211,9 +244,51 @@ export class OrcaHarmonyBridge {
 
   updateColorScheme(scheme: string): void {
     this.colorScheme = scheme === 'light' ? 'light' : 'dark';
+    this.systemBridge.recordSystemColorScheme(this.colorScheme);
     if (this.pageReady) {
       const payload: ColorSchemePayload = { colorScheme: this.colorScheme };
       this.dispatchEventToWeb('colorSchemeChange', JSON.stringify(payload));
+    }
+  }
+
+  deliverLocaleChange(): void {
+    if (this.pageReady) {
+      const payload: LocaleChangePayload = { locales: this.systemBridge.getLocales() };
+      this.dispatchEventToWeb('localeChange', JSON.stringify(payload));
+    }
+  }
+
+  openExternalUrl(url: string): void {
+    this.systemBridge.openExternalUrl(url).catch((err: Object) => {
+      hilog.warn(DOMAIN, TAG, 'openExternalUrl failed: %{public}s', JSON.stringify(err));
+    });
+  }
+
+  resetAfterRenderCrash(): void {
+    this.backClaimActive = false;
+    this.initialDeepLink = null;
+    this.mediaBridge.resolvePasteAuthorization(false);
+    this.audioBridge.tearDown().catch(() => {});
+    AppStorage.setOrCreate(
+      STORAGE_KEY_BOTTOM_TAB_BAR,
+      `{"visible":false,"colorScheme":"${this.colorScheme}","tabs":[]}`
+    );
+  }
+
+  private isTrustedWebOrigin(): boolean {
+    try {
+      const currentUrl = this.controller.getUrl();
+      if (!currentUrl || currentUrl.length === 0) {
+        return !this.pageReady;
+      }
+      return (
+        currentUrl === VIRTUAL_ORIGIN ||
+        currentUrl.startsWith(`${VIRTUAL_ORIGIN}/`) ||
+        currentUrl.startsWith(`${VIRTUAL_ORIGIN}?`) ||
+        currentUrl.startsWith(`${VIRTUAL_ORIGIN}#`)
+      );
+    } catch {
+      return !this.pageReady;
     }
   }
 
@@ -246,6 +321,7 @@ export class OrcaHarmonyBridge {
       this.systemBridge.setNetworkSceneActive(false);
       this.systemBridge.setNetworkLowPowerMode(true);
     } else if (state === 'active') {
+      this.storageBridge.retryHuksEnvelopeInitIfNeeded();
       this.systemBridge.setNetworkLowPowerMode(false);
       this.systemBridge.setNetworkSceneActive(true);
     }
@@ -272,6 +348,7 @@ export class OrcaHarmonyBridge {
   dispose(): void {
     this.pageReady = false;
     this.mediaBridge.resolvePasteAuthorization(false);
+    this.mediaBridge.cleanupAllSandboxMedia();
     this.storageBridge.flushPendingWrites();
     this.systemBridge.stopNetworkObserver();
     this.audioBridge.tearDown().catch(() => {});
@@ -292,6 +369,12 @@ export class OrcaHarmonyBridge {
   }
 
   getInitialStateJson(): string {
+    if (!this.isTrustedWebOrigin()) {
+      hilog.error(DOMAIN, TAG, 'Blocked getInitialStateJson from untrusted origin');
+      return '{}';
+    }
+    const consumedDeepLink = this.initialDeepLink;
+    this.initialDeepLink = null;
     const initialNet: NetworkStatePayload = this.systemBridge.getInitialNetworkStateSync();
     const state: InitialStatePayload = {
       bridgeVersion: BRIDGE_VERSION,
@@ -303,55 +386,89 @@ export class OrcaHarmonyBridge {
       safeAreaInsets: this.safeAreaInsets,
       keyboardHeight: this.keyboardHeight,
       locales: this.systemBridge.getLocales(),
-      initialDeepLink: this.initialDeepLink,
+      initialDeepLink: consumedDeepLink,
       networkState: initialNet,
       filesDir: this.storageBridge.getFilesDirUri(),
-      cacheDir: this.storageBridge.getCacheDirUri()
+      cacheDir: this.storageBridge.getCacheDirUri(),
+      nativeBottomInset: this.nativeBottomInset
     };
     return JSON.stringify(state);
   }
 
   kvGetSync(key: string): string | null {
+    if (!this.isTrustedWebOrigin()) {
+      return null;
+    }
     return this.storageBridge.kvGetSync(key);
   }
 
   kvSetSync(key: string, value: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.kvSetSync(key, value);
   }
 
   kvRemoveSync(key: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.kvRemoveSync(key);
   }
 
   kvGetAllKeysJson(): string {
+    if (!this.isTrustedWebOrigin()) {
+      return '[]';
+    }
     return this.storageBridge.kvGetAllKeysJson();
   }
 
   secureGetSync(key: string): string | null {
+    if (!this.isTrustedWebOrigin()) {
+      return null;
+    }
     return this.storageBridge.secureGetSync(key);
   }
 
   secureSetSync(key: string, value: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.secureSetSync(key, value);
   }
 
   secureDeleteSync(key: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.secureDeleteSync(key);
   }
 
   hapticsTrigger(kind: string): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
     this.systemBridge.triggerHaptic(kind);
   }
 
   setKeepScreenOn(enabled: boolean): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
     this.systemBridge.setKeepScreenOn(enabled);
   }
 
   setBackClaimActive(active: boolean): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
     this.backClaimActive = active;
   }
 
   setBottomTabBarJson(stateJson: string): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
     if (!stateJson || stateJson.length === 0) {
       return;
     }
@@ -359,45 +476,85 @@ export class OrcaHarmonyBridge {
   }
 
   setAppColorScheme(preference: string): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
     const resolved = this.systemBridge.setAppColorScheme(preference);
     this.colorScheme = resolved;
   }
 
+  hideSplashScreen(): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
+    AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, false);
+  }
+
   fileReadSync(uri: string): string | null {
+    if (!this.isTrustedWebOrigin()) {
+      return null;
+    }
     return this.storageBridge.fileReadSync(uri);
   }
 
   fileWriteSync(uri: string, base64: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.fileWriteSync(uri, base64);
   }
 
   fileStatJson(uri: string): string {
+    if (!this.isTrustedWebOrigin()) {
+      return '{"exists":false,"isDirectory":false,"size":0,"modificationTime":null}';
+    }
     return this.storageBridge.fileStatJson(uri);
   }
 
   fileListJson(uri: string): string {
+    if (!this.isTrustedWebOrigin()) {
+      return '[]';
+    }
     return this.storageBridge.fileListJson(uri);
   }
 
   fileMkdirSync(uri: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.fileMkdirSync(uri);
   }
 
   fileDeleteSync(uri: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.fileDeleteSync(uri);
   }
 
   fileMoveSync(fromUri: string, toUri: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.fileMoveSync(fromUri, toUri);
   }
 
   fileCopySync(fromUri: string, toUri: string): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
     return this.storageBridge.fileCopySync(fromUri, toUri);
   }
 
   // ---- Asynchronous Method Dispatcher ----
 
   invokeAsync(callId: string, method: string, paramsJson: string): void {
+    if (!this.isTrustedWebOrigin()) {
+      hilog.error(DOMAIN, TAG, 'Blocked invokeAsync(%{public}s) from untrusted origin', method);
+      const errorPayload: ErrorPayload = { message: 'Untrusted WebView origin' };
+      this.resolveWebCallback(callId, false, JSON.stringify(errorPayload));
+      return;
+    }
     this.executeAsync(method, paramsJson)
       .then((resultJson: string) => {
         this.resolveWebCallback(callId, true, resultJson);
@@ -439,9 +596,12 @@ export class OrcaHarmonyBridge {
         await this.mediaBridge.pickImages(Boolean(p.multiple), p.maxSelectNumber ?? 1)
       );
     }
+    if (method === 'media.takePhoto') {
+      return JSON.stringify(await this.mediaBridge.takePhoto());
+    }
     if (method === 'media.pickDocuments') {
       const p = JSON.parse(paramsJson || '{}') as PickDocumentsParams;
-      return JSON.stringify(await this.mediaBridge.pickDocuments(Boolean(p.multiple)));
+      return JSON.stringify(await this.mediaBridge.pickDocuments(Boolean(p.multiple), p.mimeTypes));
     }
     if (method === 'media.saveImageToGallery') {
       const p = JSON.parse(paramsJson || '{}') as SaveImageParams;
@@ -461,6 +621,12 @@ export class OrcaHarmonyBridge {
           p.mimeType ?? 'application/octet-stream',
           p.fileName ?? 'file'
         )
+      );
+    }
+    if (method === 'media.shareText') {
+      const p = JSON.parse(paramsJson || '{}') as ShareTextParams;
+      return JSON.stringify(
+        await this.mediaBridge.shareText(p.title ?? '', p.text ?? '', p.url ?? '')
       );
     }
     if (method === 'media.openDocument') {
@@ -496,6 +662,9 @@ export class OrcaHarmonyBridge {
     if (method === 'system.openAppSettings') {
       return JSON.stringify(await this.systemBridge.openAppSettings());
     }
+    if (method === 'system.moveToBackground') {
+      return JSON.stringify(await this.systemBridge.moveToBackground());
+    }
     if (method === 'network.getState') {
       return JSON.stringify(await this.systemBridge.getNetworkState());
     }
@@ -506,6 +675,18 @@ export class OrcaHarmonyBridge {
       const p = JSON.parse(paramsJson || '{}') as RelayResolveParams;
       return JSON.stringify(
         await this.systemBridge.relayResolve(p.url ?? '', p.body ?? '', p.timeoutMs)
+      );
+    }
+    if (method === 'network.cloudFetch') {
+      const p = JSON.parse(paramsJson || '{}') as CloudFetchParams;
+      return JSON.stringify(
+        await this.systemBridge.cloudFetch(
+          p.url ?? '',
+          p.method ?? 'GET',
+          p.headers,
+          p.body,
+          p.timeoutMs
+        )
       );
     }
     if (method === 'notification.getPermissions') {
@@ -530,7 +711,8 @@ export class OrcaHarmonyBridge {
           identifier,
           title,
           body,
-          JSON.stringify(tapPayload)
+          JSON.stringify(tapPayload),
+          p.sound !== false
         )
       );
     }

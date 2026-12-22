@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
+import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   BottomTabBarStatePayload,
@@ -10,7 +11,11 @@ import {
   SafeAreaInsetsPayload
 } from '../bridge/BridgeTypes';
 import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
-import { OrcaHarmonyBridge, STORAGE_KEY_BOTTOM_TAB_BAR } from '../bridge/OrcaHarmonyBridge';
+import {
+  OrcaHarmonyBridge,
+  STORAGE_KEY_BOTTOM_TAB_BAR,
+  STORAGE_KEY_SPLASH_VISIBLE
+} from '../bridge/OrcaHarmonyBridge';
 import { ImmersiveTabBar } from '../components/ImmersiveTabBar';
 import { PastePromptSheet } from '../components/PastePromptSheet';
 import { PrivacyConsentDialog } from '../components/PrivacyConsentDialog';
@@ -18,7 +23,9 @@ import {
   STORAGE_KEY_APP_STATE,
   STORAGE_KEY_COLOR_SCHEME,
   STORAGE_KEY_DEEP_LINK,
+  STORAGE_KEY_FONT_SIZE_SCALE,
   STORAGE_KEY_KEYBOARD_HEIGHT,
+  STORAGE_KEY_LOCALE_TAG,
   STORAGE_KEY_MAIN_WINDOW,
   STORAGE_KEY_NOTIFICATION_TAP,
   STORAGE_KEY_SAFE_AREA
@@ -29,13 +36,19 @@ const DOMAIN = 0x0000;
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
 const RAWFILE_WEB_PREFIX = 'web/';
 const ENTRY_JS_PATH = 'assets/entry.js';
+const SANDBOX_MEDIA_PREFIX = '__sandbox-media/';
+const CHAT_VISUAL_FRAME_PATH = 'chat-visual-frame';
+const CHAT_VISUAL_FRAME_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data: blob:; font-src data: blob:; img-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; media-src 'none'; manifest-src 'none'; form-action 'none'; base-uri about:";
 const CONSENT_PREF_NAME = 'orca_harmony_consent';
 const CONSENT_KEY_V1 = 'privacy_consent_v1';
 const BLANKLESS_MIN_SIMILARITY = 0.33;
 const MAX_RENDER_RECOVERIES_PER_MINUTE = 3;
+const SPLASH_SAFETY_TIMEOUT_MS = 3500;
 
 interface WebManifestMeta {
   builtAt?: string;
+  entryStaticPaths?: string[];
 }
 
 function mimeTypeForPath(filePath: string): string {
@@ -86,9 +99,11 @@ struct Index {
   private bridge: OrcaHarmonyBridge | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
   private bundleEtag: string = 'orca-v1';
+  private precompilePaths: Array<string> = [ENTRY_JS_PATH];
   private blanklessKey: string = '';
   private blanklessShouldStart: boolean = false;
   private renderRecoveryTimestamps: Array<number> = [];
+  private splashSafetyTimer: number = -1;
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
     '{"top":0,"right":0,"bottom":0,"left":0}';
@@ -97,32 +112,58 @@ struct Index {
   @StorageProp(STORAGE_KEY_DEEP_LINK) @Watch('onDeepLinkChanged') deepLink: string = '';
   @StorageProp(STORAGE_KEY_NOTIFICATION_TAP) @Watch('onNotificationTapChanged') notificationTapJson: string = '';
   @StorageProp(STORAGE_KEY_APP_STATE) @Watch('onAppStateChanged') appState: string = 'active';
+  @StorageProp(STORAGE_KEY_LOCALE_TAG) @Watch('onLocaleChanged') localeTag: string = '';
   @StorageProp(STORAGE_KEY_BOTTOM_TAB_BAR) @Watch('onBottomTabBarChanged') bottomTabBarJson: string =
     '{"visible":false,"colorScheme":"dark","tabs":[]}';
   @StorageProp(STORAGE_KEY_PASTE_PROMPT) @Watch('onPastePromptChanged') pastePromptJson: string =
     '{"visible":false,"kind":"text"}';
+  @StorageProp(STORAGE_KEY_SPLASH_VISIBLE) splashVisible: boolean = true;
+  @StorageProp(STORAGE_KEY_FONT_SIZE_SCALE) fontSizeScale: number = 1.0;
   @State safeTopVp: number = 0;
   @State safeBottomVp: number = 0;
   @State nativeTabBar: BottomTabBarStatePayload = {
     visible: false,
     colorScheme: 'dark',
-    tabs: []
+    tabs: [],
+    fullBleedBottom: false
   };
   @State pastePrompt: PastePromptStatePayload = {
     visible: false,
     kind: 'text'
   };
   @State privacyAccepted: boolean = false;
+  @State storageReady: boolean = false;
+  @State renderRecoveryFailed: boolean = false;
+
+  private startSplashSafetyTimer(): void {
+    if (this.splashSafetyTimer !== -1) {
+      clearTimeout(this.splashSafetyTimer);
+      this.splashSafetyTimer = -1;
+    }
+    this.splashSafetyTimer = setTimeout(() => {
+      this.splashSafetyTimer = -1;
+      AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, false);
+    }, SPLASH_SAFETY_TIMEOUT_MS);
+  }
 
   aboutToAppear(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.abilityContext = ctx;
-    this.bundleEtag = this.readBundleEtag(ctx);
+    this.loadBundleManifestMeta(ctx);
     this.privacyAccepted = this.readPrivacyConsent(ctx);
+    AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, true);
+    if (this.privacyAccepted) {
+      this.startSplashSafetyTimer();
+    }
     const bridge = new OrcaHarmonyBridge(ctx, this.webController);
     const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
     bridge.setMainWindow(mainWin);
     this.bridge = bridge;
+    bridge.waitUntilStorageReady(1500).then(() => {
+      this.storageReady = true;
+    }).catch(() => {
+      this.storageReady = true;
+    });
 
     this.measureSafeAreaFromWindow(mainWin);
     try {
@@ -146,50 +187,70 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    if (this.splashSafetyTimer !== -1) {
+      clearTimeout(this.splashSafetyTimer);
+      this.splashSafetyTimer = -1;
+    }
     this.bridge?.dispose();
     this.bridge = null;
   }
 
-  private readBundleEtag(ctx: common.UIAbilityContext): string {
+  private loadBundleManifestMeta(ctx: common.UIAbilityContext): void {
+    this.bundleEtag = '"orca-v1"';
+    this.precompilePaths = [ENTRY_JS_PATH];
     try {
       const bytes = ctx.resourceManager.getRawFileContentSync(`${RAWFILE_WEB_PREFIX}harmony-web-manifest.json`);
       const text = util.TextDecoder.create('utf-8').decodeToString(bytes);
       const parsed = JSON.parse(text) as WebManifestMeta;
       if (parsed && typeof parsed.builtAt === 'string' && parsed.builtAt.length > 0) {
-        return `"${parsed.builtAt}"`;
+        this.bundleEtag = `"${parsed.builtAt}"`;
+      }
+      if (parsed && Array.isArray(parsed.entryStaticPaths) && parsed.entryStaticPaths.length > 0) {
+        const nextPaths: Array<string> = [];
+        for (let i = 0; i < parsed.entryStaticPaths.length && nextPaths.length < 4; i++) {
+          const item = parsed.entryStaticPaths[i];
+          if (typeof item === 'string' && item.startsWith('assets/') && item.endsWith('.js')) {
+            nextPaths.push(item);
+          }
+        }
+        if (nextPaths.length > 0) {
+          this.precompilePaths = nextPaths;
+        }
       }
     } catch {
-      // Fall back to default ETag when manifest cannot be read
+      // Fall back to default ETag and entry.js when manifest cannot be read
     }
-    return '"orca-v1"';
   }
 
   private precompileBootScript(): void {
     if (!this.abilityContext) {
       return;
     }
-    try {
-      const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
-        `${RAWFILE_WEB_PREFIX}${ENTRY_JS_PATH}`
-      );
-      const cacheOptions: webview.CacheOptions = {
-        responseHeaders: [
-          {
-            headerKey: 'E-Tag',
-            headerValue: this.bundleEtag
-          }
-        ]
-      };
-      this.webController
-        .precompileJavaScript(`${VIRTUAL_ORIGIN}/${ENTRY_JS_PATH}`, scriptBytes, cacheOptions)
-        .then((code: number) => {
-          hilog.info(DOMAIN, TAG, 'Boot JS precompile result code=%{public}d', code);
-        })
-        .catch((err: Object) => {
-          hilog.warn(DOMAIN, TAG, 'Boot JS precompile skipped: %{public}s', JSON.stringify(err));
-        });
-    } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'Boot JS precompile read failed: %{public}s', JSON.stringify(err));
+    const cacheOptions: webview.CacheOptions = {
+      responseHeaders: [
+        {
+          headerKey: 'E-Tag',
+          headerValue: this.bundleEtag
+        }
+      ]
+    };
+    for (let i = 0; i < this.precompilePaths.length; i++) {
+      const scriptPath = this.precompilePaths[i];
+      try {
+        const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
+          `${RAWFILE_WEB_PREFIX}${scriptPath}`
+        );
+        this.webController
+          .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
+          .then((code: number) => {
+            hilog.info(DOMAIN, TAG, 'Boot JS precompile %{public}s result=%{public}d', scriptPath, code);
+          })
+          .catch((err: Object) => {
+            hilog.warn(DOMAIN, TAG, 'Boot JS precompile %{public}s skipped: %{public}s', scriptPath, JSON.stringify(err));
+          });
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'Boot JS precompile read failed for %{public}s: %{public}s', scriptPath, JSON.stringify(err));
+      }
     }
   }
 
@@ -213,12 +274,14 @@ struct Index {
   private handleRenderExited(reasonCode: number): void {
     hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
     this.bridge?.setPageReady(false);
+    this.bridge?.resetAfterRenderCrash();
     const now = Date.now();
     this.renderRecoveryTimestamps = this.renderRecoveryTimestamps.filter(
       (ts: number) => now - ts < 60000
     );
     if (this.renderRecoveryTimestamps.length >= MAX_RENDER_RECOVERIES_PER_MINUTE) {
       hilog.error(DOMAIN, TAG, 'Skipping auto-reload after repeated render process crashes');
+      this.renderRecoveryFailed = true;
       return;
     }
     this.renderRecoveryTimestamps.push(now);
@@ -226,7 +289,45 @@ struct Index {
       this.webController.refresh();
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'ArkWeb refresh recovery failed: %{public}s', JSON.stringify(err));
+      this.renderRecoveryFailed = true;
     }
+  }
+
+  private retryAfterRenderCrash(): void {
+    this.renderRecoveryTimestamps = [];
+    this.renderRecoveryFailed = false;
+    this.bridge?.resetAfterRenderCrash();
+    try {
+      this.webController.loadUrl(`${VIRTUAL_ORIGIN}/`);
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'Manual ArkWeb reload failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private handleLoadIntercept(event: OnLoadInterceptEvent): boolean {
+    if (!event || !event.data) {
+      return false;
+    }
+    if (!event.data.isMainFrame()) {
+      return false;
+    }
+    const requestUrl = event.data.getRequestUrl();
+    if (
+      !requestUrl ||
+      requestUrl === 'about:blank' ||
+      requestUrl === VIRTUAL_ORIGIN ||
+      requestUrl.startsWith(`${VIRTUAL_ORIGIN}/`)
+    ) {
+      return false;
+    }
+    hilog.warn(
+      DOMAIN,
+      TAG,
+      'Blocked external main-frame navigation from ArkWeb and routed externally: %{public}s',
+      requestUrl
+    );
+    this.bridge?.openExternalUrl(requestUrl);
+    return true;
   }
 
   private readPrivacyConsent(ctx: common.UIAbilityContext): boolean {
@@ -249,6 +350,8 @@ struct Index {
       }
     }
     this.privacyAccepted = true;
+    AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, true);
+    this.startSplashSafetyTimer();
   }
 
   private declinePrivacyConsent(): void {
@@ -288,7 +391,13 @@ struct Index {
       this.safeTopVp = insets.top;
       this.safeBottomVp = insets.bottom;
       AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, JSON.stringify(insets));
-      this.bridge.updateSafeAreaInsets({ top: 0, right: insets.right, bottom: 0, left: insets.left });
+      this.bridge.updateSafeAreaInsets({
+        top: 0,
+        right: insets.right,
+        bottom: 0,
+        left: insets.left,
+        nativeBottom: insets.bottom
+      });
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'measureSafeAreaFromWindow failed: %{public}s', JSON.stringify(err));
     }
@@ -302,7 +411,13 @@ struct Index {
       const parsed = JSON.parse(this.safeAreaJson) as SafeAreaInsetsPayload;
       this.safeTopVp = parsed.top;
       this.safeBottomVp = parsed.bottom;
-      this.bridge.updateSafeAreaInsets({ top: 0, right: parsed.right, bottom: 0, left: parsed.left });
+      this.bridge.updateSafeAreaInsets({
+        top: 0,
+        right: parsed.right,
+        bottom: 0,
+        left: parsed.left,
+        nativeBottom: parsed.bottom
+      });
     } catch {
       // Ignore malformed JSON
     }
@@ -334,6 +449,10 @@ struct Index {
     this.bridge?.deliverAppState(this.appState);
   }
 
+  onLocaleChanged(): void {
+    this.bridge?.deliverLocaleChange();
+  }
+
   onBottomTabBarChanged(): void {
     try {
       const parsed = JSON.parse(this.bottomTabBarJson) as BottomTabBarStatePayload;
@@ -341,7 +460,8 @@ struct Index {
         this.nativeTabBar = {
           visible: Boolean(parsed.visible) && parsed.tabs.length > 0,
           colorScheme: parsed.colorScheme === 'light' ? 'light' : 'dark',
-          tabs: parsed.tabs
+          tabs: parsed.tabs,
+          fullBleedBottom: Boolean(parsed.fullBleedBottom)
         };
       }
     } catch {
@@ -363,6 +483,30 @@ struct Index {
     }
   }
 
+  private isAtRootRoute(): boolean {
+    try {
+      const currentUrl = this.webController.getUrl();
+      if (!currentUrl || currentUrl.length === 0) {
+        return true;
+      }
+      if (!currentUrl.startsWith(VIRTUAL_ORIGIN)) {
+        return false;
+      }
+      let pathPart = currentUrl.substring(VIRTUAL_ORIGIN.length);
+      const qIdx = pathPart.indexOf('?');
+      if (qIdx >= 0) {
+        pathPart = pathPart.substring(0, qIdx);
+      }
+      const hIdx = pathPart.indexOf('#');
+      if (hIdx >= 0) {
+        pathPart = pathPart.substring(0, hIdx);
+      }
+      return pathPart === '' || pathPart === '/' || pathPart === '/index.html';
+    } catch {
+      return false;
+    }
+  }
+
   onBackPress(): boolean {
     if (this.pastePrompt.visible) {
       this.bridge?.resolvePasteAuthorization(false);
@@ -371,6 +515,9 @@ struct Index {
     if (this.bridge && this.bridge.isBackClaimActive()) {
       this.bridge.dispatchBackPress();
       return true;
+    }
+    if (this.isAtRootRoute()) {
+      return false;
     }
     try {
       if (this.webController.accessBackward()) {
@@ -415,6 +562,81 @@ struct Index {
       return badReq;
     }
 
+    // Stream staged picked media/documents directly from sandbox FD without base64 JSBridge copies.
+    if (pathPart.startsWith(SANDBOX_MEDIA_PREFIX)) {
+      const token = pathPart.substring(SANDBOX_MEDIA_PREFIX.length);
+      const entry = this.bridge?.resolveSandboxMedia(token) ?? null;
+      if (!entry) {
+        const missing = new WebResourceResponse();
+        missing.setResponseCode(404);
+        missing.setReasonMessage('Not Found');
+        missing.setResponseMimeType('text/plain');
+        missing.setResponseData('Not Found');
+        missing.setResponseIsReady(true);
+        return missing;
+      }
+      let openedFile: fileIo.File | null = null;
+      try {
+        openedFile = fileIo.openSync(entry.path, fileIo.OpenMode.READ_ONLY);
+        const mediaResp = new WebResourceResponse();
+        const mediaHeaders: Array<Header> = [
+          { headerKey: 'Cache-Control', headerValue: 'no-store' },
+          { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }
+        ];
+        if (entry.size >= 0) {
+          mediaHeaders.push({ headerKey: 'Content-Length', headerValue: String(entry.size) });
+        }
+        mediaResp.setResponseHeader(mediaHeaders);
+        mediaResp.setResponseData(openedFile.fd);
+        mediaResp.setResponseMimeType(entry.mimeType);
+        mediaResp.setResponseCode(200);
+        mediaResp.setReasonMessage('OK');
+        mediaResp.setResponseIsReady(true);
+        openedFile = null;
+        return mediaResp;
+      } catch (mediaErr) {
+        if (openedFile !== null) {
+          try {
+            fileIo.closeSync(openedFile);
+          } catch {
+            // Ignore close cleanup failure
+          }
+        }
+        hilog.warn(DOMAIN, TAG, 'Failed streaming sandbox media %{public}s: %{public}s', token, JSON.stringify(mediaErr));
+        const errResp = new WebResourceResponse();
+        errResp.setResponseCode(500);
+        errResp.setReasonMessage('Internal Server Error');
+        errResp.setResponseMimeType('text/plain');
+        errResp.setResponseData('Media Read Error');
+        errResp.setResponseIsReady(true);
+        return errResp;
+      }
+    }
+
+    // Serve interactive `::orca-visual` subframe host document behind strict opaque-origin CSP.
+    if (pathPart === CHAT_VISUAL_FRAME_PATH) {
+      try {
+        const frameBytes: Uint8Array = this.abilityContext.resourceManager.getRawFileContentSync(
+          `${RAWFILE_WEB_PREFIX}chat-visual-frame.html`
+        );
+        const frameResp = new WebResourceResponse();
+        frameResp.setResponseHeader([
+          { headerKey: 'Content-Security-Policy', headerValue: CHAT_VISUAL_FRAME_CSP },
+          { headerKey: 'Referrer-Policy', headerValue: 'no-referrer' },
+          { headerKey: 'Cache-Control', headerValue: 'no-cache' }
+        ]);
+        frameResp.setResponseData(frameBytes.buffer);
+        frameResp.setResponseEncoding('utf-8');
+        frameResp.setResponseMimeType('text/html');
+        frameResp.setResponseCode(200);
+        frameResp.setReasonMessage('OK');
+        frameResp.setResponseIsReady(true);
+        return frameResp;
+      } catch (frameErr) {
+        hilog.warn(DOMAIN, TAG, 'chat-visual-frame rawfile miss: %{public}s', JSON.stringify(frameErr));
+      }
+    }
+
     const isAsset = pathPart.startsWith('assets/') || pathPart.endsWith('.json') || pathPart.endsWith('.html');
     const isImmutableHashedAsset =
       pathPart.startsWith('assets/chunk-') || pathPart.startsWith('assets/asset-');
@@ -432,7 +654,7 @@ struct Index {
           headerValue: isImmutableHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache'
         }
       ];
-      if (pathPart === ENTRY_JS_PATH) {
+      if (pathPart === ENTRY_JS_PATH || this.precompilePaths.includes(pathPart)) {
         headers.push({
           headerKey: 'E-Tag',
           headerValue: this.bundleEtag
@@ -474,100 +696,112 @@ struct Index {
         })
       } else {
         Column() {
-          Web({ src: `${VIRTUAL_ORIGIN}/`, controller: this.webController })
-            .width('100%')
-            .height('100%')
-            .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
-            .javaScriptAccess(true)
-            .domStorageAccess(true)
-            .fileAccess(true)
-            .databaseAccess(true)
-            .imageAccess(true)
-            .onlineImageAccess(true)
-            .mixedMode(MixedMode.All)
-            .darkMode(WebDarkMode.Auto)
-            .enableHapticFeedback(true)
-            .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
-            .zoomAccess(false)
-            .mediaPlayGestureAccess(false)
-            .javaScriptProxy({
-              object: this.bridge as OrcaHarmonyBridge,
-              name: 'OrcaHarmonyBridge',
-              methodList: OrcaHarmonyBridge.PROXY_METHODS,
-              controller: this.webController
-            })
-            .onControllerAttached(() => {
-              this.prepareBlanklessLoading();
-              this.precompileBootScript();
-            })
-            .onPageBegin((event) => {
-              if (
-                this.blanklessShouldStart &&
-                event &&
-                event.url &&
-                event.url.startsWith(VIRTUAL_ORIGIN)
-              ) {
-                this.blanklessShouldStart = false;
-                try {
-                  this.webController.setBlanklessLoadingWithKey(this.blanklessKey, true);
-                } catch {
-                  // Ignore blankless activation failures on unsupported devices
+          if (this.storageReady) {
+            Web({ src: `${VIRTUAL_ORIGIN}/`, controller: this.webController })
+              .width('100%')
+              .height('100%')
+              .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+              .javaScriptAccess(true)
+              .domStorageAccess(true)
+              .fileAccess(true)
+              .databaseAccess(true)
+              .imageAccess(true)
+              .onlineImageAccess(true)
+              .mixedMode(MixedMode.All)
+              .darkMode(WebDarkMode.Auto)
+              .enableHapticFeedback(true)
+              .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
+              .textZoomRatio(Math.round(Math.max(1.0, Math.min(1.3, this.fontSizeScale)) * 100))
+              .zoomAccess(false)
+              .mediaPlayGestureAccess(false)
+              .javaScriptProxy({
+                object: this.bridge as OrcaHarmonyBridge,
+                name: 'OrcaHarmonyBridge',
+                methodList: OrcaHarmonyBridge.PROXY_METHODS,
+                controller: this.webController
+              })
+              .onControllerAttached(() => {
+                this.prepareBlanklessLoading();
+                this.precompileBootScript();
+              })
+              .onPageBegin((event) => {
+                if (
+                  this.blanklessShouldStart &&
+                  event &&
+                  event.url &&
+                  event.url.startsWith(VIRTUAL_ORIGIN)
+                ) {
+                  this.blanklessShouldStart = false;
+                  try {
+                    this.webController.setBlanklessLoadingWithKey(this.blanklessKey, true);
+                  } catch {
+                    // Ignore blankless activation failures on unsupported devices
+                  }
                 }
-              }
-            })
-            .onInterceptRequest((event) => {
-              if (!event || !event.request) {
-                return null;
-              }
-              return this.handleInterceptRequest(event.request.getRequestUrl());
-            })
-            .onPageEnd(() => {
-              const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
-              this.bridge?.setMainWindow(mainWin);
-              this.bridge?.setPageReady(true);
-              this.measureSafeAreaFromWindow(mainWin);
-              this.onKeyboardChanged();
-            })
-            .onRenderExited((event) => {
-              this.handleRenderExited(event ? event.renderExitReason : -1);
-            })
-            .onRenderProcessNotResponding((data) => {
-              hilog.warn(
-                DOMAIN,
-                TAG,
-                'ArkWeb render process not responding (reason=%{public}d)',
-                data ? data.reason : -1
-              );
-            })
-            .onPermissionRequest((event) => {
-              if (!event || !event.request) {
-                return;
-              }
-              const origin = event.request.getOrigin();
-              if (origin === VIRTUAL_ORIGIN || origin === `${VIRTUAL_ORIGIN}/`) {
-                event.request.grant(event.request.getAccessibleResource());
-              } else {
-                hilog.warn(DOMAIN, TAG, 'Denied WebView permission request from untrusted origin: %{public}s', origin);
-                event.request.deny();
-              }
-            })
-            .onConsole((event) => {
-              if (event && event.message) {
-                const level = event.message.getMessageLevel();
-                if (level === MessageLevel.Error) {
-                  hilog.error(DOMAIN, TAG, '[WebError] %{public}s', event.message.getMessage());
-                } else if (level === MessageLevel.Warn) {
-                  hilog.warn(DOMAIN, TAG, '[WebWarn] %{public}s', event.message.getMessage());
+              })
+              .onLoadIntercept((event) => {
+                return this.handleLoadIntercept(event);
+              })
+              .onInterceptRequest((event) => {
+                if (!event || !event.request) {
+                  return null;
                 }
-              }
-              return false;
-            })
+                return this.handleInterceptRequest(event.request.getRequestUrl());
+              })
+              .onPageEnd(() => {
+                this.renderRecoveryFailed = false;
+                const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
+                this.bridge?.setMainWindow(mainWin);
+                this.bridge?.setPageReady(true);
+                this.measureSafeAreaFromWindow(mainWin);
+                this.onKeyboardChanged();
+              })
+              .onRenderExited((event) => {
+                this.handleRenderExited(event ? event.renderExitReason : -1);
+              })
+              .onRenderProcessNotResponding((data) => {
+                hilog.warn(
+                  DOMAIN,
+                  TAG,
+                  'ArkWeb render process not responding (reason=%{public}d)',
+                  data ? data.reason : -1
+                );
+              })
+              .onPermissionRequest((event) => {
+                if (!event || !event.request) {
+                  return;
+                }
+                const origin = event.request.getOrigin();
+                if (origin === VIRTUAL_ORIGIN || origin === `${VIRTUAL_ORIGIN}/`) {
+                  event.request.grant(event.request.getAccessibleResource());
+                } else {
+                  hilog.warn(DOMAIN, TAG, 'Denied WebView permission request from untrusted origin: %{public}s', origin);
+                  event.request.deny();
+                }
+              })
+              .onConsole((event) => {
+                if (event && event.message) {
+                  const level = event.message.getMessageLevel();
+                  if (level === MessageLevel.Error) {
+                    hilog.error(DOMAIN, TAG, '[WebError] %{public}s', event.message.getMessage());
+                  } else if (level === MessageLevel.Warn) {
+                    hilog.warn(DOMAIN, TAG, '[WebWarn] %{public}s', event.message.getMessage());
+                  }
+                }
+                return false;
+              })
+          }
         }
         .width('100%')
         .height('100%')
         .padding({
           top: this.safeTopVp,
-          bottom: (this.nativeTabBar.visible || this.keyboardHeight > 0) ? 0 : this.safeBottomVp
+          bottom:
+            this.nativeTabBar.visible ||
+            this.nativeTabBar.fullBleedBottom ||
+            this.keyboardHeight > 0
+              ? 0
+              : this.safeBottomVp
         })
         .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
 
@@ -586,6 +820,51 @@ struct Index {
                 curve: Curve.EaseOut
               })
             )
+        }
+
+        if (this.splashVisible && !this.renderRecoveryFailed) {
+          Column() {
+            Image($r('app.media.startIcon'))
+              .width(72)
+              .height(72)
+              .borderRadius(18)
+              .objectFit(ImageFit.Contain)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+          .hitTestBehavior(HitTestMode.Block)
+          .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut }))
+        }
+
+        if (this.renderRecoveryFailed) {
+          Column({ space: 14 }) {
+            Text('页面渲染异常已暂停')
+              .fontSize(18)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.colorScheme === 'light' ? '#171717' : '#FAFAFA')
+            Text('渲染进程连续重启多次，请点击下方按钮重新加载 Orca。')
+              .fontSize(14)
+              .fontColor(this.colorScheme === 'light' ? '#525252' : '#A3A3A3')
+              .textAlign(TextAlign.Center)
+            Button('重新加载', { type: ButtonType.Capsule })
+              .height(42)
+              .padding({ left: 28, right: 28 })
+              .fontSize(15)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#0A59F7')
+              .onClick(() => {
+                this.retryAfterRenderCrash();
+              })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ left: 28, right: 28, top: this.safeTopVp, bottom: this.safeBottomVp })
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
         }
 
         if (this.pastePrompt.visible) {

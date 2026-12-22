@@ -1,3 +1,4 @@
+import { emitPageAppInactive } from '../../../orca-upstream/mobile/src/mobile-web-shell/bridge/page-lifecycle/bridge-app-inactive'
 import {
   isRunningInHarmonyOS,
   subscribeHarmonyEvent
@@ -29,7 +30,15 @@ function transitionTo(next: HarmonyAppStateStatus): void {
   if (next === currentStateValue) {
     return
   }
+  const previous = currentStateValue
   currentStateValue = next
+  if (previous === 'active' && (next === 'background' || next === 'inactive')) {
+    try {
+      emitPageAppInactive()
+    } catch (error) {
+      console.warn('[harmony-app-state] emitPageAppInactive error', error)
+    }
+  }
   const set = listeners.get('change')
   if (!set || set.size === 0) {
     return
