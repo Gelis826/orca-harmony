@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -11,6 +12,7 @@ import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
 import { OrcaHarmonyBridge, STORAGE_KEY_BOTTOM_TAB_BAR } from '../bridge/OrcaHarmonyBridge';
 import { ImmersiveTabBar } from '../components/ImmersiveTabBar';
 import { PastePromptSheet } from '../components/PastePromptSheet';
+import { PrivacyConsentDialog } from '../components/PrivacyConsentDialog';
 import {
   STORAGE_KEY_APP_STATE,
   STORAGE_KEY_COLOR_SCHEME,
@@ -25,6 +27,8 @@ const TAG = 'OrcaIndexPage';
 const DOMAIN = 0x0000;
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
 const RAWFILE_WEB_PREFIX = 'web/';
+const CONSENT_PREF_NAME = 'orca_harmony_consent';
+const CONSENT_KEY_V1 = 'privacy_consent_v1';
 
 function mimeTypeForPath(filePath: string): string {
   const lower = filePath.toLowerCase();
@@ -96,10 +100,12 @@ struct Index {
     visible: false,
     kind: 'text'
   };
+  @State privacyAccepted: boolean = false;
 
   aboutToAppear(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.abilityContext = ctx;
+    this.privacyAccepted = this.readPrivacyConsent(ctx);
     const bridge = new OrcaHarmonyBridge(ctx, this.webController);
     const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
     bridge.setMainWindow(mainWin);
@@ -128,6 +134,34 @@ struct Index {
   aboutToDisappear(): void {
     this.bridge?.dispose();
     this.bridge = null;
+  }
+
+  private readPrivacyConsent(ctx: common.UIAbilityContext): boolean {
+    try {
+      const pref = preferences.getPreferencesSync(ctx, { name: CONSENT_PREF_NAME });
+      return pref.getSync(CONSENT_KEY_V1, '') === 'accepted';
+    } catch {
+      return false;
+    }
+  }
+
+  private acceptPrivacyConsent(): void {
+    if (this.abilityContext) {
+      try {
+        const pref = preferences.getPreferencesSync(this.abilityContext, { name: CONSENT_PREF_NAME });
+        pref.putSync(CONSENT_KEY_V1, 'accepted');
+        pref.flush().catch(() => {});
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'Save privacy consent failed: %{public}s', JSON.stringify(err));
+      }
+    }
+    this.privacyAccepted = true;
+  }
+
+  private declinePrivacyConsent(): void {
+    if (this.abilityContext) {
+      this.abilityContext.terminateSelf().catch(() => {});
+    }
   }
 
   private measureSafeAreaFromWindow(win: window.Window | null): void {
@@ -319,101 +353,113 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column() {
-        Web({ src: `${VIRTUAL_ORIGIN}/`, controller: this.webController })
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
-          .javaScriptAccess(true)
-          .domStorageAccess(true)
-          .fileAccess(true)
-          .databaseAccess(true)
-          .imageAccess(true)
-          .onlineImageAccess(true)
-          .mixedMode(MixedMode.All)
-          .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
-          .zoomAccess(false)
-          .mediaPlayGestureAccess(false)
-          .javaScriptProxy({
-            object: this.bridge as OrcaHarmonyBridge,
-            name: 'OrcaHarmonyBridge',
-            methodList: OrcaHarmonyBridge.PROXY_METHODS,
-            controller: this.webController
-          })
-          .onInterceptRequest((event) => {
-            if (!event || !event.request) {
-              return null;
-            }
-            return this.handleInterceptRequest(event.request.getRequestUrl());
-          })
-          .onPageEnd(() => {
-            const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
-            this.bridge?.setMainWindow(mainWin);
-            this.bridge?.setPageReady(true);
-            this.measureSafeAreaFromWindow(mainWin);
-            this.onKeyboardChanged();
-          })
-          .onPermissionRequest((event) => {
-            if (!event || !event.request) {
-              return;
-            }
-            const origin = event.request.getOrigin();
-            if (origin === VIRTUAL_ORIGIN || origin === `${VIRTUAL_ORIGIN}/`) {
-              event.request.grant(event.request.getAccessibleResource());
-            } else {
-              hilog.warn(DOMAIN, TAG, 'Denied WebView permission request from untrusted origin: %{public}s', origin);
-              event.request.deny();
-            }
-          })
-          .onConsole((event) => {
-            if (event && event.message) {
-              const level = event.message.getMessageLevel();
-              if (level === MessageLevel.Error) {
-                hilog.error(DOMAIN, TAG, '[WebError] %{public}s', event.message.getMessage());
-              } else if (level === MessageLevel.Warn) {
-                hilog.warn(DOMAIN, TAG, '[WebWarn] %{public}s', event.message.getMessage());
-              }
-            }
-            return false;
-          })
-      }
-      .width('100%')
-      .height('100%')
-      .padding({
-        top: this.safeTopVp,
-        bottom: (this.nativeTabBar.visible || this.keyboardHeight > 0) ? 0 : this.safeBottomVp
-      })
-      .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
-
-      if (this.nativeTabBar.visible && this.nativeTabBar.tabs.length > 0) {
-        ImmersiveTabBar({
-          tabs: this.nativeTabBar.tabs,
-          colorScheme: this.nativeTabBar.colorScheme,
-          safeBottomVp: this.safeBottomVp,
-          onTabPress: (tabId: string) => {
-            this.bridge?.dispatchBottomTabPress(tabId);
-          }
-        })
-          .transition(
-            TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 20 })).animation({
-              duration: 180,
-              curve: Curve.EaseOut
-            })
-          )
-      }
-
-      if (this.pastePrompt.visible) {
-        PastePromptSheet({
-          kind: this.pastePrompt.kind,
+      if (!this.privacyAccepted) {
+        PrivacyConsentDialog({
           colorScheme: this.colorScheme,
-          safeBottomVp: this.safeBottomVp,
-          onAuthorized: () => {
-            this.bridge?.resolvePasteAuthorization(true);
+          onAccept: () => {
+            this.acceptPrivacyConsent();
           },
-          onCancel: () => {
-            this.bridge?.resolvePasteAuthorization(false);
+          onDecline: () => {
+            this.declinePrivacyConsent();
           }
         })
+      } else {
+        Column() {
+          Web({ src: `${VIRTUAL_ORIGIN}/`, controller: this.webController })
+            .width('100%')
+            .height('100%')
+            .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+            .javaScriptAccess(true)
+            .domStorageAccess(true)
+            .fileAccess(true)
+            .databaseAccess(true)
+            .imageAccess(true)
+            .onlineImageAccess(true)
+            .mixedMode(MixedMode.All)
+            .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
+            .zoomAccess(false)
+            .mediaPlayGestureAccess(false)
+            .javaScriptProxy({
+              object: this.bridge as OrcaHarmonyBridge,
+              name: 'OrcaHarmonyBridge',
+              methodList: OrcaHarmonyBridge.PROXY_METHODS,
+              controller: this.webController
+            })
+            .onInterceptRequest((event) => {
+              if (!event || !event.request) {
+                return null;
+              }
+              return this.handleInterceptRequest(event.request.getRequestUrl());
+            })
+            .onPageEnd(() => {
+              const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
+              this.bridge?.setMainWindow(mainWin);
+              this.bridge?.setPageReady(true);
+              this.measureSafeAreaFromWindow(mainWin);
+              this.onKeyboardChanged();
+            })
+            .onPermissionRequest((event) => {
+              if (!event || !event.request) {
+                return;
+              }
+              const origin = event.request.getOrigin();
+              if (origin === VIRTUAL_ORIGIN || origin === `${VIRTUAL_ORIGIN}/`) {
+                event.request.grant(event.request.getAccessibleResource());
+              } else {
+                hilog.warn(DOMAIN, TAG, 'Denied WebView permission request from untrusted origin: %{public}s', origin);
+                event.request.deny();
+              }
+            })
+            .onConsole((event) => {
+              if (event && event.message) {
+                const level = event.message.getMessageLevel();
+                if (level === MessageLevel.Error) {
+                  hilog.error(DOMAIN, TAG, '[WebError] %{public}s', event.message.getMessage());
+                } else if (level === MessageLevel.Warn) {
+                  hilog.warn(DOMAIN, TAG, '[WebWarn] %{public}s', event.message.getMessage());
+                }
+              }
+              return false;
+            })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({
+          top: this.safeTopVp,
+          bottom: (this.nativeTabBar.visible || this.keyboardHeight > 0) ? 0 : this.safeBottomVp
+        })
+        .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+
+        if (this.nativeTabBar.visible && this.nativeTabBar.tabs.length > 0) {
+          ImmersiveTabBar({
+            tabs: this.nativeTabBar.tabs,
+            colorScheme: this.nativeTabBar.colorScheme,
+            safeBottomVp: this.safeBottomVp,
+            onTabPress: (tabId: string) => {
+              this.bridge?.dispatchBottomTabPress(tabId);
+            }
+          })
+            .transition(
+              TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 20 })).animation({
+                duration: 180,
+                curve: Curve.EaseOut
+              })
+            )
+        }
+
+        if (this.pastePrompt.visible) {
+          PastePromptSheet({
+            kind: this.pastePrompt.kind,
+            colorScheme: this.colorScheme,
+            safeBottomVp: this.safeBottomVp,
+            onAuthorized: () => {
+              this.bridge?.resolvePasteAuthorization(true);
+            },
+            onCancel: () => {
+              this.bridge?.resolvePasteAuthorization(false);
+            }
+          })
+        }
       }
     }
     .width('100%')
