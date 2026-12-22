@@ -26,6 +26,7 @@ Version source of truth lives in `harmony-version.json` (`upstreamVersion` + `ha
   - After syncing upstream: `node scripts/sync-version.mjs`
   - For a new HarmonyOS-only release on the same upstream version: `node scripts/sync-version.mjs --bump`
   - Verify consistency: `node scripts/sync-version.mjs --check`
+- **Bilingual Release Notes (`CHANGELOG.md`)**: Before tagging a new release (`v<upstream>-hm.<rev>`), add a matching `## v<upstream>-hm.<rev>` section in `CHANGELOG.md` with both Chinese (`### 中文更新说明`) and English (`### English What's Changed`) bullet points; `scripts/generate-release-notes.mjs` automatically embeds it into GitHub Releases (and falls back to `git log` if omitted).
 
 ## Mandatory Post-Change Workflow (Build, Sign & Install)
 

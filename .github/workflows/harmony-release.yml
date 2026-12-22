@@ -71,6 +71,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.target.outputs.checkout_ref }}
+          fetch-depth: 0
 
       - name: Read HarmonyOS app version metadata
         id: appver
@@ -186,24 +187,24 @@ jobs:
 
           if [[ "$IS_ROLLING" == "true" ]]; then
             RELEASE_TITLE="Orca HarmonyOS NEXT v${VERSION_NAME} (b${VERSION_CODE} · Latest)"
-            HEADER_LINE="## Orca HarmonyOS NEXT v${VERSION_NAME} (Build ${VERSION_CODE} · \`${SHORT_SHA}\`)"
+            ROLLING_FLAG="--rolling"
           else
             RELEASE_TITLE="Orca HarmonyOS NEXT ${TARGET_TAG}"
-            HEADER_LINE="## Orca HarmonyOS NEXT ${TARGET_TAG} (Build ${VERSION_CODE} · \`${SHORT_SHA}\`)"
+            ROLLING_FLAG=""
           fi
 
-          cat > /tmp/release-notes.md <<EOF
-          ${HEADER_LINE}
-
-          Automated HarmonyOS NEXT build tracking official \`stablyai/orca\` (all 42+ mobile routes bundled, zero upstream edits, zero restricted ACL permissions).
-
-          ### Artifacts
-          - \`${HAP_NAME}\`
-          - SHA-256: \`${SHA}\`
-
-          ### Install on HarmonyOS NEXT
-          Download the unsigned \`.hap\` and re-sign/install with your personal Huawei developer account (via DevEco Studio or community re-signing tools).
-          EOF
+          SIZE_MB="$(node -e "const fs=require('fs'); console.log((fs.statSync(process.argv[1]).size/1048576).toFixed(2))" "$HAP_OUT")"
+          node scripts/generate-release-notes.mjs \
+            --tag "$TARGET_TAG" \
+            $ROLLING_FLAG \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --hap-name "$HAP_NAME" \
+            --sha256 "$SHA" \
+            --short-sha "$SHORT_SHA" \
+            --size-mb "$SIZE_MB" \
+            --repo "${{ github.repository }}" \
+            --out /tmp/release-notes.md
 
           if gh release view "$TARGET_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             if [[ "$OVERWRITE_EXISTING" != "true" ]]; then

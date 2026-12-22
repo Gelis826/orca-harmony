@@ -16,6 +16,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildReleaseNotes } from './generate-release-notes.mjs'
 
 const scriptDir = fileURLToPath(new URL('.', import.meta.url))
 const projectRoot = resolve(scriptDir, '..')
@@ -133,32 +134,18 @@ function main() {
 
   writeFileSync(join(distDir, 'SHA256SUMS.txt'), `${sha256}  ${releaseFileName}\n`, 'utf8')
 
-  const releaseNotes = [
-    `# Orca HarmonyOS ${releaseTag} (${versionName}, build ${versionCode})`,
-    '',
-    `Unofficial community HarmonyOS 6 (API 22+ / \`6.0.2(22)\`) companion build synchronized with upstream [\`stablyai/orca\`](https://github.com/stablyai/orca) Mobile \`v${upstreamMobileVersion}\` (Desktop \`v${upstreamDesktopVersion}\`, HarmonyOS revision #${harmonyRevision}).`,
-    '',
-    '## Artifact',
-    `- **File**: \`${releaseFileName}\` (${sizeMb} MB)`,
-    `- **Bundle Name**: \`${bundleName}\``,
-    `- **Version**: \`${versionName}\` (\`versionCode: ${versionCode}\`)`,
-    `- **SHA-256**: \`${sha256}\``,
-    '',
-    '## Highlights',
-    '- Non-invasive adapter bundling all 42 upstream Orca Mobile routes (41 code-split with idle warmup).',
-    '- Native HarmonyOS `@kit.*` bridges: ScanKit QR pairing, AssetStoreKit/ArkData storage, AudioKit dictation, Media/Share/Preview/ImageKit, NotificationKit tap-to-open.',
-    '- Zero restricted ACL permissions: clipboard reads use the official HarmonyOS `PasteButton` security component (compatible with personal signing & Huawei AppTest).',
-    '- Native HarmonyOS Immersive Light Sense floating tab bar (`HdsTabs`).',
-    '',
-    '## How to Install (Unsigned HAP)',
-    '1. Download the unsigned `.hap` asset below.',
-    '2. Enable **Developer Options** and **USB / Wireless Debugging** on your HarmonyOS NEXT device.',
-    '3. Re-sign and install with your personal Huawei developer account using community re-signing tools (e.g. `HapSign` / `auto-installer`) or DevEco Studio.',
-    '',
-    '> **Note**: Unsigned `.hap` packages contain zero private keys or developer profiles and require personal signing before installation on HarmonyOS NEXT devices.'
-  ].join('\n')
+  const releaseNotes = buildReleaseNotes({
+    tag: releaseTag,
+    versionName,
+    versionCode: String(versionCode),
+    hapName: releaseFileName,
+    sha256,
+    sizeMb,
+    upstreamVersion: upstreamMobileVersion,
+    harmonyRevision
+  })
 
-  writeFileSync(join(distDir, 'RELEASE_NOTES.md'), `${releaseNotes}\n`, 'utf8')
+  writeFileSync(join(distDir, 'RELEASE_NOTES.md'), releaseNotes, 'utf8')
 
   console.log('\n[3/3] Release artifacts ready:')
   console.log(`  HAP:      ${releaseHapPath} (${sizeMb} MB)`)
