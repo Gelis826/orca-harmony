@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
@@ -349,6 +349,10 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-device-token-store.ts')
   ],
   [
+    'src/transport/encryption/mobile-relay-client-platform',
+    resolve(adapterDir, 'src/shims/harmony-mobile-relay-client-platform.ts')
+  ],
+  [
     'src/new-workspace/NewWorkspaceOverlay',
     resolve(adapterDir, 'src/shims/harmony-new-workspace-overlay.tsx')
   ],
@@ -389,6 +393,37 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
   ]
 ])
+
+// Shared upstream modules outside `orca-upstream/mobile/` replaced by HarmonyOS shims.
+export const HARMONY_UPSTREAM_SHARED_OVERRIDES = new Map([
+  [
+    'src/shared/remote-runtime/relay/client/relay-director-resolve',
+    resolve(adapterDir, 'src/shims/harmony-relay-director-resolve.ts')
+  ]
+])
+
+// Whitelisted non-UI transport, pairing, relay credential, device-key, and network-revival
+// modules that receive HarmonyOS-aware `Platform.OS === 'harmony'` (instead of RNW's `'web'`).
+// UI/DOM modules keep `react-native-web`'s `Platform.OS === 'web'` untouched.
+export const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
+  'src/transport/connection/host-logical-client',
+  'src/pairing/pre-profile-pairing-coordinator',
+  'src/pairing/mobile-relay-pairing-journal-store',
+  'src/pairing/mobile-relay-pairing-recovery',
+  'src/host-credentials/mobile-relay-credential-bundle',
+  'src/transport/relay/mobile-relay-direct-upgrade-journal',
+  'src/diagnostics/connection/connection-revival-triggers',
+  'src/host-credentials/host-device-key-store',
+  'src/pairing/mobile-device-key-registration',
+  'src/pairing/mobile-host-device-key-migration',
+  'src/host-credentials/reported-device-label-store'
+])
+
+const HARMONY_TRANSPORT_RN_SHIM = resolve(adapterDir, 'src/shims/harmony-transport-react-native.ts')
+const HARMONY_TRANSPORT_PLATFORM_SHIM = resolve(
+  adapterDir,
+  'src/shims/harmony-transport-platform.ts'
+)
 
 // Upstream single-copy redirects compatible with full standalone Expo Router (keeps root Stack).
 const SINGLE_COPY_REDIRECTS = [
@@ -462,9 +497,46 @@ function assertUpstreamMappingIntegrity() {
       missing.push(`HARMONY_SOURCE_OVERRIDES missing local shim: ${shimPath}`)
     }
   }
+  for (const [stem, shimPath] of HARMONY_UPSTREAM_SHARED_OVERRIDES.entries()) {
+    if (!resolveAnyUpstreamFile(resolve(upstreamRoot, stem))) {
+      missing.push(`HARMONY_UPSTREAM_SHARED_OVERRIDES missing upstream target: orca-upstream/${stem}`)
+    }
+    if (!existsSync(shimPath)) {
+      missing.push(`HARMONY_UPSTREAM_SHARED_OVERRIDES missing local shim: ${shimPath}`)
+    }
+  }
+  if (!existsSync(HARMONY_TRANSPORT_RN_SHIM)) {
+    missing.push(`Missing local shim: ${HARMONY_TRANSPORT_RN_SHIM}`)
+  }
+  if (!existsSync(HARMONY_TRANSPORT_PLATFORM_SHIM)) {
+    missing.push(`Missing local shim: ${HARMONY_TRANSPORT_PLATFORM_SHIM}`)
+  }
+  for (const stem of HARMONY_TRANSPORT_PLATFORM_MODULES) {
+    const nativeFile = resolveNativeFileNoWeb(resolve(mobileDir, stem))
+    if (!nativeFile) {
+      missing.push(
+        `HARMONY_TRANSPORT_PLATFORM_MODULES missing native file: orca-upstream/mobile/${stem}.ts(x)`
+      )
+      continue
+    }
+    const source = readFileSync(nativeFile, 'utf8')
+    if (!/from\s+['"]react-native['"]/.test(source) || !source.includes('Platform.OS')) {
+      missing.push(
+        `HARMONY_TRANSPORT_PLATFORM_MODULES drift: orca-upstream/mobile/${stem} no longer imports Platform.OS from 'react-native'`
+      )
+    }
+  }
   if (missing.length > 0) {
     throw new Error(`[build-harmony-web] Upstream drift detected:\n  - ${missing.join('\n  - ')}`)
   }
+}
+
+function normalizeUpstreamRelativeStem(absPath) {
+  const rel = relative(upstreamRoot, absPath).replace(/\\/g, '/')
+  if (rel.startsWith('..')) {
+    return null
+  }
+  return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
 }
 
 function normalizeMobileRelativeStem(absPath) {
@@ -576,16 +648,27 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         }))
       }
 
-      // 3. Intercept relative imports inside orca-upstream/mobile to route around Route-A nested-shell `.web.*` files
+      // 3. Intercept relative imports inside orca-upstream to route around Route-A nested-shell `.web.*` files
+      //    and apply HarmonyOS shared/mobile source overrides.
       build.onResolve({ filter: /^\./ }, (args) => {
         if (!args.importer || !args.resolveDir) {
           return undefined
         }
         const normImporter = args.importer.replace(/\\/g, '/')
-        if (!normImporter.includes('/orca-upstream/mobile/')) {
+        if (!normImporter.includes('/orca-upstream/')) {
           return undefined
         }
         const candidateAbs = resolve(args.resolveDir, args.path)
+        const upstreamStem = normalizeUpstreamRelativeStem(candidateAbs)
+        if (upstreamStem) {
+          const sharedOverride = HARMONY_UPSTREAM_SHARED_OVERRIDES.get(upstreamStem)
+          if (sharedOverride) {
+            return { path: sharedOverride }
+          }
+        }
+        if (!normImporter.includes('/orca-upstream/mobile/')) {
+          return undefined
+        }
         const rawRel = relative(mobileDir, candidateAbs).replace(/\\/g, '/')
         if (
           rawRel === 'src/transport/connection/client-context.web' ||
@@ -608,6 +691,18 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
           if (nativeFile) {
             return { path: nativeFile }
           }
+        }
+        return undefined
+      })
+
+      // 3b. Scope HarmonyOS-aware `Platform.OS` ONLY to whitelisted non-UI transport/pairing/credential modules.
+      build.onResolve({ filter: /^react-native(?:-web)?$/ }, (args) => {
+        if (!args.importer) {
+          return undefined
+        }
+        const importerStem = normalizeMobileRelativeStem(args.importer)
+        if (importerStem && HARMONY_TRANSPORT_PLATFORM_MODULES.has(importerStem)) {
+          return { path: HARMONY_TRANSPORT_RN_SHIM }
         }
         return undefined
       })
@@ -863,6 +958,61 @@ function assertNoZodLocaleTables(metafile) {
   }
 }
 
+function assertTransportPlatformInjection(metafile) {
+  const normInputs = new Map(
+    Object.entries(metafile.inputs).map(([input, info]) => [input.replace(/\\/g, '/'), info])
+  )
+  const expectedShimSuffix = 'web-adapter/src/shims/harmony-transport-react-native.ts'
+  const expectedResolveSuffix = 'web-adapter/src/shims/harmony-relay-director-resolve.ts'
+  const expectedWsPlatformSuffix = 'web-adapter/src/shims/harmony-mobile-relay-client-platform.ts'
+
+  const allInputKeys = [...normInputs.keys()]
+  if (!allInputKeys.some((k) => k.endsWith(expectedResolveSuffix))) {
+    throw new Error('[build-harmony-web] Missing harmony-relay-director-resolve.ts in bundle')
+  }
+  if (!allInputKeys.some((k) => k.endsWith(expectedWsPlatformSuffix))) {
+    throw new Error('[build-harmony-web] Missing harmony-mobile-relay-client-platform.ts in bundle')
+  }
+
+  for (const stem of HARMONY_TRANSPORT_PLATFORM_MODULES) {
+    const matchedKey = allInputKeys.find(
+      (k) => k === `${stem}.ts` || k === `${stem}.tsx` || k.endsWith(`/${stem}.ts`) || k.endsWith(`/${stem}.tsx`)
+    )
+    if (!matchedKey) {
+      throw new Error(
+        `[build-harmony-web] Whitelisted transport module not present in bundle: ${stem}`
+      )
+    }
+    const imports = (normInputs.get(matchedKey)?.imports ?? []).map((i) =>
+      i.path.replace(/\\/g, '/')
+    )
+    if (!imports.some((p) => p.endsWith(expectedShimSuffix))) {
+      throw new Error(
+        `[build-harmony-web] Transport module ${stem} did not receive HarmonyOS Platform shim (imports: ${imports.join(', ')})`
+      )
+    }
+  }
+
+  // Ensure non-whitelisted source modules never import the transport Platform shim.
+  for (const [key, info] of normInputs.entries()) {
+    if (VIRTUAL_INPUT_RE.test(key)) {
+      continue
+    }
+    const importsShim = (info.imports ?? []).some((i) =>
+      i.path.replace(/\\/g, '/').endsWith(expectedShimSuffix)
+    )
+    if (!importsShim) {
+      continue
+    }
+    const stem = key.replace(/\.(tsx?|jsx?)$/, '')
+    if (!HARMONY_TRANSPORT_PLATFORM_MODULES.has(stem)) {
+      throw new Error(
+        `[build-harmony-web] Unexpected non-whitelisted module imported harmony-transport-react-native: ${key}`
+      )
+    }
+  }
+}
+
 function stripRepeatedBanner(metafile, outputFiles) {
   const prefix = Buffer.from(`${HARMONY_BANNER}\n`, 'utf8')
   const importing = new Set(
@@ -929,6 +1079,7 @@ async function main() {
     )
   }
   assertNoZodLocaleTables(result.metafile)
+  assertTransportPlatformInjection(result.metafile)
 
   const finalEntryPath = Object.keys(result.metafile.outputs).find(
     (output) => basename(output) === 'entry.js'

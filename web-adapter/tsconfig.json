@@ -23,6 +23,7 @@
       "i18next": ["../orca-upstream/mobile/node_modules/i18next"],
       "fflate": ["../orca-upstream/mobile/node_modules/fflate"],
       "tweetnacl": ["../orca-upstream/mobile/node_modules/tweetnacl"],
+      "zod": ["../orca-upstream/mobile/node_modules/zod"],
       "@noble/hashes/*": ["../orca-upstream/mobile/node_modules/@noble/hashes/*"],
       "vitest": ["../orca-upstream/mobile/node_modules/vitest"]
     },

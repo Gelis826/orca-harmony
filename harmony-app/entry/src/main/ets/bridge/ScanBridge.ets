@@ -21,7 +21,9 @@ export class ScanBridge {
     const options: scanBarcode.ScanOptions = {
       scanTypes: [scanCore.ScanType.QR_CODE],
       enableMultiMode: false,
-      enableAlbum: true
+      // Keep system album picker off in ScanKit UI to avoid AGC BPTA false-positive
+      // video-codec power alerts on cloud test devices; users can still paste pairing codes.
+      enableAlbum: false
     };
     try {
       const result: scanBarcode.ScanResult = await scanBarcode.startScanForResult(this.context, options);

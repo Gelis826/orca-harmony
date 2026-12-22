@@ -120,6 +120,13 @@ export interface IpPayload {
   ip: string;
 }
 
+export interface RelayResolveResponsePayload {
+  status: number;
+  body: string;
+  retryAfter: string | null;
+  contentLength: string | null;
+}
+
 export interface IdentifierPayload {
   identifier: string;
 }

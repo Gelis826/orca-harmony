@@ -171,6 +171,15 @@ export interface HarmonyAsyncMethodMap {
     params: Record<string, never>
     result: { ip: string }
   }
+  'network.relayResolve': {
+    params: { url: string; body: string; timeoutMs?: number }
+    result: {
+      status: number
+      body: string
+      retryAfter: string | null
+      contentLength: string | null
+    }
+  }
   'notification.getPermissions': {
     params: Record<string, never>
     result: { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean }

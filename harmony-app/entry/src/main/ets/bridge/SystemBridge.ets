@@ -1,9 +1,10 @@
 import { common, ConfigurationConstant, Want } from '@kit.AbilityKit';
+import { url } from '@kit.ArkTS';
 import { window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { netBoost, netHandover } from '@kit.NetworkBoostKit';
-import { connection } from '@kit.NetworkKit';
+import { connection, http } from '@kit.NetworkKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -11,12 +12,17 @@ import {
   IpPayload,
   LocaleEntryPayload,
   NetworkStatePayload,
-  OpenedPayload
+  OpenedPayload,
+  RelayResolveResponsePayload
 } from './BridgeTypes';
 
 const TAG = 'OrcaSystemBridge';
 const DOMAIN = 0x0000;
 const HAPTIC_COOLDOWN_MS = 50;
+const RELAY_RESOLVE_DEFAULT_TIMEOUT_MS = 5000;
+const RELAY_RESOLVE_MIN_TIMEOUT_MS = 1000;
+const RELAY_RESOLVE_MAX_TIMEOUT_MS = 30000;
+const RELAY_RESOLVE_MAX_REQUEST_BODY_LENGTH = 16 * 1024;
 
 /**
  * Bridges HarmonyOS NEXT system services: Vibrator haptics, KeepScreenOn, external links,
@@ -411,6 +417,107 @@ export class SystemBridge {
   async getIpAddress(): Promise<IpPayload> {
     const state = await this.getNetworkState();
     return { ip: state.ipAddress };
+  }
+
+  private validateRelayResolveUrl(rawUrl: string): string {
+    const trimmed = rawUrl.trim();
+    if (trimmed.length === 0) {
+      throw new Error('Rejected empty relayResolve URL');
+    }
+    let parsed: url.URL;
+    try {
+      parsed = url.URL.parseURL(trimmed);
+    } catch {
+      throw new Error('Rejected malformed relayResolve URL');
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.hostname.length === 0 ||
+      parsed.pathname !== '/v1/resolve' ||
+      parsed.search.length > 0 ||
+      parsed.hash.length > 0 ||
+      parsed.username.length > 0 ||
+      parsed.password.length > 0
+    ) {
+      throw new Error('Rejected disallowed relayResolve URL');
+    }
+    return parsed.href;
+  }
+
+  private normalizeHttpHeaders(rawHeader: Object | null | undefined): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!rawHeader) {
+      return out;
+    }
+    const rec = rawHeader as Record<string, Object>;
+    const keys = Object.keys(rec);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const val = rec[key];
+      if (typeof val === 'string') {
+        out.set(key.toLowerCase(), val);
+      } else if (typeof val === 'number') {
+        out.set(key.toLowerCase(), String(val));
+      } else if (Array.isArray(val) && val.length > 0) {
+        out.set(key.toLowerCase(), String(val[0]));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Executes a tightly scoped native HTTPS POST to `/v1/resolve` via `@kit.NetworkKit` so Relay
+   * director resolution and mainland China front-door fallback bypass ArkWeb CORS preflight.
+   */
+  async relayResolve(
+    rawUrl: string,
+    body: string,
+    timeoutMs?: number
+  ): Promise<RelayResolveResponsePayload> {
+    const validatedUrl = this.validateRelayResolveUrl(rawUrl);
+    if (body.length > RELAY_RESOLVE_MAX_REQUEST_BODY_LENGTH) {
+      throw new Error('relayResolve request body too large');
+    }
+    const rawTimeout =
+      typeof timeoutMs === 'number' && Number.isFinite(timeoutMs)
+        ? Math.round(timeoutMs)
+        : RELAY_RESOLVE_DEFAULT_TIMEOUT_MS;
+    const effectiveTimeoutMs = Math.max(
+      RELAY_RESOLVE_MIN_TIMEOUT_MS,
+      Math.min(RELAY_RESOLVE_MAX_TIMEOUT_MS, rawTimeout)
+    );
+    const httpRequest = http.createHttp();
+    try {
+      const reqHeaders: Record<string, string> = {
+        'Content-Type': 'application/json'
+      };
+      const options: http.HttpRequestOptions = {
+        method: http.RequestMethod.POST,
+        header: reqHeaders,
+        extraData: body,
+        expectDataType: http.HttpDataType.STRING,
+        usingCache: false,
+        connectTimeout: effectiveTimeoutMs,
+        readTimeout: effectiveTimeoutMs
+      };
+      const response: http.HttpResponse = await httpRequest.request(validatedUrl, options);
+      const status = Number(response.responseCode);
+      const responseBody =
+        typeof response.result === 'string'
+          ? response.result
+          : response.result !== null && response.result !== undefined
+            ? JSON.stringify(response.result)
+            : '';
+      const headers = this.normalizeHttpHeaders(response.header);
+      return {
+        status: status,
+        body: responseBody,
+        retryAfter: headers.get('retry-after') ?? null,
+        contentLength: headers.get('content-length') ?? null
+      };
+    } finally {
+      httpRequest.destroy();
+    }
   }
 
   startNetworkObserver(): void {
