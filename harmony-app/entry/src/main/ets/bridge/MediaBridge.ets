@@ -10,8 +10,10 @@ import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   ClipboardImagePayload,
+  HasImagePayload,
   HasTextPayload,
   OkPayload,
+  PastePromptStatePayload,
   PickedMediaAssetPayload,
   PickMediaResultPayload,
   TextPayload
@@ -21,6 +23,7 @@ const TAG = 'OrcaMediaBridge';
 const DOMAIN = 0x0000;
 const MAX_READ_BYTES = 24 * 1024 * 1024;
 const STALE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const STORAGE_KEY_PASTE_PROMPT = 'orca_paste_prompt_json';
 
 interface ReadBytesResult {
   base64: string;
@@ -34,18 +37,59 @@ interface ReadBytesResult {
 export class MediaBridge {
   private context: common.UIAbilityContext;
   private base64Helper: util.Base64Helper = new util.Base64Helper();
+  private pendingPasteResolver: ((authorized: boolean) => void) | null = null;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
   }
 
-  // ---- Pasteboard ----
+  // ---- Pasteboard (zero restricted ACL via HarmonyOS PasteButton security component) ----
 
-  async readClipboardText(): Promise<TextPayload> {
+  resolvePasteAuthorization(authorized: boolean): void {
+    const hidden: PastePromptStatePayload = { visible: false, kind: 'text' };
+    AppStorage.setOrCreate(STORAGE_KEY_PASTE_PROMPT, JSON.stringify(hidden));
+    const resolver = this.pendingPasteResolver;
+    this.pendingPasteResolver = null;
+    if (resolver) {
+      resolver(authorized);
+    }
+  }
+
+  private requestTemporaryPasteAuthorization(kind: string): Promise<boolean> {
+    if (this.pendingPasteResolver) {
+      this.pendingPasteResolver(false);
+      this.pendingPasteResolver = null;
+    }
+    return new Promise<boolean>((resolve) => {
+      this.pendingPasteResolver = resolve;
+      const shown: PastePromptStatePayload = { visible: true, kind: kind };
+      AppStorage.setOrCreate(STORAGE_KEY_PASTE_PROMPT, JSON.stringify(shown));
+    });
+  }
+
+  private async tryReadClipboardTextDirect(): Promise<string> {
     const sysPasteboard = pasteboard.getSystemPasteboard();
     const data = await sysPasteboard.getData();
-    const text = data.getPrimaryText() ?? '';
-    return { text: text };
+    return data.getPrimaryText() ?? '';
+  }
+
+  async readClipboardText(): Promise<TextPayload> {
+    try {
+      const text = await this.tryReadClipboardTextDirect();
+      return { text: text };
+    } catch {
+      const authorized = await this.requestTemporaryPasteAuthorization('text');
+      if (!authorized) {
+        return { text: '' };
+      }
+      try {
+        const text = await this.tryReadClipboardTextDirect();
+        return { text: text };
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'readClipboardText after PasteButton failed: %{public}s', JSON.stringify(err));
+        return { text: '' };
+      }
+    }
   }
 
   async writeClipboardText(text: string): Promise<OkPayload> {
@@ -56,46 +100,81 @@ export class MediaBridge {
   }
 
   async hasClipboardText(): Promise<HasTextPayload> {
+    try {
+      const sysPasteboard = pasteboard.getSystemPasteboard();
+      const has = sysPasteboard.hasDataType(pasteboard.MIMETYPE_TEXT_PLAIN);
+      return { hasText: has };
+    } catch {
+      try {
+        const sysPasteboard = pasteboard.getSystemPasteboard();
+        return { hasText: await sysPasteboard.hasData() };
+      } catch {
+        return { hasText: false };
+      }
+    }
+  }
+
+  async hasClipboardImage(): Promise<HasImagePayload> {
+    try {
+      const sysPasteboard = pasteboard.getSystemPasteboard();
+      const has = sysPasteboard.hasDataType(pasteboard.MIMETYPE_PIXELMAP);
+      return { hasImage: has };
+    } catch {
+      return { hasImage: false };
+    }
+  }
+
+  private async tryReadClipboardImageDirect(): Promise<ClipboardImagePayload | null> {
     const sysPasteboard = pasteboard.getSystemPasteboard();
-    const has = await sysPasteboard.hasData();
-    return { hasText: has };
+    const hasData = await sysPasteboard.hasData();
+    if (!hasData) {
+      return null;
+    }
+    const data = await sysPasteboard.getData();
+    if (!data.hasType(pasteboard.MIMETYPE_PIXELMAP)) {
+      return null;
+    }
+    const pixelMap = data.getPrimaryPixelMap();
+    if (!pixelMap) {
+      return null;
+    }
+    try {
+      const info = await pixelMap.getImageInfo();
+      const packer = image.createImagePacker();
+      try {
+        const packed = await packer.packToData(pixelMap, { format: 'image/png', quality: 100 });
+        const base64 = this.base64Helper.encodeToStringSync(new Uint8Array(packed));
+        return {
+          base64: base64,
+          width: info.size.width,
+          height: info.size.height
+        };
+      } finally {
+        packer.release();
+      }
+    } finally {
+      pixelMap.release();
+    }
   }
 
   async readClipboardImage(): Promise<ClipboardImagePayload | null> {
     try {
-      const sysPasteboard = pasteboard.getSystemPasteboard();
-      const hasData = await sysPasteboard.hasData();
-      if (!hasData) {
+      return await this.tryReadClipboardImageDirect();
+    } catch {
+      const hasImg = await this.hasClipboardImage();
+      if (!hasImg.hasImage) {
         return null;
       }
-      const data = await sysPasteboard.getData();
-      if (!data.hasType(pasteboard.MIMETYPE_PIXELMAP)) {
-        return null;
-      }
-      const pixelMap = data.getPrimaryPixelMap();
-      if (!pixelMap) {
+      const authorized = await this.requestTemporaryPasteAuthorization('image');
+      if (!authorized) {
         return null;
       }
       try {
-        const info = await pixelMap.getImageInfo();
-        const packer = image.createImagePacker();
-        try {
-          const packed = await packer.packToData(pixelMap, { format: 'image/png', quality: 100 });
-          const base64 = this.base64Helper.encodeToStringSync(new Uint8Array(packed));
-          return {
-            base64: base64,
-            width: info.size.width,
-            height: info.size.height
-          };
-        } finally {
-          packer.release();
-        }
-      } finally {
-        pixelMap.release();
+        return await this.tryReadClipboardImageDirect();
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'readClipboardImage after PasteButton failed: %{public}s', JSON.stringify(err));
+        return null;
       }
-    } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'readClipboardImage failed: %{public}s', JSON.stringify(err));
-      return null;
     }
   }
 

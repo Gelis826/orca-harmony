@@ -199,6 +199,8 @@ describe('HarmonyOS Native Module Shims', () => {
         env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
       } else if (method === 'clipboard.readText') {
         env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ text: 'copied-from-hm' }))
+      } else if (method === 'clipboard.hasImage') {
+        env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ hasImage: true }))
       } else if (method === 'system.openExternalUrl') {
         env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ opened: Boolean(params.url) }))
       } else if (method === 'network.getState') {
@@ -250,6 +252,7 @@ describe('HarmonyOS Native Module Shims', () => {
     // Clipboard
     expect(await Clipboard.setStringAsync('hello')).toBe(true)
     expect(await Clipboard.getStringAsync()).toBe('copied-from-hm')
+    expect(await Clipboard.hasImageAsync()).toBe(true)
 
     // Network
     expect((await Network.getNetworkStateAsync()).type).toBe(Network.NetworkStateType.WIFI)

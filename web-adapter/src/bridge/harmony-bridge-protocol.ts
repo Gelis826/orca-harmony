@@ -107,6 +107,10 @@ export interface HarmonyAsyncMethodMap {
     params: Record<string, never>
     result: { hasText: boolean }
   }
+  'clipboard.hasImage': {
+    params: Record<string, never>
+    result: { hasImage: boolean }
+  }
   'clipboard.readImage': {
     params: Record<string, never>
     result: { base64: string; width: number; height: number } | null

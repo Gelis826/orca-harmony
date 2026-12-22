@@ -62,8 +62,8 @@ export async function hasStringAsync(): Promise<boolean> {
 
 export async function hasImageAsync(): Promise<boolean> {
   if (isRunningInHarmonyOS()) {
-    const img = await invokeHarmonyAsync('clipboard.readImage', {}).catch(() => null)
-    return img !== null && Boolean(img.base64)
+    const res = await invokeHarmonyAsync('clipboard.hasImage', {}).catch(() => ({ hasImage: false }))
+    return Boolean(res.hasImage)
   }
   return false
 }

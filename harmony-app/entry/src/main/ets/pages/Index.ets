@@ -2,9 +2,15 @@ import { common } from '@kit.AbilityKit';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { BottomTabBarStatePayload, SafeAreaInsetsPayload } from '../bridge/BridgeTypes';
+import {
+  BottomTabBarStatePayload,
+  PastePromptStatePayload,
+  SafeAreaInsetsPayload
+} from '../bridge/BridgeTypes';
+import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
 import { OrcaHarmonyBridge, STORAGE_KEY_BOTTOM_TAB_BAR } from '../bridge/OrcaHarmonyBridge';
 import { ImmersiveTabBar } from '../components/ImmersiveTabBar';
+import { PastePromptSheet } from '../components/PastePromptSheet';
 import {
   STORAGE_KEY_APP_STATE,
   STORAGE_KEY_COLOR_SCHEME,
@@ -77,6 +83,8 @@ struct Index {
   @StorageProp(STORAGE_KEY_APP_STATE) @Watch('onAppStateChanged') appState: string = 'active';
   @StorageProp(STORAGE_KEY_BOTTOM_TAB_BAR) @Watch('onBottomTabBarChanged') bottomTabBarJson: string =
     '{"visible":false,"colorScheme":"dark","tabs":[]}';
+  @StorageProp(STORAGE_KEY_PASTE_PROMPT) @Watch('onPastePromptChanged') pastePromptJson: string =
+    '{"visible":false,"kind":"text"}';
   @State safeTopVp: number = 0;
   @State safeBottomVp: number = 0;
   @State nativeTabBar: BottomTabBarStatePayload = {
@@ -84,9 +92,13 @@ struct Index {
     colorScheme: 'dark',
     tabs: []
   };
+  @State pastePrompt: PastePromptStatePayload = {
+    visible: false,
+    kind: 'text'
+  };
 
   aboutToAppear(): void {
-    const ctx = getContext(this) as common.UIAbilityContext;
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.abilityContext = ctx;
     const bridge = new OrcaHarmonyBridge(ctx, this.webController);
     const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
@@ -103,6 +115,7 @@ struct Index {
     this.onKeyboardChanged();
     this.onColorSchemeChanged();
     this.onBottomTabBarChanged();
+    this.onPastePromptChanged();
     if (this.deepLink && this.deepLink.length > 0) {
       bridge.deliverDeepLink(this.deepLink);
     }
@@ -201,7 +214,25 @@ struct Index {
     }
   }
 
+  onPastePromptChanged(): void {
+    try {
+      const parsed = JSON.parse(this.pastePromptJson) as PastePromptStatePayload;
+      if (parsed) {
+        this.pastePrompt = {
+          visible: Boolean(parsed.visible),
+          kind: parsed.kind === 'image' ? 'image' : 'text'
+        };
+      }
+    } catch {
+      // Ignore malformed paste prompt JSON
+    }
+  }
+
   onBackPress(): boolean {
+    if (this.pastePrompt.visible) {
+      this.bridge?.resolvePasteAuthorization(false);
+      return true;
+    }
     if (this.bridge && this.bridge.isBackClaimActive()) {
       this.bridge.dispatchBackPress();
       return true;
@@ -369,6 +400,20 @@ struct Index {
               curve: Curve.EaseOut
             })
           )
+      }
+
+      if (this.pastePrompt.visible) {
+        PastePromptSheet({
+          kind: this.pastePrompt.kind,
+          colorScheme: this.colorScheme,
+          safeBottomVp: this.safeBottomVp,
+          onAuthorized: () => {
+            this.bridge?.resolvePasteAuthorization(true);
+          },
+          onCancel: () => {
+            this.bridge?.resolvePasteAuthorization(false);
+          }
+        })
       }
     }
     .width('100%')

@@ -85,7 +85,7 @@ orca-harmony/
 | **安全凭证 & 持久化存储** | Android Keystore + AsyncStorage | `@kit.AssetStoreKit` 硬件级安全存储（失败自动降级加密 Preferences）+ `@kit.ArkData` Preferences + `@kit.CoreFileKit` 沙箱文件系统 | ✅ 开箱即用 |
 | **图片 / 文件选择、保存相册与系统分享** | `expo-image-picker` / `document-picker` | `PhotoViewPicker` / `DocumentViewPicker` / `showAssetsCreationDialog`（免受限 ACL 权限）/ `@kit.ShareKit` / `@kit.PreviewKit` | ✅ 开箱即用 |
 | **语音输入（听写发往桌面端转写）** | `@orca/expo-two-way-audio` | `@kit.AudioKit` `AudioCapturer`（16kHz 单声道 PCM16LE 实时流式推送至 Web 端） | ✅ 开箱即用 |
-| **剪贴板 / 触感反馈 / 屏幕常亮 / 网络切换感知 / 多语言** | Expo 系统模块 | `pasteboard` / `vibrator` / `setWindowKeepScreenOn` / `NetworkKit` 实时监听 / `LocalizationKit` | ✅ 开箱即用 |
+| **剪贴板 / 触感反馈 / 屏幕常亮 / 网络切换感知 / 多语言** | Expo 系统模块 | `pasteboard` + **系统安全控件 `PasteButton`（零受限权限）** / `vibrator` / `setWindowKeepScreenOn` / `NetworkKit` 实时监听 / `LocalizationKit` | ✅ 开箱即用 |
 | **沉浸式安全区 / 键盘避让 / 侧滑返回** | Android WindowInsets + BackHandler | `getWindowAvoidArea` + `keyboardHeightChange` + `onBackPress` LIFO 返回栈联动 | ✅ 开箱即用 |
 | **本地前台通知 & 角标** | `expo-notifications` | `@kit.NotificationKit` (`notificationManager`) | ✅ 开箱即用 |
 | **后台离线远程推送** | Firebase FCM | 已在 `NotificationBridge.ets` 预留 `@kit.PushKit` (`pushService.getToken()`) 扩展点 | ⚠️ 需在华为 AGC 开通 Push Kit 并对接桌面推送网关 |
@@ -159,6 +159,17 @@ node scripts/deploy-harmony.mjs
 常用可选参数：
 - `node scripts/deploy-harmony.mjs --mode debug`：构建并安装 Debug 包；
 - `node scripts/deploy-harmony.mjs --install-only`：跳过编译，仅对已有未签名包执行签名与安装。
+
+### 3. 打包社区分发包（GitHub Releases / 华为 AppTest 尝鲜）
+
+运行以下命令可自动生成带版本号的未签名 `.hap`、`dist/SHA256SUMS.txt` 与 `dist/RELEASE_NOTES.md`：
+
+```bash
+node scripts/package-release.mjs
+```
+
+- **社区免编译安装**：将 `dist/orca-harmony-v*-unsigned.hap` 上传到 GitHub Releases 后，普通鸿蒙用户无需安装 DevEco Studio，下载未签名包后配合开源重签名工具（如 `HapSign` / `auto-installer`）登录个人华为账号即可签名安装。
+- **华为「应用尝鲜」AppTest 准备**：本项目已做到**零受限 ACL 权限**（剪贴板读取走官方安全控件 `PasteButton`，保存图片走 `showAssetsCreationDialog`），在华为 AppGallery Connect 创建 HarmonyOS 应用、配置正式/测试证书并签名 `.app` 后，即可直接提交 AppTest 开放式邀请测试。
 
 ---
 

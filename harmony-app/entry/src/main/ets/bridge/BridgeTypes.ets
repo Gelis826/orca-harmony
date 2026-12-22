@@ -87,6 +87,15 @@ export interface HasTextPayload {
   hasText: boolean;
 }
 
+export interface HasImagePayload {
+  hasImage: boolean;
+}
+
+export interface PastePromptStatePayload {
+  visible: boolean;
+  kind: string;
+}
+
 export interface ClipboardImagePayload {
   base64: string;
   width: number;

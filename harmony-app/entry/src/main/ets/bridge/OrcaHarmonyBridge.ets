@@ -259,9 +259,14 @@ export class OrcaHarmonyBridge {
 
   dispose(): void {
     this.pageReady = false;
+    this.mediaBridge.resolvePasteAuthorization(false);
     this.storageBridge.flushPendingWrites();
     this.systemBridge.stopNetworkObserver();
     this.audioBridge.tearDown().catch(() => {});
+  }
+
+  resolvePasteAuthorization(authorized: boolean): void {
+    this.mediaBridge.resolvePasteAuthorization(authorized);
   }
 
   // ---- Synchronous JavaScriptProxy Methods ----
@@ -405,6 +410,9 @@ export class OrcaHarmonyBridge {
     }
     if (method === 'clipboard.hasText') {
       return JSON.stringify(await this.mediaBridge.hasClipboardText());
+    }
+    if (method === 'clipboard.hasImage') {
+      return JSON.stringify(await this.mediaBridge.hasClipboardImage());
     }
     if (method === 'clipboard.readImage') {
       return JSON.stringify(await this.mediaBridge.readClipboardImage());

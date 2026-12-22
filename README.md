@@ -1,7 +1,9 @@
 # Orca HarmonyOS NEXT
 
-Community port of [`stablyai/orca`](https://github.com/stablyai/orca) Mobile for **HarmonyOS NEXT (API 12+, Stage Model, ArkTS)**.
+Unofficial community port of [`stablyai/orca`](https://github.com/stablyai/orca) Mobile for **HarmonyOS NEXT (API 12+, Stage Model, ArkTS)** — built with a **non-invasive adapter architecture** that tracks upstream Orca without forking its source tree.
 
+> **Unofficial Notice**: This is an independent community project based on MIT-licensed [`stablyai/orca`](https://github.com/stablyai/orca) and is not affiliated with or endorsed by Lovecast Inc. / Stably AI.
+>
 > **中文详细文档**：请参阅 [README-HARMONY.md](./README-HARMONY.md)
 
 ## Screenshots (Real HarmonyOS NEXT Device)
@@ -48,15 +50,24 @@ This runs:
 - `test`: E2EE wire-compatibility, JSBridge, and native shim unit tests (Vitest)
 - `audit`: HarmonyOS JSON5, ArkTS syntax, security guard, and 1:1 JSBridge contract audit
 
-### 3. Build & install `.hap`
+### 3. Build, Release & Install `.hap`
 
-- **DevEco Studio**: Open `harmony-app/`, configure automatic signing under **File → Project Structure → Signing Configs**, and click **Run** or **Build Hap(s)**.
-- **CLI (Windows, unsigned debug/release HAP)**: Run `.\build-unsigned-hap.ps1` with HarmonyOS Command Line Tools installed.
+- **Option A — Prebuilt Unsigned `.hap` (GitHub Releases, no DevEco Studio required)**:
+  1. Download `orca-harmony-v*-unsigned.hap` from **GitHub Releases**.
+  2. Enable **Developer Options** + **USB / Wireless Debugging** on your HarmonyOS NEXT device.
+  3. Re-sign & install with your personal Huawei developer account using community re-sign tools (such as `HapSign` or `auto-installer`).
+- **Option B — Build in DevEco Studio**: Open `harmony-app/`, configure automatic signing under **File → Project Structure → Signing Configs**, and click **Run** or **Build Hap(s)**.
+- **Option C — CLI One-Command Build / Sign / Install**:
+  - `node scripts/deploy-harmony.mjs` — full verify + release HAP + local sign + wireless/USB `hdc install -r`
+  - `node scripts/package-release.mjs` — generate versioned unsigned `.hap`, `SHA256SUMS.txt`, and `RELEASE_NOTES.md` for GitHub Releases / Huawei AppTest submission
 
-## Security & Signing Notes
+## Privacy & Zero Restricted Permissions
 
+- `harmony-app/entry/src/main/module.json5` only declares standard permissions (network, vibration, camera, microphone, background keep-alive) — **zero restricted ACL permissions**.
+- Clipboard reads automatically fall back to HarmonyOS's official **`PasteButton` security component** (one-time system-authorized temporary read, no `ohos.permission.READ_PASTEBOARD` ACL required).
+- Saving images to gallery uses `showAssetsCreationDialog` (no restricted `WRITE_IMAGEVIDEO` ACL required).
 - Never commit `harmony-app/signing/`, `*.p12`, `*.cer`, `*.csr`, `*.p7b`, or `agconnect-services.json` (all excluded in `.gitignore`).
-- Update `bundleName` in `harmony-app/AppScope/app.json5` if your personal Huawei developer signing profile reports a bundle ID conflict.
+- Update `bundleName` in `harmony-app/AppScope/app.json5` if your personal Huawei developer signing profile or AppGallery Connect AppTest project requires a unique package name.
 
 ## License
 
