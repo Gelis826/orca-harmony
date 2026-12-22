@@ -1,0 +1,379 @@
+import { common, ConfigurationConstant, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { deviceInfo } from '@kit.BasicServicesKit';
+import { i18n } from '@kit.LocalizationKit';
+import { connection } from '@kit.NetworkKit';
+import { vibrator } from '@kit.SensorServiceKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import {
+  BridgeEventEmitter,
+  IpPayload,
+  LocaleEntryPayload,
+  NetworkStatePayload,
+  OpenedPayload
+} from './BridgeTypes';
+
+const TAG = 'OrcaSystemBridge';
+const DOMAIN = 0x0000;
+
+/**
+ * Bridges HarmonyOS NEXT system services: Vibrator haptics, KeepScreenOn, external links,
+ * App Settings, NetworkKit state + live change listener, LocalizationKit i18n, and device info.
+ */
+export class SystemBridge {
+  private context: common.UIAbilityContext;
+  private emitEvent: BridgeEventEmitter;
+  private mainWindow: window.Window | null = null;
+  private netCon: connection.NetConnection | null = null;
+  private lastEmittedNetworkSignature: string = '';
+  private networkDebounceTimer: number = -1;
+
+  constructor(context: common.UIAbilityContext, emitEvent: BridgeEventEmitter) {
+    this.context = context;
+    this.emitEvent = emitEvent;
+  }
+
+  setMainWindow(win: window.Window | null): void {
+    this.mainWindow = win;
+  }
+
+  getDeviceModel(): string {
+    return deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
+  }
+
+  getOsVersion(): string {
+    return deviceInfo.osFullName || 'HarmonyOS NEXT';
+  }
+
+  // ---- Haptics ----
+
+  triggerHaptic(kind: string): void {
+    try {
+      let durationMs = 10;
+      if (kind === 'heavyImpact' || kind === 'error') {
+        durationMs = 24;
+      } else if (kind === 'mediumImpact' || kind === 'success' || kind === 'warning') {
+        durationMs = 15;
+      } else if (kind === 'edgeBump' || kind === 'step' || kind === 'snap') {
+        durationMs = 8;
+      }
+      const effect: vibrator.VibrateTime = {
+        type: 'time',
+        duration: durationMs
+      };
+      const attr: vibrator.VibrateAttribute = {
+        id: 0,
+        usage: 'touch'
+      };
+      vibrator.startVibration(effect, attr).catch(() => {});
+    } catch {
+      // Best-effort vibration
+    }
+  }
+
+  // ---- Keep Screen On & Theme ----
+
+  setKeepScreenOn(enabled: boolean): void {
+    if (!this.mainWindow) {
+      return;
+    }
+    this.mainWindow.setWindowKeepScreenOn(enabled).catch((err: Object) => {
+      hilog.warn(DOMAIN, TAG, 'setWindowKeepScreenOn failed: %{public}s', JSON.stringify(err));
+    });
+  }
+
+  setAppColorScheme(preference: string): string {
+    let targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
+    if (preference === 'light') {
+      targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
+    } else if (preference === 'dark') {
+      targetMode = ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    }
+    try {
+      this.context.getApplicationContext().setColorMode(targetMode);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setColorMode failed: %{public}s', JSON.stringify(err));
+    }
+
+    const effectiveScheme =
+      preference === 'light'
+        ? 'light'
+        : preference === 'dark'
+          ? 'dark'
+          : this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+            ? 'light'
+            : 'dark';
+
+    AppStorage.setOrCreate('orcaColorScheme', effectiveScheme);
+    if (this.mainWindow) {
+      const isLight = effectiveScheme === 'light';
+      const sysBarProps: window.SystemBarProperties = {
+        statusBarColor: '#00000000',
+        navigationBarColor: '#00000000',
+        statusBarContentColor: isLight ? '#111111' : '#FFFFFF',
+        navigationBarContentColor: isLight ? '#111111' : '#FFFFFF'
+      };
+      this.mainWindow.setWindowSystemBarProperties(sysBarProps).catch(() => {});
+    }
+    return effectiveScheme;
+  }
+
+  // ---- External Links & Settings ----
+
+  async openExternalUrl(url: string): Promise<OpenedPayload> {
+    try {
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        entities: ['entity.system.browsable'],
+        uri: url
+      };
+      await this.context.startAbility(want);
+      return { opened: true };
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'openExternalUrl failed for %{public}s: %{public}s', url, JSON.stringify(err));
+      return { opened: false };
+    }
+  }
+
+  async openAppSettings(): Promise<OpenedPayload> {
+    try {
+      const params: Record<string, Object> = {
+        'pushParams': this.context.applicationInfo.name
+      };
+      const want: Want = {
+        bundleName: 'com.huawei.hmos.settings',
+        abilityName: 'com.huawei.hmos.settings.MainAbility',
+        uri: 'application_info_entry',
+        parameters: params
+      };
+      await this.context.startAbility(want);
+      return { opened: true };
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'openAppSettings failed: %{public}s', JSON.stringify(err));
+      return { opened: false };
+    }
+  }
+
+  // ---- Localization ----
+
+  getLocales(): LocaleEntryPayload[] {
+    const out: LocaleEntryPayload[] = [];
+    try {
+      const langs = i18n.System.getPreferredLanguageList();
+      for (let i = 0; i < langs.length; i++) {
+        const tag = langs[i];
+        const parts = tag.split('-');
+        const languageCode = parts.length > 0 ? parts[0] : 'zh';
+        const regionCode = parts.length > 1 ? parts[parts.length - 1] : null;
+        out.push({
+          languageTag: tag,
+          languageCode: languageCode,
+          regionCode: regionCode,
+          textDirection: i18n.isRTL(tag) ? 'rtl' : 'ltr'
+        });
+      }
+    } catch {
+      // Fallback below
+    }
+    if (out.length === 0) {
+      out.push({
+        languageTag: 'zh-Hans-CN',
+        languageCode: 'zh',
+        regionCode: 'CN',
+        textDirection: 'ltr'
+      });
+    }
+    return out;
+  }
+
+  // ---- NetworkKit ----
+
+  private mapBearerType(bearerTypes: Array<connection.NetBearType>): string {
+    for (let i = 0; i < bearerTypes.length; i++) {
+      const b = bearerTypes[i];
+      if (b === connection.NetBearType.BEARER_WIFI) {
+        return 'WIFI';
+      }
+      if (b === connection.NetBearType.BEARER_CELLULAR) {
+        return 'CELLULAR';
+      }
+      if (b === connection.NetBearType.BEARER_ETHERNET) {
+        return 'ETHERNET';
+      }
+      if (b === connection.NetBearType.BEARER_VPN) {
+        return 'VPN';
+      }
+    }
+    return 'UNKNOWN';
+  }
+
+  private extractIpv4(props: connection.ConnectionProperties | null | undefined): string {
+    if (props && props.linkAddresses) {
+      for (let i = 0; i < props.linkAddresses.length; i++) {
+        const addr = props.linkAddresses[i].address.address;
+        if (addr && addr.indexOf('.') >= 0) {
+          return addr;
+        }
+      }
+    }
+    return '0.0.0.0';
+  }
+
+  private networkSignature(state: NetworkStatePayload): string {
+    return `${state.isConnected}|${state.isInternetReachable}|${state.type}|${state.ipAddress}`;
+  }
+
+  private clearNetworkDebounceTimer(): void {
+    if (this.networkDebounceTimer !== -1) {
+      clearTimeout(this.networkDebounceTimer);
+      this.networkDebounceTimer = -1;
+    }
+  }
+
+  private emitNetworkStateIfChanged(): void {
+    this.getNetworkState()
+      .then((state) => {
+        if (!this.netCon) {
+          return;
+        }
+        const sig = this.networkSignature(state);
+        if (sig === this.lastEmittedNetworkSignature) {
+          return;
+        }
+        this.lastEmittedNetworkSignature = sig;
+        this.emitEvent('networkChange', JSON.stringify(state));
+      })
+      .catch(() => {});
+  }
+
+  getInitialNetworkStateSync(): NetworkStatePayload {
+    try {
+      const hasDefault = connection.hasDefaultNetSync();
+      if (!hasDefault) {
+        return {
+          isConnected: false,
+          isInternetReachable: false,
+          type: 'NONE',
+          ipAddress: '0.0.0.0'
+        };
+      }
+      const netHandle = connection.getDefaultNetSync();
+      const caps = connection.getNetCapabilitiesSync(netHandle);
+      let ip = '0.0.0.0';
+      try {
+        const props = connection.getConnectionPropertiesSync(netHandle);
+        ip = this.extractIpv4(props);
+      } catch {
+        // Keep fallback 0.0.0.0 if link properties are transiently unavailable
+      }
+      const validated = caps.networkCap
+        ? caps.networkCap.includes(connection.NetCap.NET_CAPABILITY_VALIDATED)
+        : true;
+      return {
+        isConnected: true,
+        isInternetReachable: validated,
+        type: this.mapBearerType(caps.bearerTypes),
+        ipAddress: ip
+      };
+    } catch {
+      return {
+        isConnected: false,
+        isInternetReachable: false,
+        type: 'UNKNOWN',
+        ipAddress: '0.0.0.0'
+      };
+    }
+  }
+
+  async getNetworkState(): Promise<NetworkStatePayload> {
+    try {
+      const hasDefault = connection.hasDefaultNetSync();
+      if (!hasDefault) {
+        return {
+          isConnected: false,
+          isInternetReachable: false,
+          type: 'NONE',
+          ipAddress: '0.0.0.0'
+        };
+      }
+      const netHandle = await connection.getDefaultNet();
+      const caps = await connection.getNetCapabilities(netHandle);
+      let ip = '0.0.0.0';
+      try {
+        const props = await connection.getConnectionProperties(netHandle);
+        ip = this.extractIpv4(props);
+      } catch {
+        // Keep fallback 0.0.0.0
+      }
+      const validated = caps.networkCap
+        ? caps.networkCap.includes(connection.NetCap.NET_CAPABILITY_VALIDATED)
+        : true;
+      return {
+        isConnected: true,
+        isInternetReachable: validated,
+        type: this.mapBearerType(caps.bearerTypes),
+        ipAddress: ip
+      };
+    } catch {
+      return {
+        isConnected: false,
+        isInternetReachable: false,
+        type: 'UNKNOWN',
+        ipAddress: '0.0.0.0'
+      };
+    }
+  }
+
+  async getIpAddress(): Promise<IpPayload> {
+    const state = await this.getNetworkState();
+    return { ip: state.ipAddress };
+  }
+
+  startNetworkObserver(): void {
+    if (this.netCon) {
+      return;
+    }
+    try {
+      // Seed baseline so initial netAvailable upon register() does not trigger a spurious handoff.
+      this.lastEmittedNetworkSignature = this.networkSignature(this.getInitialNetworkStateSync());
+      const netCon = connection.createNetConnection();
+      this.netCon = netCon;
+      const pushImmediate = () => {
+        this.clearNetworkDebounceTimer();
+        this.emitNetworkStateIfChanged();
+      };
+      const pushDebounced = () => {
+        this.clearNetworkDebounceTimer();
+        this.networkDebounceTimer = setTimeout(() => {
+          this.networkDebounceTimer = -1;
+          this.emitNetworkStateIfChanged();
+        }, 300);
+      };
+      netCon.on('netAvailable', pushImmediate);
+      netCon.on('netCapabilitiesChange', pushDebounced);
+      netCon.on('netLost', pushImmediate);
+      netCon.register((err) => {
+        if (err) {
+          hilog.warn(DOMAIN, TAG, 'NetConnection register warning: %{public}s', JSON.stringify(err));
+        }
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'startNetworkObserver failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  stopNetworkObserver(): void {
+    this.clearNetworkDebounceTimer();
+    this.lastEmittedNetworkSignature = '';
+    if (!this.netCon) {
+      return;
+    }
+    const netCon = this.netCon;
+    this.netCon = null;
+    try {
+      netCon.unregister(() => {});
+    } catch {
+      // Ignore
+    }
+  }
+}

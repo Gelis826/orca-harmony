@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Orca 鸿蒙客户端"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "连接并管理您的桌面端 Orca 工作区与智能体"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Orca"
+    },
+    {
+      "name": "perm_camera_reason",
+      "value": "用于扫描桌面端 Orca 配对二维码"
+    },
+    {
+      "name": "perm_mic_reason",
+      "value": "用于语音听写并发送至已配对电脑转写"
+    }
+  ]
+}

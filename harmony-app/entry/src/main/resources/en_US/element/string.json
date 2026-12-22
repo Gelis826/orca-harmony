@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Orca Mobile for HarmonyOS NEXT"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Orca Mobile companion for desktop Orca"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Orca"
+    },
+    {
+      "name": "perm_camera_reason",
+      "value": "Allow Orca to use the camera for QR code pairing."
+    },
+    {
+      "name": "perm_mic_reason",
+      "value": "Allow Orca to use your microphone for voice dictation sent to your paired computer."
+    }
+  ]
+}

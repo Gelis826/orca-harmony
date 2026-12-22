@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "0.0.81",
+  "description": "Orca Mobile HarmonyOS NEXT entry module",
+  "main": "",
+  "author": "Orca Harmony",
+  "license": "MIT",
+  "dependencies": {}
+}

@@ -1,0 +1,548 @@
+import { bundleManager, common } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AudioBridge } from './AudioBridge';
+import {
+  AppStatePayload,
+  BottomTabPressPayload,
+  ColorSchemePayload,
+  DeepLinkPayload,
+  ErrorPayload,
+  InitialStatePayload,
+  KeyboardHeightPayload,
+  NetworkStatePayload,
+  SafeAreaInsetsPayload
+} from './BridgeTypes';
+import { MediaBridge } from './MediaBridge';
+import { NotificationBridge } from './NotificationBridge';
+import { ScanBridge } from './ScanBridge';
+import { StorageBridge } from './StorageBridge';
+import { SystemBridge } from './SystemBridge';
+
+const TAG = 'OrcaHarmonyBridge';
+const DOMAIN = 0x0000;
+const BRIDGE_VERSION = '1.0.0';
+const FALLBACK_APP_VERSION = '0.0.81';
+const FALLBACK_BUILD_NUMBER = '45';
+export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
+
+interface WriteTextParams {
+  text?: string;
+}
+
+interface WriteImageParams {
+  base64?: string;
+}
+
+interface PickImagesParams {
+  multiple?: boolean;
+  maxSelectNumber?: number;
+}
+
+interface PickDocumentsParams {
+  multiple?: boolean;
+}
+
+interface SaveImageParams {
+  base64?: string;
+  mimeType?: string;
+  fileName?: string;
+}
+
+interface ShareOrOpenFileParams {
+  base64?: string;
+  mimeType?: string;
+  fileName?: string;
+}
+
+interface AudioInitParams {
+  sampleRate?: number;
+  channels?: number;
+}
+
+interface AudioRecordingParams {
+  recording?: boolean;
+}
+
+interface OpenUrlParams {
+  url?: string;
+}
+
+interface ScheduleNotificationParams {
+  identifier?: string;
+  title?: string;
+  body?: string;
+  data?: Record<string, Object>;
+}
+
+interface NotificationTapPayload {
+  identifier: string;
+  title: string;
+  body: string;
+  data?: Record<string, Object>;
+}
+
+interface DismissNotificationParams {
+  identifier?: string;
+}
+
+interface BadgeParams {
+  count?: number;
+}
+
+/**
+ * Main JavaScript proxy exposed to ArkWeb as `window.OrcaHarmonyBridge`.
+ * Every method listed in `OrcaHarmonyBridge.PROXY_METHODS` is callable directly from the Web SPA.
+ */
+export class OrcaHarmonyBridge {
+  static readonly PROXY_METHODS: Array<string> = [
+    'isHarmonyOS',
+    'getBridgeVersion',
+    'getInitialStateJson',
+    'kvGetSync',
+    'kvSetSync',
+    'kvRemoveSync',
+    'kvGetAllKeysJson',
+    'secureGetSync',
+    'secureSetSync',
+    'secureDeleteSync',
+    'hapticsTrigger',
+    'setKeepScreenOn',
+    'setBackClaimActive',
+    'setBottomTabBarJson',
+    'setAppColorScheme',
+    'fileReadSync',
+    'fileWriteSync',
+    'fileStatJson',
+    'fileListJson',
+    'fileMkdirSync',
+    'fileDeleteSync',
+    'fileMoveSync',
+    'fileCopySync',
+    'invokeAsync'
+  ];
+
+  private controller: webview.WebviewController;
+  private storageBridge: StorageBridge;
+  private scanBridge: ScanBridge;
+  private mediaBridge: MediaBridge;
+  private audioBridge: AudioBridge;
+  private systemBridge: SystemBridge;
+  private notificationBridge: NotificationBridge;
+
+  private safeAreaInsets: SafeAreaInsetsPayload = { top: 0, right: 0, bottom: 0, left: 0 };
+  private keyboardHeight: number = 0;
+  private colorScheme: string = 'dark';
+  private initialDeepLink: string | null = null;
+  private pendingNotificationTapJson: string | null = null;
+  private backClaimActive: boolean = false;
+  private pageReady: boolean = false;
+  private appVersion: string = FALLBACK_APP_VERSION;
+  private buildNumber: string = FALLBACK_BUILD_NUMBER;
+
+  constructor(context: common.UIAbilityContext, controller: webview.WebviewController) {
+    this.controller = controller;
+    try {
+      const info = bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT
+      );
+      if (info.versionName && info.versionName.length > 0) {
+        this.appVersion = info.versionName;
+      }
+      if (info.versionCode > 0) {
+        this.buildNumber = String(info.versionCode);
+      }
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'Read bundle version failed: %{public}s', JSON.stringify(err));
+    }
+    const emitter = (eventType: string, payloadJson: string): void => {
+      this.dispatchEventToWeb(eventType, payloadJson);
+    };
+    this.storageBridge = new StorageBridge(context);
+    this.scanBridge = new ScanBridge(context);
+    this.mediaBridge = new MediaBridge(context);
+    this.mediaBridge.cleanupStaleCacheFiles();
+    this.audioBridge = new AudioBridge(context, emitter);
+    this.systemBridge = new SystemBridge(context, emitter);
+    this.notificationBridge = new NotificationBridge(context);
+  }
+
+  setMainWindow(win: window.Window | null): void {
+    this.systemBridge.setMainWindow(win);
+  }
+
+  setPageReady(ready: boolean): void {
+    this.pageReady = ready;
+    if (ready) {
+      this.systemBridge.startNetworkObserver();
+      if (this.pendingNotificationTapJson !== null) {
+        const queued = this.pendingNotificationTapJson;
+        this.pendingNotificationTapJson = null;
+        this.dispatchEventToWeb('notificationTap', queued);
+      }
+    }
+  }
+
+  isBackClaimActive(): boolean {
+    return this.backClaimActive;
+  }
+
+  updateSafeAreaInsets(insets: SafeAreaInsetsPayload): void {
+    this.safeAreaInsets = insets;
+    if (this.pageReady) {
+      this.dispatchEventToWeb('safeAreaChange', JSON.stringify(insets));
+    }
+  }
+
+  updateKeyboardHeight(height: number): void {
+    this.keyboardHeight = Math.max(0, height);
+    if (this.pageReady) {
+      const payload: KeyboardHeightPayload = { height: this.keyboardHeight };
+      this.dispatchEventToWeb('keyboardHeightChange', JSON.stringify(payload));
+    }
+  }
+
+  updateColorScheme(scheme: string): void {
+    this.colorScheme = scheme === 'light' ? 'light' : 'dark';
+    if (this.pageReady) {
+      const payload: ColorSchemePayload = { colorScheme: this.colorScheme };
+      this.dispatchEventToWeb('colorSchemeChange', JSON.stringify(payload));
+    }
+  }
+
+  deliverDeepLink(url: string): void {
+    if (!url || url.length === 0) {
+      return;
+    }
+    this.initialDeepLink = url;
+    if (this.pageReady) {
+      const payload: DeepLinkPayload = { url: url };
+      this.dispatchEventToWeb('deepLink', JSON.stringify(payload));
+    }
+  }
+
+  deliverNotificationTap(payloadJson: string): void {
+    if (!payloadJson || payloadJson.length === 0) {
+      return;
+    }
+    if (this.pageReady) {
+      this.dispatchEventToWeb('notificationTap', payloadJson);
+    } else {
+      this.pendingNotificationTapJson = payloadJson;
+    }
+  }
+
+  deliverAppState(state: string): void {
+    if (state === 'background') {
+      this.storageBridge.flushPendingWrites();
+    }
+    if (this.pageReady) {
+      const payload: AppStatePayload = { state: state };
+      this.dispatchEventToWeb('appStateChange', JSON.stringify(payload));
+    }
+  }
+
+  dispatchBackPress(): void {
+    if (this.pageReady) {
+      this.dispatchEventToWeb('backPress', '{}');
+    }
+  }
+
+  dispatchBottomTabPress(tabId: string): void {
+    this.systemBridge.triggerHaptic('selection');
+    if (this.pageReady) {
+      const payload: BottomTabPressPayload = { id: tabId };
+      this.dispatchEventToWeb('bottomTabPress', JSON.stringify(payload));
+    }
+  }
+
+  dispose(): void {
+    this.pageReady = false;
+    this.storageBridge.flushPendingWrites();
+    this.systemBridge.stopNetworkObserver();
+    this.audioBridge.tearDown().catch(() => {});
+  }
+
+  // ---- Synchronous JavaScriptProxy Methods ----
+
+  isHarmonyOS(): boolean {
+    return true;
+  }
+
+  getBridgeVersion(): string {
+    return BRIDGE_VERSION;
+  }
+
+  getInitialStateJson(): string {
+    const initialNet: NetworkStatePayload = this.systemBridge.getInitialNetworkStateSync();
+    const state: InitialStatePayload = {
+      bridgeVersion: BRIDGE_VERSION,
+      appVersion: this.appVersion,
+      buildNumber: this.buildNumber,
+      deviceModel: this.systemBridge.getDeviceModel(),
+      osVersion: this.systemBridge.getOsVersion(),
+      colorScheme: this.colorScheme,
+      safeAreaInsets: this.safeAreaInsets,
+      keyboardHeight: this.keyboardHeight,
+      locales: this.systemBridge.getLocales(),
+      initialDeepLink: this.initialDeepLink,
+      networkState: initialNet,
+      filesDir: this.storageBridge.getFilesDirUri(),
+      cacheDir: this.storageBridge.getCacheDirUri()
+    };
+    return JSON.stringify(state);
+  }
+
+  kvGetSync(key: string): string | null {
+    return this.storageBridge.kvGetSync(key);
+  }
+
+  kvSetSync(key: string, value: string): boolean {
+    return this.storageBridge.kvSetSync(key, value);
+  }
+
+  kvRemoveSync(key: string): boolean {
+    return this.storageBridge.kvRemoveSync(key);
+  }
+
+  kvGetAllKeysJson(): string {
+    return this.storageBridge.kvGetAllKeysJson();
+  }
+
+  secureGetSync(key: string): string | null {
+    return this.storageBridge.secureGetSync(key);
+  }
+
+  secureSetSync(key: string, value: string): boolean {
+    return this.storageBridge.secureSetSync(key, value);
+  }
+
+  secureDeleteSync(key: string): boolean {
+    return this.storageBridge.secureDeleteSync(key);
+  }
+
+  hapticsTrigger(kind: string): void {
+    this.systemBridge.triggerHaptic(kind);
+  }
+
+  setKeepScreenOn(enabled: boolean): void {
+    this.systemBridge.setKeepScreenOn(enabled);
+  }
+
+  setBackClaimActive(active: boolean): void {
+    this.backClaimActive = active;
+  }
+
+  setBottomTabBarJson(stateJson: string): void {
+    if (!stateJson || stateJson.length === 0) {
+      return;
+    }
+    AppStorage.setOrCreate(STORAGE_KEY_BOTTOM_TAB_BAR, stateJson);
+  }
+
+  setAppColorScheme(preference: string): void {
+    const resolved = this.systemBridge.setAppColorScheme(preference);
+    this.colorScheme = resolved;
+  }
+
+  fileReadSync(uri: string): string | null {
+    return this.storageBridge.fileReadSync(uri);
+  }
+
+  fileWriteSync(uri: string, base64: string): boolean {
+    return this.storageBridge.fileWriteSync(uri, base64);
+  }
+
+  fileStatJson(uri: string): string {
+    return this.storageBridge.fileStatJson(uri);
+  }
+
+  fileListJson(uri: string): string {
+    return this.storageBridge.fileListJson(uri);
+  }
+
+  fileMkdirSync(uri: string): boolean {
+    return this.storageBridge.fileMkdirSync(uri);
+  }
+
+  fileDeleteSync(uri: string): boolean {
+    return this.storageBridge.fileDeleteSync(uri);
+  }
+
+  fileMoveSync(fromUri: string, toUri: string): boolean {
+    return this.storageBridge.fileMoveSync(fromUri, toUri);
+  }
+
+  fileCopySync(fromUri: string, toUri: string): boolean {
+    return this.storageBridge.fileCopySync(fromUri, toUri);
+  }
+
+  // ---- Asynchronous Method Dispatcher ----
+
+  invokeAsync(callId: string, method: string, paramsJson: string): void {
+    this.executeAsync(method, paramsJson)
+      .then((resultJson: string) => {
+        this.resolveWebCallback(callId, true, resultJson);
+      })
+      .catch((err: Object) => {
+        const msg = err instanceof Error ? err.message : JSON.stringify(err);
+        const errorPayload: ErrorPayload = { message: msg };
+        this.resolveWebCallback(callId, false, JSON.stringify(errorPayload));
+      });
+  }
+
+  private async executeAsync(method: string, paramsJson: string): Promise<string> {
+    if (method === 'scan.qrCode') {
+      return JSON.stringify(await this.scanBridge.scanQrCode());
+    }
+    if (method === 'clipboard.readText') {
+      return JSON.stringify(await this.mediaBridge.readClipboardText());
+    }
+    if (method === 'clipboard.writeText') {
+      const p = JSON.parse(paramsJson || '{}') as WriteTextParams;
+      return JSON.stringify(await this.mediaBridge.writeClipboardText(p.text ?? ''));
+    }
+    if (method === 'clipboard.hasText') {
+      return JSON.stringify(await this.mediaBridge.hasClipboardText());
+    }
+    if (method === 'clipboard.readImage') {
+      return JSON.stringify(await this.mediaBridge.readClipboardImage());
+    }
+    if (method === 'clipboard.writeImage') {
+      const p = JSON.parse(paramsJson || '{}') as WriteImageParams;
+      return JSON.stringify(await this.mediaBridge.writeClipboardImage(p.base64 ?? ''));
+    }
+    if (method === 'media.pickImages') {
+      const p = JSON.parse(paramsJson || '{}') as PickImagesParams;
+      return JSON.stringify(
+        await this.mediaBridge.pickImages(Boolean(p.multiple), p.maxSelectNumber ?? 1)
+      );
+    }
+    if (method === 'media.pickDocuments') {
+      const p = JSON.parse(paramsJson || '{}') as PickDocumentsParams;
+      return JSON.stringify(await this.mediaBridge.pickDocuments(Boolean(p.multiple)));
+    }
+    if (method === 'media.saveImageToGallery') {
+      const p = JSON.parse(paramsJson || '{}') as SaveImageParams;
+      return JSON.stringify(
+        await this.mediaBridge.saveImageToGallery(
+          p.base64 ?? '',
+          p.mimeType ?? 'image/png',
+          p.fileName ?? ''
+        )
+      );
+    }
+    if (method === 'media.shareFile') {
+      const p = JSON.parse(paramsJson || '{}') as ShareOrOpenFileParams;
+      return JSON.stringify(
+        await this.mediaBridge.shareFile(
+          p.base64 ?? '',
+          p.mimeType ?? 'application/octet-stream',
+          p.fileName ?? 'file'
+        )
+      );
+    }
+    if (method === 'media.openDocument') {
+      const p = JSON.parse(paramsJson || '{}') as ShareOrOpenFileParams;
+      return JSON.stringify(
+        await this.mediaBridge.openDocument(
+          p.base64 ?? '',
+          p.mimeType ?? 'application/octet-stream',
+          p.fileName ?? 'document'
+        )
+      );
+    }
+    if (method === 'audio.requestPermission') {
+      return JSON.stringify(await this.audioBridge.requestPermission());
+    }
+    if (method === 'audio.initialize') {
+      const p = JSON.parse(paramsJson || '{}') as AudioInitParams;
+      return JSON.stringify(
+        await this.audioBridge.initialize(p.sampleRate ?? 16000, p.channels ?? 1)
+      );
+    }
+    if (method === 'audio.setRecording') {
+      const p = JSON.parse(paramsJson || '{}') as AudioRecordingParams;
+      return JSON.stringify(await this.audioBridge.setRecording(Boolean(p.recording)));
+    }
+    if (method === 'audio.tearDown') {
+      return JSON.stringify(await this.audioBridge.tearDown());
+    }
+    if (method === 'system.openExternalUrl') {
+      const p = JSON.parse(paramsJson || '{}') as OpenUrlParams;
+      return JSON.stringify(await this.systemBridge.openExternalUrl(p.url ?? ''));
+    }
+    if (method === 'system.openAppSettings') {
+      return JSON.stringify(await this.systemBridge.openAppSettings());
+    }
+    if (method === 'network.getState') {
+      return JSON.stringify(await this.systemBridge.getNetworkState());
+    }
+    if (method === 'network.getIpAddress') {
+      return JSON.stringify(await this.systemBridge.getIpAddress());
+    }
+    if (method === 'notification.getPermissions') {
+      return JSON.stringify(await this.notificationBridge.getPermissions());
+    }
+    if (method === 'notification.requestPermissions') {
+      return JSON.stringify(await this.notificationBridge.requestPermissions());
+    }
+    if (method === 'notification.scheduleLocal') {
+      const p = JSON.parse(paramsJson || '{}') as ScheduleNotificationParams;
+      const identifier = p.identifier ?? `orca_${Date.now()}`;
+      const title = p.title ?? 'Orca';
+      const body = p.body ?? '';
+      const tapPayload: NotificationTapPayload = {
+        identifier: identifier,
+        title: title,
+        body: body,
+        data: p.data
+      };
+      return JSON.stringify(
+        await this.notificationBridge.scheduleLocal(
+          identifier,
+          title,
+          body,
+          JSON.stringify(tapPayload)
+        )
+      );
+    }
+    if (method === 'notification.dismiss') {
+      const p = JSON.parse(paramsJson || '{}') as DismissNotificationParams;
+      return JSON.stringify(await this.notificationBridge.dismiss(p.identifier));
+    }
+    if (method === 'notification.setBadgeCount') {
+      const p = JSON.parse(paramsJson || '{}') as BadgeParams;
+      return JSON.stringify(await this.notificationBridge.setBadgeCount(p.count ?? 0));
+    }
+    if (method === 'notification.getPushToken') {
+      return JSON.stringify(await this.notificationBridge.getPushToken());
+    }
+    throw new Error(`Unsupported OrcaHarmonyBridge method: ${method}`);
+  }
+
+  private resolveWebCallback(callId: string, ok: boolean, payloadJson: string): void {
+    const script =
+      `window.__orcaHarmonyCallback && window.__orcaHarmonyCallback(${JSON.stringify(callId)}, ${ok ? 'true' : 'false'}, ${JSON.stringify(payloadJson)});`;
+    try {
+      this.controller.runJavaScript(script).catch((err: Object) => {
+        hilog.warn(DOMAIN, TAG, 'runJavaScript callback failed: %{public}s', JSON.stringify(err));
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'runJavaScript callback throw: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private dispatchEventToWeb(eventType: string, payloadJson: string): void {
+    const script =
+      `window.__orcaHarmonyEvent && window.__orcaHarmonyEvent(${JSON.stringify(eventType)}, ${JSON.stringify(payloadJson)});`;
+    try {
+      this.controller.runJavaScript(script).catch((err: Object) => {
+        hilog.warn(DOMAIN, TAG, 'runJavaScript event failed: %{public}s', JSON.stringify(err));
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'runJavaScript event throw: %{public}s', JSON.stringify(err));
+    }
+  }
+}

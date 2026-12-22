@@ -1,0 +1,1022 @@
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+
+const scriptDir = fileURLToPath(new URL('.', import.meta.url))
+const adapterDir = resolve(scriptDir, '..')
+const projectRoot = resolve(adapterDir, '..')
+const upstreamRoot = resolve(projectRoot, 'orca-upstream')
+const mobileDir = resolve(upstreamRoot, 'mobile')
+const mobileAppDir = resolve(mobileDir, 'app')
+const mobileNodeModules = resolve(mobileDir, 'node_modules')
+const localeCatalogDir = resolve(mobileDir, 'src/i18n/locales')
+const entryPoint = resolve(adapterDir, 'src/entry/index.tsx')
+const outDir = resolve(projectRoot, 'harmony-app/entry/src/main/resources/rawfile/web')
+
+if (!existsSync(join(mobileNodeModules, 'esbuild'))) {
+  console.error(
+    '[build-harmony-web] Upstream mobile/node_modules missing. Run pnpm -C orca-upstream/mobile install first.'
+  )
+  process.exit(1)
+}
+
+const requireFromMobile = createRequire(join(mobileDir, 'package.json'))
+const esbuild = requireFromMobile('esbuild')
+
+const {
+  MOBILE_WEB_APP_NATIVE_PARITY_STYLE,
+  MOBILE_WEB_APP_ROOT_RESET,
+  readMobileWebScrollbarStyle
+} = await import(
+  '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-page-styles.mjs'
+)
+const { PAGE_GLOBALS_BANNER } = await import(
+  '../../orca-upstream/config/scripts/build/mobile-web-app/page-globals-banner.mjs'
+)
+const { reactNativeSvgWebPlugin } = await import(
+  '../../orca-upstream/config/scripts/build/mobile-web-app/react-native-svg-web-plugin.mjs'
+)
+const {
+  ROUTE_ENTRY_NAMESPACE,
+  entryStaticClosure,
+  isScriptOutput,
+  lazyModulesToAnchor,
+  sharedModulesToMerge
+} = await import(
+  '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-chunk-grouping.mjs'
+)
+
+// Inline locale-catalog scoping (mirrors upstream mobile-web-locale-catalog-scope.mjs without
+// pulling root `typescript-api` from orca-upstream/node_modules).
+const KEY_LITERAL_RE = /['"`]([A-Za-z][\w-]*(?:\.[\w-]+)+)['"`]/g
+const DYNAMIC_KEY_HEAD_RE =
+  /\b(?:t|translate\w*)\(\s*(?:`([A-Za-z][\w-]*\.[\w.-]*)\$\{|['"]([A-Za-z][\w-]*\.[\w.-]*)['"]\s*\+)/g
+const PLURAL_FAMILY_RE = /^(.*)_(?:zero|one|two|few|many|other)$/
+const SOURCE_INPUT_RE = /\.[cm]?[jt]sx?$/
+const VIRTUAL_INPUT_RE = /^[\w-]{2,}:/
+
+async function collectCatalogKeyEvidence(metafile, absWorkingDir) {
+  const literals = new Set()
+  const dynamicPrefixes = new Set()
+  const sources = Object.keys(metafile.inputs).filter(
+    (input) =>
+      !input.includes('node_modules') &&
+      !VIRTUAL_INPUT_RE.test(input) &&
+      SOURCE_INPUT_RE.test(input)
+  )
+  for (const input of sources) {
+    const absPath = resolve(absWorkingDir, input)
+    if (!existsSync(absPath)) continue
+    const text = await readFile(absPath, 'utf8')
+    for (const match of text.matchAll(KEY_LITERAL_RE)) {
+      literals.add(match[1])
+    }
+    for (const match of text.matchAll(DYNAMIC_KEY_HEAD_RE)) {
+      const head = match[1] ?? match[2]
+      if (head) dynamicPrefixes.add(head)
+    }
+  }
+  return { literals, dynamicPrefixes }
+}
+
+function buildCatalogKeyFilter({ literals, dynamicPrefixes }) {
+  const prefixes = [...dynamicPrefixes]
+  const familyOf = (key) => PLURAL_FAMILY_RE.exec(key)?.[1]
+  const liveFamilies = new Set([...literals].map(familyOf).filter(Boolean))
+  const named = (key) => literals.has(key) || prefixes.some((prefix) => key.startsWith(prefix))
+  return (key) => {
+    const family = familyOf(key)
+    return named(key) || (family !== undefined && (named(family) || liveFamilies.has(family)))
+  }
+}
+
+function scopeLocaleCatalog(catalog, keep, prefix = '') {
+  const scoped = {}
+  for (const [key, value] of Object.entries(catalog)) {
+    const path = prefix ? `${prefix}.${key}` : key
+    if (typeof value === 'string') {
+      if (keep(path)) scoped[key] = value
+    } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      const child = scopeLocaleCatalog(value, keep, path)
+      if (Object.keys(child).length > 0) scoped[key] = child
+    }
+  }
+  return scoped
+}
+
+function localeCatalogScopePlugin(catalogDir, keep) {
+  return {
+    name: 'orca-locale-catalog-scope',
+    setup(build) {
+      const dirs = new Set([catalogDir, realpathSync(catalogDir)])
+      build.onLoad({ filter: /[\\/]locales[\\/][^\\/]+\.json$/ }, async ({ path }) => {
+        if (!dirs.has(dirname(path)) || basename(path) === 'en.json') {
+          return undefined
+        }
+        const catalog = JSON.parse(await readFile(path, 'utf8'))
+        return { contents: JSON.stringify(scopeLocaleCatalog(catalog, keep)), loader: 'json' }
+      })
+    }
+  }
+}
+
+const ROUTE_FILE = /\.[tj]sx?$/
+const NOT_A_ROUTE = /(\.(test|spec|d)\.|\+api\.|\+middleware\.|\+native-intent\.)/
+const ROUTE_MODULE_SYNCHRONOUS_EXPORTS = ['unstable_settings', 'ErrorBoundary']
+const STAR_REEXPORT = /^export \* from "(.*)";$/gm
+const LAZY_ENTRY_NAMESPACE = 'orca-harmony-lazy-entry'
+const ZOD_LOCALE_TABLE_INPUT = /\/zod\/v4\/locales\/(?!en\.js$|index\.js$)[^/]+$/
+
+const HARMONY_BANNER =
+  `${PAGE_GLOBALS_BANNER}\n` +
+  `globalThis.ErrorUtils ??= (function(){let h=(e)=>{console.error(e);};return{getGlobalHandler:()=>h,setGlobalHandler:(fn)=>{if(typeof fn==='function')h=fn;},reportFatalError:(e)=>h(e,true),reportError:(e)=>h(e,false)};})();`
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Routes where the `.web.tsx` sibling should be selected because the `.tsx` sibling
+// mounts the native nested OrcaMobileWebShellView (which throws in browser/ArkWeb).
+// Note: `app/_layout.tsx` and `app/h/[hostId]/edit.tsx` deliberately keep their native `.tsx`!
+function shouldUseWebRouteSibling(relRoutePath) {
+  const norm = relRoutePath.replace(/\\/g, '/')
+  if (norm === '_layout.tsx' || norm === 'h/[hostId]/edit.tsx') {
+    return false
+  }
+  return norm.startsWith('h/')
+}
+
+function routePathnameFromKey(key) {
+  const segments = key.replace(/^\.\//, '').replace(ROUTE_FILE, '').split('/')
+  const last = segments.at(-1)
+  if (last === undefined || last.startsWith('_')) {
+    return null
+  }
+  if (last === 'index') {
+    segments.pop()
+  }
+  return `/${segments.join('/')}`
+}
+
+function layoutPrefixFromKey(key) {
+  const rel = key.replace(/^\.\//, '').replace(/\/?_layout\.[tj]sx?$/, '')
+  return rel.length > 0 ? `/${rel}` : '/'
+}
+
+async function routeHasSynchronousExports(modulePath) {
+  const result = await esbuild.build({
+    entryPoints: [modulePath],
+    bundle: false,
+    write: false,
+    format: 'esm',
+    metafile: true,
+    loader: { '.js': 'jsx' },
+    outdir: 'route-exports',
+    logLevel: 'silent'
+  })
+  const [output] = Object.values(result.metafile.outputs)
+  const named = (output?.exports ?? []).filter((name) =>
+    ROUTE_MODULE_SYNCHRONOUS_EXPORTS.includes(name)
+  )
+  const starExports = [...result.outputFiles[0].text.matchAll(STAR_REEXPORT)].map((m) => m[1])
+  return named.length > 0 || starExports.length > 0
+}
+
+async function collectAllRoutes() {
+  const routes = []
+  async function walk(dir) {
+    const entries = await readdir(dir, { withFileTypes: true })
+    const fileSet = new Set(entries.filter((e) => e.isFile()).map((e) => e.name))
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(fullPath)
+      } else if (
+        entry.isFile() &&
+        ROUTE_FILE.test(entry.name) &&
+        !NOT_A_ROUTE.test(entry.name) &&
+        !entry.name.includes('.web.') &&
+        !entry.name.includes('.ios.') &&
+        !entry.name.includes('.android.')
+      ) {
+        const rel = relative(mobileAppDir, fullPath).replace(/\\/g, '/')
+        const stem = entry.name.slice(0, entry.name.length - extname(entry.name).length)
+        const webCandidate = ['.web.tsx', '.web.ts']
+          .map((ext) => `${stem}${ext}`)
+          .find((candidate) => fileSet.has(candidate))
+        const selected =
+          webCandidate && shouldUseWebRouteSibling(rel)
+            ? join(dir, webCandidate)
+            : fullPath
+        routes.push({
+          key: `./${rel}`,
+          module: selected,
+          isStatic: false
+        })
+      }
+    }
+  }
+  await walk(mobileAppDir)
+  routes.sort((a, b) => (a.key < b.key ? -1 : 1))
+
+  // Inspect route exports: routes exposing synchronous expo-router hooks (`ErrorBoundary`,
+  // `unstable_settings`) stay statically imported; all other routes are code-split via import().
+  const syncFlags = await Promise.all(
+    routes.map((route) => routeHasSynchronousExports(route.module))
+  )
+  routes.forEach((route, index) => {
+    route.isStatic = route.key === './_layout.tsx' || syncFlags[index]
+  })
+  return routes
+}
+
+function renderRouteManifest(routes) {
+  const staticImports = []
+  const entries = []
+
+  routes.forEach((route, index) => {
+    if (route.isStatic) {
+      staticImports.push(`import * as route_${index} from ${JSON.stringify(route.module)};`)
+      entries.push(`  ${JSON.stringify(route.key)}: route_${index}`)
+      return
+    }
+    const isLayout = route.key.endsWith('/_layout.tsx') || route.key === './_layout.tsx'
+    const scope = isLayout ? 'layout' : routePathnameFromKey(route.key)
+    const layoutPrefix = isLayout ? layoutPrefixFromKey(route.key) : undefined
+    const args = isLayout
+      ? `() => import(${JSON.stringify(route.module)}), "layout", ${JSON.stringify(layoutPrefix)}`
+      : `() => import(${JSON.stringify(route.module)}), ${JSON.stringify(scope)}`
+    entries.push(`  ${JSON.stringify(route.key)}: bootRoute(${args})`)
+  })
+
+  return `import { bootRoute } from "./src/entry/boot-route-preload";
+${staticImports.join('\n')}
+const modules = {
+${entries.join(',\n')}
+};
+const keys = Object.keys(modules);
+function routeContext(id) {
+  if (!Object.prototype.hasOwnProperty.call(modules, id)) {
+    throw new Error('[orca-harmony-web] no route module for ' + id);
+  }
+  return modules[id];
+}
+routeContext.keys = () => keys.slice();
+routeContext.resolve = (id) => {
+  if (!Object.prototype.hasOwnProperty.call(modules, id)) {
+    throw new Error('[orca-harmony-web] cannot resolve route ' + id);
+  }
+  return id;
+};
+routeContext.id = 'orca-harmony-web-routes';
+export default routeContext;
+`
+}
+
+// Route-A shell-bridge `.web.*` files that MUST resolve to the real native `.ts(x)` file
+// in standalone HarmonyOS mode so real WebSocket/E2EE/host-store/pairing/settings work directly.
+export const FORCE_NATIVE_OVER_WEB = new Set([
+  'src/transport/connection/client-context',
+  'src/host-catalog/host-store',
+  'src/host-catalog/host-removal-lifecycle',
+  'src/host-catalog/host-connection-history',
+  'src/host-catalog/host-direct-endpoint-persistence',
+  'src/host-credentials/host-device-key-store',
+  'src/host-descriptors/host-app-version-store',
+  'src/host-descriptors/host-descriptor-persistence',
+  'src/worktree/execution-hosts/direct-pairing-installations-read',
+  'src/query/orca-query-provider',
+  'src/bots/shared-agents/use-shared-agent-views',
+  'src/bots/kept-server-bot-store',
+  'src/browser/screencast/browser-screencast-request',
+  'src/browser/screencast/use-browser-binary-screencast-grant',
+  'src/files/preview/documents/use-html-preview-link-grant',
+  'src/layout/reserved-regions',
+  'src/layout/use-fold-split',
+  'src/layout/use-shell-side-rail',
+  'src/navigation/host-stack',
+  'src/navigation/route-handoff',
+  'src/notifications/foreground-delivery/desktop-notification-channel',
+  'src/notifications/push-registration/app-icon-badge',
+  'src/notifications/push-registration/push-token',
+  'src/platform/accessibility/accessibility-announcer',
+  'src/platform/audio-capture/dictation-capture',
+  'src/platform/clipboard/clipboard',
+  'src/platform/haptics/haptics',
+  'src/platform/media-picking/media-picker',
+  'src/platform/shell-storage/shell-storage',
+  'src/platform/speech/on-device-speech',
+  'src/session/native-chat/visual/use-mobile-native-chat-visual-frame-grant',
+  'src/terminal/session/accessory-keys/shell-terminal-key-rail',
+  'src/terminal/session/accessory-keys/terminal-in-installed-app',
+  'src/terminal/session/streaming/terminal-snapshot-byte-budget',
+  'src/app-update/use-wall-app-update'
+])
+
+// Specific upstream source modules replaced by our HarmonyOS bridge shims
+export const HARMONY_SOURCE_OVERRIDES = new Map([
+  [
+    'src/navigation/use-back-claim',
+    resolve(adapterDir, 'src/shims/harmony-back-claim.ts')
+  ],
+  [
+    'src/navigation/route-shown',
+    resolve(adapterDir, 'src/shims/harmony-route-shown.ts')
+  ],
+  [
+    'src/platform/external-links/external-link',
+    resolve(adapterDir, 'src/shims/harmony-external-link.ts')
+  ],
+  [
+    'src/platform/image-actions/image-actions',
+    resolve(adapterDir, 'src/shims/harmony-image-actions.ts')
+  ],
+  [
+    'src/platform/file-sharing/file-sharer',
+    resolve(adapterDir, 'src/shims/harmony-file-sharer.ts')
+  ],
+  [
+    'src/platform/document-viewing/document-opener',
+    resolve(adapterDir, 'src/shims/harmony-document-opener.ts')
+  ],
+  [
+    'src/mobile-web-shell/routing/page-owns-host-area',
+    resolve(adapterDir, 'src/shims/harmony-page-owns-host-area.ts')
+  ],
+  [
+    'src/host-credentials/host-device-token-store',
+    resolve(adapterDir, 'src/shims/harmony-device-token-store.ts')
+  ],
+  [
+    'src/new-workspace/NewWorkspaceOverlay',
+    resolve(adapterDir, 'src/shims/harmony-new-workspace-overlay.tsx')
+  ],
+  [
+    'src/platform/keyboard/keyboard-occlusion',
+    resolve(adapterDir, 'src/shims/harmony-keyboard-occlusion.ts')
+  ],
+  [
+    'src/home/tabs/MobileHomeTabBar',
+    resolve(adapterDir, 'src/shims/harmony-mobile-home-tab-bar.tsx')
+  ],
+  [
+    'src/theme/mobile-appearance',
+    resolve(adapterDir, 'src/shims/harmony-mobile-appearance.ts')
+  ],
+  [
+    'src/components/nav-bar/BottomSearchBar',
+    resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
+  ],
+  [
+    'modules/orca-gzip-utf8-codec/src/index',
+    resolve(adapterDir, 'src/shims/orca-gzip-utf8-codec.ts')
+  ],
+  [
+    'modules/orca-crash-capture/src/index',
+    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
+  ],
+  [
+    'modules/orca-play-store-presence/src/index',
+    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
+  ],
+  [
+    'modules/orca-reserved-regions/src/index',
+    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
+  ],
+  [
+    'modules/orca-mobile-web-shell/src/index',
+    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
+  ]
+])
+
+// Upstream single-copy redirects compatible with full standalone Expo Router (keeps root Stack).
+const SINGLE_COPY_REDIRECTS = [
+  {
+    from: 'react-native-reanimated/src/createAnimatedComponent/AnimatedComponent',
+    to: 'react-native-reanimated/lib/module/createAnimatedComponent/AnimatedComponent.js'
+  },
+  {
+    from: 'react-native-web/dist/cjs/exports/StyleSheet/compiler/createReactDOMStyle.js',
+    to: 'react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle.js'
+  },
+  {
+    from: 'react-native-web/dist/cjs/exports/StyleSheet/preprocess.js',
+    to: 'react-native-web/dist/exports/StyleSheet/preprocess.js'
+  },
+  {
+    from: 'entities',
+    to: 'entities/lib/decode.js',
+    importer: /[\\/]markdown-it[\\/]/
+  },
+  {
+    from: '../layouts/StackClient',
+    to: 'expo-router/build/layouts/stack-router.js',
+    importer: /[\\/]expo-router[\\/]build[\\/]views[\\/]Navigator\.js$/
+  },
+  {
+    from: '../react-navigation/bottom-tabs',
+    to: 'expo-router/build/react-navigation/bottom-tabs/utils/BottomTabBarHeightContext.js',
+    importer: /[\\/]expo-router[\\/]build[\\/]views[\\/]Toast\.js$/
+  },
+  {
+    from: '@react-native/normalize-colors',
+    to: '@react-native/normalize-colors',
+    via: 'expo-router'
+  }
+]
+
+function resolveNativeFileNoWeb(absStem) {
+  for (const ext of ['.tsx', '.ts', '.jsx', '.js']) {
+    const candidate = `${absStem}${ext}`
+    if (existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+function resolveAnyUpstreamFile(absStem) {
+  for (const ext of ['.tsx', '.ts', '.web.tsx', '.web.ts', '.jsx', '.js']) {
+    const candidate = `${absStem}${ext}`
+    if (existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
+/** Fail fast if an upstream upgrade renamed/removed any module we force or override. */
+function assertUpstreamMappingIntegrity() {
+  const missing = []
+  for (const stem of FORCE_NATIVE_OVER_WEB) {
+    if (!resolveNativeFileNoWeb(resolve(mobileDir, stem))) {
+      missing.push(`FORCE_NATIVE_OVER_WEB missing native file: orca-upstream/mobile/${stem}.ts(x)`)
+    }
+  }
+  for (const [stem, shimPath] of HARMONY_SOURCE_OVERRIDES.entries()) {
+    if (!resolveAnyUpstreamFile(resolve(mobileDir, stem))) {
+      missing.push(`HARMONY_SOURCE_OVERRIDES missing upstream target: orca-upstream/mobile/${stem}`)
+    }
+    if (!existsSync(shimPath)) {
+      missing.push(`HARMONY_SOURCE_OVERRIDES missing local shim: ${shimPath}`)
+    }
+  }
+  if (missing.length > 0) {
+    throw new Error(`[build-harmony-web] Upstream drift detected:\n  - ${missing.join('\n  - ')}`)
+  }
+}
+
+function normalizeMobileRelativeStem(absPath) {
+  const rel = relative(mobileDir, absPath).replace(/\\/g, '/')
+  if (rel.startsWith('..')) {
+    return null
+  }
+  return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
+}
+
+async function viaDependency(build, via, dependency) {
+  const marker = 'orca-harmony-single-copy'
+  const { path, errors } = await build.resolve(via, {
+    kind: 'import-statement',
+    resolveDir: mobileDir,
+    pluginData: { [marker]: true }
+  })
+  if (errors.length > 0) {
+    throw new Error(`[build-harmony-web] ${via} failed to resolve`)
+  }
+  const packageMarker = `${sep}node_modules${sep}${via.split('/').join(sep)}${sep}`
+  const at = path.lastIndexOf(packageMarker)
+  if (at === -1) {
+    throw new Error(`[build-harmony-web] ${via} resolved outside node_modules (${path})`)
+  }
+  const ownLink = join(path.slice(0, at), 'node_modules', dependency)
+  const own = realpathSync(ownLink)
+  return { resolveDir: dirname(path), own }
+}
+
+async function entryImportAnchors() {
+  const scan = await esbuild.build({
+    entryPoints: [entryPoint],
+    write: false,
+    metafile: true,
+    outdir: 'scan',
+    logLevel: 'silent'
+  })
+  const [{ imports }] = Object.values(scan.metafile.outputs)
+  return imports
+    .filter(
+      ({ kind, path }) =>
+        kind === 'import-statement' && !/route-manifest(\.ts)?$/.test(path)
+    )
+    .map(({ path }) => `import ${JSON.stringify(path)}\n`)
+    .join('')
+}
+
+function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = new Map()) {
+  const manifestSource = renderRouteManifest(routes)
+  const routeManifestFilter = /web-adapter[\\/]src[\\/]entry[\\/]route-manifest(\.ts)?$/
+  const lazyRoutes = routes.filter((route) => !route.isStatic)
+  const singleCopyFilter = new RegExp(
+    `^(?:${SINGLE_COPY_REDIRECTS.map(({ from }) => escapeRegExp(from)).join('|')})$`
+  )
+  let anchorsPromise = null
+  const anchoredImports = async () => {
+    anchorsPromise ??= entryImportAnchors()
+    const shared = sharedModules.map((mod) => `import ${JSON.stringify(mod)}\n`).join('')
+    return `${await anchorsPromise}${shared}`
+  }
+
+  return {
+    name: 'orca-harmony-resolve',
+    setup(build) {
+      // 1. Inject dynamic/hybrid route manifest
+      build.onLoad({ filter: routeManifestFilter }, () => ({
+        contents: manifestSource,
+        loader: 'ts',
+        resolveDir: adapterDir
+      }))
+
+      // 2. Anchor lazy route entries to boot/shared modules so esbuild avoids micro-chunk fragmentation
+      if (lazyRoutes.length > 0) {
+        const routeImportRe = new RegExp(
+          `^(?:${lazyRoutes.map(({ module }) => escapeRegExp(module)).join('|')})$`
+        )
+        build.onResolve({ filter: routeImportRe }, (args) =>
+          args.kind === 'dynamic-import'
+            ? { path: args.path, namespace: ROUTE_ENTRY_NAMESPACE }
+            : undefined
+        )
+        build.onLoad({ filter: /.*/, namespace: ROUTE_ENTRY_NAMESPACE }, async (args) => ({
+          contents: `${await anchoredImports()}export { default } from ${JSON.stringify(args.path)}\n`,
+          loader: 'js',
+          resolveDir: dirname(entryPoint)
+        }))
+      }
+
+      if (anchoredLazyModules.size > 0) {
+        build.onResolve({ filter: /.*/ }, async (args) => {
+          if (args.kind !== 'dynamic-import' || args.pluginData === LAZY_ENTRY_NAMESPACE) {
+            return undefined
+          }
+          const { path, errors } = await build.resolve(args.path, {
+            kind: args.kind,
+            importer: args.importer,
+            resolveDir: args.resolveDir,
+            pluginData: LAZY_ENTRY_NAMESPACE
+          })
+          return errors.length === 0 && anchoredLazyModules.has(path)
+            ? { path, namespace: LAZY_ENTRY_NAMESPACE }
+            : undefined
+        })
+        build.onLoad({ filter: /.*/, namespace: LAZY_ENTRY_NAMESPACE }, async (args) => ({
+          contents: `${await anchoredImports()}export { ${anchoredLazyModules.get(args.path).join(', ')} } from ${JSON.stringify(args.path)}\n`,
+          loader: 'js',
+          resolveDir: dirname(entryPoint)
+        }))
+      }
+
+      // 3. Intercept relative imports inside orca-upstream/mobile to route around Route-A nested-shell `.web.*` files
+      build.onResolve({ filter: /^\./ }, (args) => {
+        if (!args.importer || !args.resolveDir) {
+          return undefined
+        }
+        const normImporter = args.importer.replace(/\\/g, '/')
+        if (!normImporter.includes('/orca-upstream/mobile/')) {
+          return undefined
+        }
+        const candidateAbs = resolve(args.resolveDir, args.path)
+        const rawRel = relative(mobileDir, candidateAbs).replace(/\\/g, '/')
+        if (
+          rawRel === 'src/transport/connection/client-context.web' ||
+          rawRel === 'src/transport/connection/client-context.web.tsx'
+        ) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-page-bridge-noop.ts') }
+        }
+        const stem = normalizeMobileRelativeStem(candidateAbs)
+        if (!stem) {
+          return undefined
+        }
+
+        const overridePath = HARMONY_SOURCE_OVERRIDES.get(stem)
+        if (overridePath) {
+          return { path: overridePath }
+        }
+
+        if (FORCE_NATIVE_OVER_WEB.has(stem)) {
+          const nativeFile = resolveNativeFileNoWeb(resolve(mobileDir, stem))
+          if (nativeFile) {
+            return { path: nativeFile }
+          }
+        }
+        return undefined
+      })
+
+      // 4. Single-copy package build redirects (matches upstream one-package-build-plugin)
+      build.onResolve({ filter: singleCopyFilter }, async (args) => {
+        const marker = 'orca-harmony-single-copy'
+        if (args.pluginData?.[marker]) {
+          return undefined
+        }
+        const redirect = SINGLE_COPY_REDIRECTS.find(
+          ({ from, importer }) => from === args.path && (!importer || importer.test(args.importer))
+        )
+        if (!redirect) {
+          return undefined
+        }
+        const via = redirect.via ? await viaDependency(build, redirect.via, redirect.to) : null
+        const { path, namespace, sideEffects, errors } = await build.resolve(redirect.to, {
+          kind: args.kind,
+          importer: args.importer,
+          resolveDir: via ? via.resolveDir : args.resolveDir,
+          pluginData: { [marker]: true }
+        })
+        if (errors.length > 0) {
+          throw new Error(`[build-harmony-web] Single-copy target failed to resolve: ${redirect.to}`)
+        }
+        if (via && !realpathSync(path).startsWith(`${via.own}${sep}`)) {
+          throw new Error(
+            `[build-harmony-web] ${redirect.to} resolved to ${path}, expected ${via.own}`
+          )
+        }
+        return { path, namespace, sideEffects }
+      })
+
+      // 5. Fix lucide-react-native@1.14.0 missing LucideProvider export
+      build.onLoad({ filter: /lucide-react-native[\\/].*[\\/]context\.mjs$/ }, async (args) => ({
+        contents: `${await readFile(args.path, 'utf8')}\nexport const LucideProvider = ({ children }) => children;\n`,
+        loader: 'js'
+      }))
+
+      // 6. Suppress expo-router dev sitemap
+      build.onResolve({ filter: /^\.\/views\/Sitemap$/ }, (args) => {
+        if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
+          return { path: resolve(mobileDir, 'web-entry/expo-router-sitemap.ts') }
+        }
+        return undefined
+      })
+
+      // 7. Reanimated / Gesture Handler web clean entries + HarmonyOS AppState bridge
+      build.onResolve({ filter: /^react-native-reanimated$/ }, () => ({
+        path: resolve(adapterDir, 'src/shims/reanimated-harmony.mjs')
+      }))
+      build.onResolve({ filter: /^react-native-gesture-handler$/ }, () => ({
+        path: resolve(mobileDir, 'web-entry/gesture-handler-page.mjs')
+      }))
+      build.onResolve({ filter: /^\.\/exports\/AppState$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-app-state.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/BackHandler$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-back-handler.ts') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\/exports\/Modal$/ }, (args) => {
+        if (/[\\/]react-native-web[\\/]dist[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-modal.tsx') }
+        }
+        return undefined
+      })
+
+      // 8. Device-pixel hairlineWidth matching native crisp 1px borders (fail-fast if RNW changes)
+      const RNW_HAIRLINE = 'StyleSheet.hairlineWidth = 1;'
+      const DEVICE_HAIRLINE =
+        'StyleSheet.hairlineWidth = (function (ratio) {' +
+        ' return Math.ceil((64 * (Math.round(0.4 * ratio) || 1)) / ratio) / 64; })' +
+        "(typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1);"
+      build.onLoad(
+        { filter: /react-native-web[\\/]dist[\\/](cjs[\\/])?exports[\\/]StyleSheet[\\/]index\.js$/ },
+        async (args) => {
+          const source = await readFile(args.path, 'utf8')
+          if (!source.includes(RNW_HAIRLINE)) {
+            throw new Error(
+              `[build-harmony-web] hairline patch mismatch: ${args.path} no longer assigns hairlineWidth`
+            )
+          }
+          return {
+            contents: source.replace(RNW_HAIRLINE, DEVICE_HAIRLINE),
+            loader: 'js'
+          }
+        }
+      )
+
+      // 9. ESM subpaths for @noble/hashes, lightweight react-native-svg, drop unused lowlight barrel
+      build.onResolve({ filter: /^@noble\/hashes\/sha256$/ }, () => ({
+        path: resolve(mobileNodeModules, '@noble/hashes/esm/sha256.js')
+      }))
+      build.onResolve({ filter: /^@noble\/hashes\/utils$/ }, () => ({
+        path: resolve(mobileNodeModules, '@noble/hashes/esm/utils.js')
+      }))
+      build.onResolve({ filter: /^react-native-svg$/ }, () => ({
+        path: resolve(mobileNodeModules, 'react-native-svg/lib/module/elements.web.js')
+      }))
+      build.onResolve({ filter: /^\.\/lib\/all\.js$/ }, (args) => {
+        if (/[\\/]lowlight[\\/]/.test(args.importer)) {
+          return {
+            path: resolve(mobileDir, 'src/files/session-documents/lowlight-unused-all-stub.js')
+          }
+        }
+        return undefined
+      })
+      // 10. Trim unused Zod v4 locale barrel (keeps only `en`, dropping 61 unused locale tables)
+      build.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, () => ({
+        contents: 'export { default as en } from "./en.js";\n',
+        loader: 'js'
+      }))
+    }
+  }
+}
+
+async function tryLoadOptionalReactCompilerPlugin() {
+  if (process.env.ORCA_REACT_COMPILER === '0') {
+    return null
+  }
+  const hasRootPkg = existsSync(join(upstreamRoot, 'node_modules/oxc-transform-react'))
+  const hasMobilePkg = existsSync(join(mobileNodeModules, 'oxc-transform-react'))
+  if (!hasRootPkg && !hasMobilePkg) {
+    return null
+  }
+  const mod = await import(
+    '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-react-compiler-plugin.mjs'
+  )
+  return mod.mobileReactCompilerPlugin
+}
+
+function createBuildOptions(
+  routes,
+  { sharedModules = [], anchoredLazyModules = new Map(), catalogKeep = null, reactCompilerPlugin = null } = {}
+) {
+  return {
+    absWorkingDir: mobileDir,
+    entryPoints: [entryPoint],
+    bundle: true,
+    minify: true,
+    format: 'esm',
+    splitting: true,
+    outdir: 'dist',
+    write: false,
+    entryNames: 'entry',
+    chunkNames: 'chunk-[hash]',
+    assetNames: 'asset-[hash]',
+    publicPath: '/assets',
+    target: ['es2022'],
+    mainFields: ['browser', 'module', 'main'],
+    charset: 'utf8',
+    legalComments: 'none',
+    logOverride: { 'ignored-bare-import': 'silent' },
+    metafile: true,
+    jsx: 'automatic',
+    nodePaths: [mobileNodeModules],
+    resolveExtensions: [
+      '.web.tsx',
+      '.web.ts',
+      '.web.jsx',
+      '.web.js',
+      '.tsx',
+      '.ts',
+      '.jsx',
+      '.js',
+      '.json'
+    ],
+    alias: {
+      'react-native': 'react-native-web',
+      '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
+      'expo-camera': resolve(adapterDir, 'src/shims/expo-camera.tsx'),
+      'expo-clipboard': resolve(adapterDir, 'src/shims/expo-clipboard.ts'),
+      'expo-constants': resolve(adapterDir, 'src/shims/expo-constants.ts'),
+      'expo-crypto': resolve(adapterDir, 'src/shims/expo-crypto.ts'),
+      'expo-document-picker': resolve(adapterDir, 'src/shims/expo-document-picker.ts'),
+      'expo-file-system': resolve(adapterDir, 'src/shims/expo-file-system.ts'),
+      'expo-haptics': resolve(adapterDir, 'src/shims/expo-haptics.ts'),
+      'expo-image-picker': resolve(adapterDir, 'src/shims/expo-image-picker.ts'),
+      'expo-keep-awake': resolve(adapterDir, 'src/shims/expo-keep-awake.ts'),
+      'expo-linking': resolve(adapterDir, 'src/shims/expo-linking.ts'),
+      'expo-localization': resolve(adapterDir, 'src/shims/expo-localization.ts'),
+      'expo-network': resolve(adapterDir, 'src/shims/expo-network.ts'),
+      'expo-notifications': resolve(adapterDir, 'src/shims/expo-notifications.ts'),
+      'expo-secure-store': resolve(adapterDir, 'src/shims/expo-secure-store.ts'),
+      'expo-splash-screen': resolve(adapterDir, 'src/shims/expo-splash-screen.ts'),
+      'expo-status-bar': resolve(adapterDir, 'src/shims/expo-status-bar.tsx'),
+      'expo-task-manager': resolve(adapterDir, 'src/shims/expo-task-manager.ts'),
+      '@orca/expo-two-way-audio': resolve(adapterDir, 'src/shims/expo-two-way-audio.ts'),
+      'react-native-webview': resolve(adapterDir, 'src/shims/react-native-webview.tsx'),
+      '@orca-upstream-bottom-search-bar': resolve(
+        mobileDir,
+        'src/components/nav-bar/BottomSearchBar.tsx'
+      ),
+      '@rnw-modal-original': resolve(
+        mobileNodeModules,
+        'react-native-web/dist/exports/Modal/index.js'
+      ),
+      zod: resolve(mobileNodeModules, 'zod'),
+      '@tiptap/core': resolve(mobileNodeModules, '@tiptap/core'),
+      '@tiptap/pm': resolve(mobileNodeModules, '@tiptap/pm'),
+      react: resolve(mobileNodeModules, 'react'),
+      'react-dom': resolve(mobileNodeModules, 'react-dom')
+    },
+    plugins: [
+      ...(catalogKeep ? [localeCatalogScopePlugin(localeCatalogDir, catalogKeep)] : []),
+      harmonyResolvePlugin(routes, sharedModules, anchoredLazyModules),
+      reactNativeSvgWebPlugin,
+      ...(reactCompilerPlugin ? [reactCompilerPlugin] : [])
+    ],
+    loader: {
+      '.js': 'jsx',
+      '.png': 'file',
+      '.jpg': 'file',
+      '.jpeg': 'file',
+      '.gif': 'file',
+      '.webp': 'file',
+      '.svg': 'file',
+      '.woff2': 'file',
+      '.ttf': 'file',
+      '.otf': 'file'
+    },
+    banner: { js: HARMONY_BANNER },
+    define: {
+      global: 'globalThis',
+      __DEV__: 'false',
+      'process.env.NODE_ENV': '"production"',
+      'process.env.EXPO_OS': '"web"',
+      'process.env.EXPO_ROUTER_IMPORT_MODE': '"sync"',
+      'process.env.ORCA_IOS_MINIMUM': '"16.4"'
+    }
+  }
+}
+
+function assertNoZodLocaleTables(metafile) {
+  const leaked = Object.values(metafile.outputs).flatMap(({ inputs }) =>
+    Object.entries(inputs)
+      .filter(
+        ([input, { bytesInOutput }]) => bytesInOutput > 0 && ZOD_LOCALE_TABLE_INPUT.test(input)
+      )
+      .map(([input]) => input)
+  )
+  if (leaked.length > 0) {
+    throw new Error(
+      `[build-harmony-web] ${leaked.length} zod locale tables leaked into bundle (${leaked[0]}, ...)`
+    )
+  }
+}
+
+function stripRepeatedBanner(metafile, outputFiles) {
+  const prefix = Buffer.from(`${HARMONY_BANNER}\n`, 'utf8')
+  const importing = new Set(
+    Object.entries(metafile.outputs)
+      .filter(([, { imports }]) => imports.some(({ kind }) => kind === 'import-statement'))
+      .map(([output]) => basename(output))
+  )
+  return outputFiles.map((file) => {
+    const fileName = basename(file.path)
+    if (!isScriptOutput(fileName) || !importing.has(fileName)) {
+      return file
+    }
+    const buf = Buffer.from(file.contents)
+    if (buf.subarray(0, prefix.length).equals(prefix)) {
+      return { path: file.path, contents: buf.subarray(prefix.length) }
+    }
+    return file
+  })
+}
+
+async function main() {
+  assertUpstreamMappingIntegrity()
+  const routes = await collectAllRoutes()
+  const staticCount = routes.filter((r) => r.isStatic).length
+  const lazyCount = routes.length - staticCount
+  console.log(
+    `[build-harmony-web] Collected ${routes.length} routes (${staticCount} static, ${lazyCount} code-split)`
+  )
+
+  const reactCompilerPlugin = await tryLoadOptionalReactCompilerPlugin()
+  if (reactCompilerPlugin) {
+    console.log('[build-harmony-web] React Compiler enabled (oxc-transform-react)')
+  }
+
+  // Pass 1: discover small shared chunks and referenced locale keys
+  const pass1 = await esbuild.build(createBuildOptions(routes, { reactCompilerPlugin }))
+  const pass1EntryPath = Object.keys(pass1.metafile.outputs).find(
+    (output) => basename(output) === 'entry.js'
+  )
+  if (!pass1EntryPath) {
+    throw new Error('[build-harmony-web] Pass 1 produced no entry.js')
+  }
+  const sharedModules = sharedModulesToMerge(pass1.metafile, pass1EntryPath)
+  const anchoredLazyModules = lazyModulesToAnchor(pass1.metafile, pass1EntryPath)
+  const catalogKeep = buildCatalogKeyFilter(await collectCatalogKeyEvidence(pass1.metafile, mobileDir))
+
+  // Pass 2: emit merged chunks and scoped locale catalogs
+  const result = await esbuild.build(
+    createBuildOptions(routes, {
+      sharedModules,
+      anchoredLazyModules,
+      catalogKeep,
+      reactCompilerPlugin
+    })
+  )
+
+  // Verify no accidental Route-A nested-shell client-context.web leak or Zod locale table leak
+  const leakedInputs = Object.keys(result.metafile.inputs).filter((input) =>
+    input.replace(/\\/g, '/').endsWith('src/transport/connection/client-context.web.tsx')
+  )
+  if (leakedInputs.length > 0) {
+    throw new Error(
+      `[build-harmony-web] Unexpected Route-A shell bridge leak: ${leakedInputs.join(', ')}`
+    )
+  }
+  assertNoZodLocaleTables(result.metafile)
+
+  const finalEntryPath = Object.keys(result.metafile.outputs).find(
+    (output) => basename(output) === 'entry.js'
+  )
+  const entryClosure = finalEntryPath ? entryStaticClosure(result.metafile, finalEntryPath) : new Set()
+  const outputFiles = stripRepeatedBanner(result.metafile, result.outputFiles)
+
+  // Write clean output tree to harmony-app/entry/src/main/resources/rawfile/web/
+  await rm(outDir, { recursive: true, force: true })
+  const assetsDir = join(outDir, 'assets')
+  await mkdir(assetsDir, { recursive: true })
+
+  let entryFileName = 'entry.js'
+  const manifestAssets = []
+  let totalBytes = 0
+  let entryStaticBytes = 0
+  const closureBasenames = new Set([...entryClosure].map((p) => basename(p)))
+
+  for (const file of outputFiles) {
+    const fileName = basename(file.path)
+    const targetPath = join(assetsDir, fileName)
+    await writeFile(targetPath, file.contents)
+    totalBytes += file.contents.byteLength
+    if (closureBasenames.has(fileName)) {
+      entryStaticBytes += file.contents.byteLength
+    }
+    if (fileName === 'entry.js') {
+      entryFileName = fileName
+    }
+    manifestAssets.push({
+      path: `assets/${fileName}`,
+      bytes: file.contents.byteLength,
+      sha256: createHash('sha256').update(file.contents).digest('hex')
+    })
+  }
+
+  const scrollbarStyle = await readMobileWebScrollbarStyle(upstreamRoot)
+  const html =
+    '<!doctype html>\n' +
+    '<html lang="zh-CN" data-orca-scrollbars="sleek">\n' +
+    '<head>\n' +
+    '<meta charset="utf-8" />\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n' +
+    '<link rel="icon" href="data:," />\n' +
+    '<title>Orca</title>\n' +
+    `${MOBILE_WEB_APP_ROOT_RESET}\n` +
+    `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
+    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}</style>\n' +
+    `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
+    '</head>\n' +
+    '<body>\n' +
+    '<div id="root"></div>\n' +
+    `<script type="module" src="/assets/${entryFileName}"></script>\n` +
+    '</body>\n' +
+    '</html>\n'
+
+  await writeFile(join(outDir, 'index.html'), html, 'utf8')
+  const manifest = {
+    schemaVersion: 2,
+    builtAt: new Date().toISOString(),
+    routeCount: routes.length,
+    staticRouteCount: staticCount,
+    lazyRouteCount: lazyCount,
+    reactCompilerEnabled: Boolean(reactCompilerPlugin),
+    routes: routes.map((r) => r.key),
+    entry: `./assets/${entryFileName}`,
+    entryStaticBytes,
+    assetCount: manifestAssets.length,
+    totalBytes,
+    assets: manifestAssets
+  }
+  await writeFile(join(outDir, 'harmony-web-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8')
+
+  const scriptCount = manifestAssets.filter((a) => isScriptOutput(a.path)).length
+  console.log(
+    `[build-harmony-web] SUCCESS — ${routes.length} routes (${lazyCount} lazy), ` +
+      `${manifestAssets.length} assets (${scriptCount} js), ` +
+      `boot static ${(entryStaticBytes / 1024 / 1024).toFixed(2)} MB, ` +
+      `total ${(totalBytes / 1024 / 1024).toFixed(2)} MB -> ${outDir}`
+  )
+}
+
+const isDirectRun =
+  process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isDirectRun) {
+  main().catch((error) => {
+    console.error('[build-harmony-web] FAILED:', error)
+    process.exit(1)
+  })
+}

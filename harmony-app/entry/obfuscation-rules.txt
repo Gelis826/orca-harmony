@@ -1,0 +1,26 @@
+# Keep OrcaHarmonyBridge methods accessible from ArkWeb javaScriptProxy
+-keep-property-name
+isHarmonyOS
+getBridgeVersion
+getInitialStateJson
+kvGetSync
+kvSetSync
+kvRemoveSync
+kvGetAllKeysJson
+secureGetSync
+secureSetSync
+secureDeleteSync
+hapticsTrigger
+setKeepScreenOn
+setBackClaimActive
+setBottomTabBarJson
+setAppColorScheme
+fileReadSync
+fileWriteSync
+fileStatJson
+fileListJson
+fileMkdirSync
+fileDeleteSync
+fileMoveSync
+fileCopySync
+invokeAsync

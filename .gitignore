@@ -1,0 +1,57 @@
+# ==============================================================================
+# Secrets, signing certificates, and private Huawei developer profiles (NEVER commit)
+# ==============================================================================
+harmony-app/signing/
+*.p12
+*.cer
+*.csr
+*.p7b
+*.keystore
+*.jks
+*.pem
+agconnect-services.json
+local.properties
+
+# ==============================================================================
+# Upstream source checkout (sync via `node scripts/sync-upstream.mjs`)
+# ==============================================================================
+orca-upstream/
+
+# ==============================================================================
+# HarmonyOS CLI toolchain & SDK (proprietary Huawei download)
+# ==============================================================================
+tools/
+
+# ==============================================================================
+# Build outputs & generated web bundle
+# ==============================================================================
+dist/
+*.hap
+*.app
+*.hsp
+harmony-app/entry/src/main/resources/rawfile/web/
+harmony-app/build/
+harmony-app/entry/build/
+harmony-app/.hvigor/
+.hvigor/
+
+# ==============================================================================
+# Dependencies & caches
+# ==============================================================================
+node_modules/
+oh_modules/
+harmony-app/oh_modules/
+harmony-app/entry/oh_modules/
+web-adapter/node_modules/
+.cache/
+*.tsbuildinfo
+
+# ==============================================================================
+# IDE & OS artifacts
+# ==============================================================================
+.idea/
+.vscode/
+.cxx/
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,281 @@
+/**
+ * Typed contract between Orca Web SPA and HarmonyOS NEXT ArkTS native shell (`window.OrcaHarmonyBridge`).
+ *
+ * Sync methods execute directly via ArkWeb `javaScriptProxy`.
+ * Async methods dispatch through `invokeAsync(callId, method, paramsJson)` and resolve via
+ * `window.__orcaHarmonyCallback(callId, ok, resultOrErrorJson)`.
+ * Unsolicited native events arrive via `window.__orcaHarmonyEvent(eventType, payloadJson)`.
+ */
+
+export interface HarmonySafeAreaInsets {
+  top: number
+  right: number
+  bottom: number
+  left: number
+}
+
+export interface HarmonyLocaleEntry {
+  languageTag: string
+  languageCode: string
+  regionCode: string | null
+  scriptCode?: string | null
+  textDirection?: 'ltr' | 'rtl'
+}
+
+export type HarmonyNetworkType =
+  | 'NONE'
+  | 'UNKNOWN'
+  | 'CELLULAR'
+  | 'WIFI'
+  | 'ETHERNET'
+  | 'VPN'
+  | 'OTHER'
+
+export interface HarmonyNetworkState {
+  isConnected: boolean
+  isInternetReachable: boolean
+  type: HarmonyNetworkType
+  ipAddress?: string
+}
+
+export interface HarmonyInitialState {
+  bridgeVersion: string
+  appVersion: string
+  buildNumber: string
+  deviceModel: string
+  osVersion: string
+  colorScheme: 'light' | 'dark'
+  safeAreaInsets: HarmonySafeAreaInsets
+  keyboardHeight: number
+  locales: HarmonyLocaleEntry[]
+  initialDeepLink: string | null
+  networkState: HarmonyNetworkState
+  filesDir: string
+  cacheDir: string
+}
+
+export type HarmonyHapticKind =
+  | 'selection'
+  | 'mediumImpact'
+  | 'lightImpact'
+  | 'heavyImpact'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'edgeBump'
+  | 'step'
+  | 'snap'
+
+export interface HarmonyFileStat {
+  exists: boolean
+  isDirectory: boolean
+  size: number
+  modificationTime: number | null
+}
+
+export interface HarmonyFileListItem {
+  name: string
+  isDirectory: boolean
+  size: number
+  modificationTime: number | null
+}
+
+export interface HarmonyPickedMediaAsset {
+  uri: string
+  name: string
+  mimeType: string
+  size: number
+  width?: number
+  height?: number
+  base64?: string
+}
+
+export interface HarmonyAsyncMethodMap {
+  'scan.qrCode': {
+    params: Record<string, never>
+    result: { canceled: boolean; data?: string }
+  }
+  'clipboard.readText': {
+    params: Record<string, never>
+    result: { text: string }
+  }
+  'clipboard.writeText': {
+    params: { text: string }
+    result: { ok: boolean }
+  }
+  'clipboard.hasText': {
+    params: Record<string, never>
+    result: { hasText: boolean }
+  }
+  'clipboard.readImage': {
+    params: Record<string, never>
+    result: { base64: string; width: number; height: number } | null
+  }
+  'clipboard.writeImage': {
+    params: { base64: string; mimeType?: string }
+    result: { ok: boolean }
+  }
+  'media.pickImages': {
+    params: { multiple: boolean; maxSelectNumber: number }
+    result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
+  }
+  'media.pickDocuments': {
+    params: { multiple: boolean; mimeTypes?: string[] }
+    result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
+  }
+  'media.saveImageToGallery': {
+    params: { base64: string; mimeType?: string; fileName?: string }
+    result: { ok: boolean; reason?: 'photos-access-denied' | 'failed' }
+  }
+  'media.shareFile': {
+    params: { base64: string; mimeType: string; fileName: string }
+    result: { ok: boolean }
+  }
+  'media.openDocument': {
+    params: { base64: string; mimeType: string; fileName: string }
+    result: { ok: boolean }
+  }
+  'audio.requestPermission': {
+    params: Record<string, never>
+    result: { granted: boolean; canAskAgain: boolean }
+  }
+  'audio.initialize': {
+    params: { sampleRate: number; channels: number }
+    result: { ok: boolean }
+  }
+  'audio.setRecording': {
+    params: { recording: boolean }
+    result: { ok: boolean }
+  }
+  'audio.tearDown': {
+    params: Record<string, never>
+    result: { ok: boolean }
+  }
+  'system.openExternalUrl': {
+    params: { url: string }
+    result: { opened: boolean }
+  }
+  'system.openAppSettings': {
+    params: Record<string, never>
+    result: { opened: boolean }
+  }
+  'network.getState': {
+    params: Record<string, never>
+    result: HarmonyNetworkState
+  }
+  'network.getIpAddress': {
+    params: Record<string, never>
+    result: { ip: string }
+  }
+  'notification.getPermissions': {
+    params: Record<string, never>
+    result: { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean }
+  }
+  'notification.requestPermissions': {
+    params: Record<string, never>
+    result: { status: 'granted' | 'denied' | 'undetermined'; canAskAgain: boolean }
+  }
+  'notification.scheduleLocal': {
+    params: {
+      identifier: string
+      title: string
+      body: string
+      data?: Record<string, unknown>
+    }
+    result: { identifier: string }
+  }
+  'notification.dismiss': {
+    params: { identifier?: string }
+    result: { ok: boolean }
+  }
+  'notification.setBadgeCount': {
+    params: { count: number }
+    result: { ok: boolean }
+  }
+  'notification.getPushToken': {
+    params: Record<string, never>
+    result: { platform: 'harmony'; token: string } | null
+  }
+}
+
+export type HarmonyAsyncMethod = keyof HarmonyAsyncMethodMap
+
+export interface HarmonyEventMap {
+  safeAreaChange: HarmonySafeAreaInsets
+  keyboardHeightChange: { height: number }
+  colorSchemeChange: { colorScheme: 'light' | 'dark' }
+  deepLink: { url: string }
+  backPress: Record<string, never>
+  appStateChange: { state: 'active' | 'background' | 'inactive' }
+  networkChange: HarmonyNetworkState
+  audioChunk: { pcm16Base64: string }
+  audioInterruption: { type: 'begin' | 'end'; shouldResume?: boolean }
+  notificationTap: {
+    identifier: string
+    title?: string
+    body?: string
+    data?: Record<string, unknown>
+  }
+  localeChange: { locales: HarmonyLocaleEntry[] }
+  bottomTabPress: { id: string }
+}
+
+export type HarmonyEventName = keyof HarmonyEventMap
+
+export interface HarmonyBottomTabItem {
+  id: string
+  label: string
+  selected: boolean
+  badge: number
+}
+
+export interface HarmonyBottomTabBarState {
+  visible: boolean
+  colorScheme: 'light' | 'dark'
+  tabs: HarmonyBottomTabItem[]
+}
+
+export interface NativeOrcaHarmonyBridge {
+  isHarmonyOS(): boolean
+  getBridgeVersion(): string
+  getInitialStateJson(): string
+
+  // Key-value Preferences storage
+  kvGetSync(key: string): string | null
+  kvSetSync(key: string, value: string): boolean
+  kvRemoveSync(key: string): boolean
+  kvGetAllKeysJson(): string
+
+  // Encrypted AssetStore / Preferences secure storage
+  secureGetSync(key: string): string | null
+  secureSetSync(key: string, value: string): boolean
+  secureDeleteSync(key: string): boolean
+
+  // Haptics, keep-awake, back-gesture coordination
+  hapticsTrigger(kind: string): void
+  setKeepScreenOn(enabled: boolean): void
+  setBackClaimActive(active: boolean): void
+  setBottomTabBarJson(stateJson: string): void
+  setAppColorScheme(preference: string): void
+
+  // Sandbox file I/O (base64 encoded payloads)
+  fileReadSync(uri: string): string | null
+  fileWriteSync(uri: string, base64: string): boolean
+  fileStatJson(uri: string): string
+  fileListJson(uri: string): string
+  fileMkdirSync(uri: string): boolean
+  fileDeleteSync(uri: string): boolean
+  fileMoveSync(fromUri: string, toUri: string): boolean
+  fileCopySync(fromUri: string, toUri: string): boolean
+
+  // Async method dispatcher
+  invokeAsync(callId: string, method: string, paramsJson: string): void
+}
+
+declare global {
+  interface Window {
+    OrcaHarmonyBridge?: NativeOrcaHarmonyBridge
+    __orcaHarmonyCallback?: (callId: string, ok: boolean, payloadJson: string) => void
+    __orcaHarmonyEvent?: (eventType: string, payloadJson: string) => void
+  }
+}
