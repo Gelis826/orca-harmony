@@ -1,0 +1,55 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "shortcut_pair",
+      "label": "$string:shortcut_pair_label",
+      "icon": "$media:shortcut_scan",
+      "visible": true,
+      "wants": [
+        {
+          "bundleName": "dev.orca.hm",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "shortcutAction": "pair-scan",
+            "targetUri": "orca://pair-scan"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "shortcut_bots",
+      "label": "$string:shortcut_bots_label",
+      "icon": "$media:shortcut_bots",
+      "visible": true,
+      "wants": [
+        {
+          "bundleName": "dev.orca.hm",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "shortcutAction": "bots",
+            "targetUri": "orca://tab/bots"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "shortcut_agents",
+      "label": "$string:shortcut_agents_label",
+      "icon": "$media:shortcut_agents",
+      "visible": true,
+      "wants": [
+        {
+          "bundleName": "dev.orca.hm",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "shortcutAction": "agents",
+            "targetUri": "orca://tab/agents"
+          }
+        }
+      ]
+    }
+  ]
+}

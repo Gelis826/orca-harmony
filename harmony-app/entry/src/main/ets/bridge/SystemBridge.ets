@@ -2,6 +2,7 @@ import { common, ConfigurationConstant, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
+import { netBoost, netHandover } from '@kit.NetworkBoostKit';
 import { connection } from '@kit.NetworkKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -15,6 +16,7 @@ import {
 
 const TAG = 'OrcaSystemBridge';
 const DOMAIN = 0x0000;
+const HAPTIC_COOLDOWN_MS = 50;
 
 /**
  * Bridges HarmonyOS NEXT system services: Vibrator haptics, KeepScreenOn, external links,
@@ -25,8 +27,18 @@ export class SystemBridge {
   private emitEvent: BridgeEventEmitter;
   private mainWindow: window.Window | null = null;
   private netCon: connection.NetConnection | null = null;
+  private handoverObserverStarted: boolean = false;
   private lastEmittedNetworkSignature: string = '';
   private networkDebounceTimer: number = -1;
+  private lastHapticAtMs: number = 0;
+  private readonly handoverHandler = (info: netHandover.HandoverInfo): void => {
+    if (info.handoverComplete !== undefined) {
+      hilog.info(DOMAIN, TAG, 'NetworkBoost handover completed; refreshing network state');
+      this.clearNetworkDebounceTimer();
+      this.lastEmittedNetworkSignature = '';
+      this.emitNetworkStateIfChanged();
+    }
+  };
 
   constructor(context: common.UIAbilityContext, emitEvent: BridgeEventEmitter) {
     this.context = context;
@@ -48,6 +60,11 @@ export class SystemBridge {
   // ---- Haptics ----
 
   triggerHaptic(kind: string): void {
+    const now = Date.now();
+    if (now >= this.lastHapticAtMs && now - this.lastHapticAtMs < HAPTIC_COOLDOWN_MS) {
+      return;
+    }
+    this.lastHapticAtMs = now;
     try {
       let durationMs = 10;
       if (kind === 'heavyImpact' || kind === 'error') {
@@ -357,13 +374,58 @@ export class SystemBridge {
           hilog.warn(DOMAIN, TAG, 'NetConnection register warning: %{public}s', JSON.stringify(err));
         }
       });
+      this.startNetworkBoostHandoverObserver();
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'startNetworkObserver failed: %{public}s', JSON.stringify(err));
     }
   }
 
+  private startNetworkBoostHandoverObserver(): void {
+    if (this.handoverObserverStarted) {
+      return;
+    }
+    if (!canIUse('SystemCapability.Communication.NetworkBoost.Core')) {
+      return;
+    }
+    try {
+      netHandover.on('handoverChange', this.handoverHandler);
+      this.handoverObserverStarted = true;
+      hilog.info(DOMAIN, TAG, 'NetworkBoost handover observer started');
+    } catch (err) {
+      this.handoverObserverStarted = false;
+      hilog.warn(DOMAIN, TAG, 'NetworkBoost handover observer skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private stopNetworkBoostHandoverObserver(): void {
+    if (!this.handoverObserverStarted) {
+      return;
+    }
+    this.handoverObserverStarted = false;
+    try {
+      netHandover.off('handoverChange', this.handoverHandler);
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  setNetworkLowPowerMode(enabled: boolean): void {
+    if (
+      deviceInfo.sdkApiVersion < 24 ||
+      !canIUse('SystemCapability.Communication.NetworkBoost.Core')
+    ) {
+      return;
+    }
+    try {
+      netBoost.setLowPowerMode(enabled);
+    } catch {
+      // Ignore when low-power mode is unsupported on current device/network
+    }
+  }
+
   stopNetworkObserver(): void {
     this.clearNetworkDebounceTimer();
+    this.stopNetworkBoostHandoverObserver();
     this.lastEmittedNetworkSignature = '';
     if (!this.netCon) {
       return;

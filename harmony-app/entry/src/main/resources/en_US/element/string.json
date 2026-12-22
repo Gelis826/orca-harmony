@@ -13,12 +13,20 @@
       "value": "Orca HM"
     },
     {
-      "name": "perm_camera_reason",
-      "value": "Allow Orca to use the camera for QR code pairing."
-    },
-    {
       "name": "perm_mic_reason",
       "value": "Allow Orca to use your microphone for voice dictation sent to your paired computer."
+    },
+    {
+      "name": "shortcut_pair_label",
+      "value": "Pair Desktop"
+    },
+    {
+      "name": "shortcut_bots_label",
+      "value": "Bots"
+    },
+    {
+      "name": "shortcut_agents_label",
+      "value": "Sessions"
     }
   ]
 }

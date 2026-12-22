@@ -4,7 +4,7 @@
     "vendor": "stably",
     "versionCode": 45,
     "versionName": "0.0.81",
-    "icon": "$media:app_icon",
+    "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
 }

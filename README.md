@@ -63,7 +63,7 @@ This runs:
 
 ## Privacy & Zero Restricted Permissions
 
-- `harmony-app/entry/src/main/module.json5` only declares standard permissions (network, vibration, camera, microphone, background keep-alive) — **zero restricted ACL permissions**.
+- `harmony-app/entry/src/main/module.json5` only declares 4 minimal standard permissions (`INTERNET`, `GET_NETWORK_INFO`, `VIBRATE`, `MICROPHONE`) — **zero restricted ACL permissions** and no unused background permissions.
 - Clipboard reads automatically fall back to HarmonyOS's official **`PasteButton` security component** (one-time system-authorized temporary read, no `ohos.permission.READ_PASTEBOARD` ACL required).
 - Saving images to gallery uses `showAssetsCreationDialog` (no restricted `WRITE_IMAGEVIDEO` ACL required).
 - Never commit `harmony-app/signing/`, `*.p12`, `*.cer`, `*.csr`, `*.p7b`, or `agconnect-services.json` (all excluded in `.gitignore`).

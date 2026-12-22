@@ -45,6 +45,21 @@ export const HOME_TAB_BAR_HEIGHT = 76
 
 export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
 
+let pendingHomeTabSelection: HomeBarItemId | null = null
+let activeHomeTabSelector: ((id: HomeBarItemId) => void) | null = null
+
+export function requestHomeTabSelection(tabId: string): void {
+  const normalized = tabId.trim().toLowerCase() as HomeBarItemId
+  if (!normalized) {
+    return
+  }
+  if (activeHomeTabSelector) {
+    activeHomeTabSelector(normalized)
+  } else {
+    pendingHomeTabSelection = normalized
+  }
+}
+
 type NativeTabBarHostState = {
   isHostBar: boolean
   focused: boolean
@@ -240,6 +255,26 @@ export function MobileHomeTabBar(props: {
       }
     }
   }, [useNativeImmersiveBar, nativeBridge])
+
+  useEffect(() => {
+    if (!hostCtx.isHostBar) {
+      return
+    }
+    const selector = (id: HomeBarItemId) => {
+      latestCallbacks.current.onSelect(id)
+    }
+    activeHomeTabSelector = selector
+    if (pendingHomeTabSelection) {
+      const queued = pendingHomeTabSelection
+      pendingHomeTabSelection = null
+      selector(queued)
+    }
+    return () => {
+      if (activeHomeTabSelector === selector) {
+        activeHomeTabSelector = null
+      }
+    }
+  }, [hostCtx.isHostBar])
 
   useEffect(() => {
     if (!useNativeImmersiveBar) {

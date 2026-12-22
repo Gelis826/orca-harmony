@@ -25,7 +25,6 @@
 | `ohos.permission.INTERNET`、`ohos.permission.GET_NETWORK_INFO` | 建立局域网或中继 WebSocket 连接、感知网络切换自动重连 | 必需 |
 | `ohos.permission.VIBRATE` | 按钮点击与交互触感反馈 | 可选 |
 | `ohos.permission.MICROPHONE` | 仅在您主动点击语音输入时动态弹窗申请，用于采集语音并发送至已配对电脑转写 | 可选（拒绝不影响其余功能） |
-| `ohos.permission.KEEP_BACKGROUND_RUNNING` | 保持活跃智能体会话与桌面端的连接同步 | 可选 |
 | 系统扫一扫（`@kit.ScanKit`） | 扫描桌面端配对二维码（由系统扫码界面完成，不申请后台相机权限） | 按需触发 |
 | 系统安全粘贴控件（`PasteButton`） | 点击系统安全按钮临时单次读取剪贴板（不申请后台读取剪贴板权限） | 按需触发 |
 | 系统媒体与文件选择器（`PhotoViewPicker` / `DocumentViewPicker` / `showAssetsCreationDialog`） | 由您主动挑选图片/文件发送或确认保存图片至相册（不申请整库相册读写权限） | 按需触发 |
@@ -49,7 +48,6 @@ https://github.com/Gelis826/orca-harmony/issues
 - **Minimal Permissions (Zero Restricted ACLs)**:
   - Network & network state (`INTERNET`, `GET_NETWORK_INFO`) for LAN/Relay desktop sync.
   - Vibration (`VIBRATE`) for tactile feedback.
-  - Background keep-alive (`KEEP_BACKGROUND_RUNNING`) for active agent session continuity.
   - Microphone (`MICROPHONE`, requested only on user action) for voice dictation sent to your paired desktop.
   - QR scanning, clipboard reads, photo/file picking, and gallery saves use HarmonyOS system pickers and security controls (`ScanKit`, `PasteButton`, `PhotoViewPicker`, `DocumentViewPicker`, `showAssetsCreationDialog`) without requesting restricted background permissions.
 - **Data Deletion**: Remove paired hosts in-app or uninstall/clear app data via HarmonyOS Settings to delete all local credentials and caches permanently.

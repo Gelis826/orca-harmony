@@ -22,12 +22,18 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:icon",
+        "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
         "startWindowIcon": "$media:startIcon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "launchType": "singleton",
+        "metadata": [
+          {
+            "name": "ohos.ability.shortcuts",
+            "resource": "$profile:shortcuts_config"
+          }
+        ],
         "skills": [
           {
             "entities": [
@@ -41,11 +47,28 @@
             "actions": [
               "ohos.want.action.viewData"
             ],
+            "entities": [
+              "entity.system.browsable"
+            ],
             "uris": [
               {
                 "scheme": "orca"
               }
             ]
+          }
+        ]
+      }
+    ],
+    "extensionAbilities": [
+      {
+        "name": "EntryBackupAbility",
+        "srcEntry": "./ets/entrybackupability/EntryBackupAbility.ets",
+        "type": "backup",
+        "exported": false,
+        "metadata": [
+          {
+            "name": "ohos.extension.backup",
+            "resource": "$profile:backup_config"
           }
         ]
       }
@@ -69,9 +92,6 @@
           ],
           "when": "inuse"
         }
-      },
-      {
-        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING"
       }
     ]
   }

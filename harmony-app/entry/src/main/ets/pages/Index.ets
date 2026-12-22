@@ -124,6 +124,7 @@ struct Index {
     this.onPastePromptChanged();
     if (this.deepLink && this.deepLink.length > 0) {
       bridge.deliverDeepLink(this.deepLink);
+      AppStorage.setOrCreate(STORAGE_KEY_DEEP_LINK, '');
     }
     if (this.notificationTapJson && this.notificationTapJson.length > 0) {
       bridge.deliverNotificationTap(this.notificationTapJson);
@@ -179,8 +180,15 @@ struct Index {
       const leftPx = Math.max(sysArea.leftRect.width, cutoutArea.leftRect.width);
       const rightPx = Math.max(sysArea.rightRect.width, cutoutArea.rightRect.width);
 
+      let isFloating = false;
+      try {
+        isFloating = win.getWindowStatus() === window.WindowStatusType.FLOATING;
+      } catch {
+        isFloating = false;
+      }
+
       const insets: SafeAreaInsetsPayload = {
-        top: Math.round(uiContext.px2vp(topPx)),
+        top: isFloating ? 0 : Math.round(uiContext.px2vp(topPx)),
         right: Math.round(uiContext.px2vp(rightPx)),
         bottom: Math.round(uiContext.px2vp(bottomPx)),
         left: Math.round(uiContext.px2vp(leftPx))
@@ -219,6 +227,7 @@ struct Index {
   onDeepLinkChanged(): void {
     if (this.deepLink && this.deepLink.length > 0) {
       this.bridge?.deliverDeepLink(this.deepLink);
+      AppStorage.setOrCreate(STORAGE_KEY_DEEP_LINK, '');
     }
   }
 
@@ -356,6 +365,8 @@ struct Index {
       if (!this.privacyAccepted) {
         PrivacyConsentDialog({
           colorScheme: this.colorScheme,
+          safeTopVp: this.safeTopVp,
+          safeBottomVp: this.safeBottomVp,
           onAccept: () => {
             this.acceptPrivacyConsent();
           },

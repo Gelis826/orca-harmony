@@ -236,6 +236,10 @@ export class OrcaHarmonyBridge {
   deliverAppState(state: string): void {
     if (state === 'background') {
       this.storageBridge.flushPendingWrites();
+      this.audioBridge.stopRecordingOnBackground();
+      this.systemBridge.setNetworkLowPowerMode(true);
+    } else if (state === 'active') {
+      this.systemBridge.setNetworkLowPowerMode(false);
     }
     if (this.pageReady) {
       const payload: AppStatePayload = { state: state };

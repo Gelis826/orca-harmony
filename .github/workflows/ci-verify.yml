@@ -1,4 +1,4 @@
-name: Verify HarmonyOS Web Adapter & Contract Audit
+name: Verify HarmonyOS Web Adapter & Build HAP
 
 on:
   push:
@@ -7,9 +7,18 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: harmony-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  verify:
+  verify-and-build-hap:
+    name: Verify Web Adapter & Build Unsigned HAP
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout orca-harmony
         uses: actions/checkout@v4
@@ -39,3 +48,32 @@ jobs:
           node ../orca-upstream/mobile/node_modules/typescript/bin/tsc --noEmit
           node ../orca-upstream/mobile/node_modules/vitest/vitest.mjs run
           node scripts/audit-harmony-project.mjs
+
+      - name: Install Linux system dependencies for HarmonyOS toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev
+
+      - name: Setup HarmonyOS CLI tools
+        uses: ErBWs/setup-ohos@v2.0.0
+        with:
+          version: '26.0.1.450'
+          cache: true
+
+      - name: Install HarmonyOS ohpm packages
+        working-directory: harmony-app
+        run: ohpm install --all
+
+      - name: Assemble unsigned release HAP
+        working-directory: harmony-app
+        run: |
+          hvigorw assembleHap --mode module -p product=default -p module=entry@default -p buildMode=release --no-daemon
+          test -f entry/build/default/outputs/default/entry-default-unsigned.hap
+
+      - name: Upload unsigned HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orca-harmony-release-unsigned-hap
+          path: harmony-app/entry/build/default/outputs/default/entry-default-unsigned.hap
+          retention-days: 7
+          if-no-files-found: error

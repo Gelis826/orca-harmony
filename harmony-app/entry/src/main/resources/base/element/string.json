@@ -13,12 +13,20 @@
       "value": "Orca HM"
     },
     {
-      "name": "perm_camera_reason",
-      "value": "用于扫描桌面端 Orca 配对二维码"
-    },
-    {
       "name": "perm_mic_reason",
       "value": "用于语音输入并发送到已配对电脑进行转写"
+    },
+    {
+      "name": "shortcut_pair_label",
+      "value": "Pair Desktop"
+    },
+    {
+      "name": "shortcut_bots_label",
+      "value": "Bots"
+    },
+    {
+      "name": "shortcut_agents_label",
+      "value": "Sessions"
     }
   ]
 }

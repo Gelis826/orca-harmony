@@ -4,9 +4,10 @@ import '../../../orca-upstream/mobile/src/i18n/plural-rules-polyfill'
 
 import React, { Suspense, useEffect, useState, type PropsWithChildren } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ExpoRoot } from 'expo-router'
+import { ExpoRoot, router } from 'expo-router'
 import { SafeAreaFrameContext, SafeAreaInsetsContext } from 'react-native-safe-area-context'
 import { preloadBootRoutes, scheduleCommonRouteWarmup } from './boot-route-preload'
+import { requestHomeTabSelection } from '../shims/harmony-mobile-home-tab-bar'
 import {
   getMobileColorScheme,
   getMobilePalette,
@@ -105,6 +106,35 @@ function readWindowFrame() {
   }
 }
 
+function parseOrcaDeepLinkRoute(rawUrl: string | null | undefined): {
+  pathname: string
+  tabId?: string
+} | null {
+  if (!rawUrl || !rawUrl.startsWith('orca://')) {
+    return null
+  }
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.toLowerCase()
+    const pathPart = parsed.pathname.replace(/^\/+/, '')
+    if (host === 'tab' && pathPart) {
+      return { pathname: '/', tabId: pathPart.split('/')[0] }
+    }
+    if (host === 'pair-scan') {
+      return { pathname: '/pair-scan' }
+    }
+    if (host === 'pair') {
+      return { pathname: `/pair${parsed.search}` }
+    }
+    if (host === 'settings') {
+      return { pathname: '/settings' }
+    }
+  } catch {
+    // Ignore malformed deep link
+  }
+  return null
+}
+
 function HarmonySafeAreaWrapper({ children }: PropsWithChildren) {
   const [insets, setInsets] = useState<HarmonySafeAreaInsets>(() => initialState.safeAreaInsets)
   const [frame, setFrame] = useState(readWindowFrame)
@@ -114,10 +144,23 @@ function HarmonySafeAreaWrapper({ children }: PropsWithChildren) {
       applySafeAreaCssVars(next)
       setInsets(next)
     })
+    const unsubDeepLink = subscribeHarmonyEvent('deepLink', ({ url }) => {
+      const target = parseOrcaDeepLinkRoute(url)
+      if (!target) {
+        return
+      }
+      if (target.tabId) {
+        router.navigate('/')
+        requestHomeTabSelection(target.tabId)
+      } else {
+        router.push(target.pathname as never)
+      }
+    })
     const onResize = () => setFrame(readWindowFrame())
     window.addEventListener('resize', onResize)
     return () => {
       unsubSafeArea()
+      unsubDeepLink()
       window.removeEventListener('resize', onResize)
     }
   }, [])
@@ -132,6 +175,13 @@ function HarmonySafeAreaWrapper({ children }: PropsWithChildren) {
 }
 
 function resolveInitialLocation(): URL {
+  const initialDeepLinkTarget = parseOrcaDeepLinkRoute(initialState.initialDeepLink)
+  if (initialDeepLinkTarget) {
+    if (initialDeepLinkTarget.tabId) {
+      requestHomeTabSelection(initialDeepLinkTarget.tabId)
+    }
+    return new URL(initialDeepLinkTarget.pathname, 'https://orca.harmony.local')
+  }
   try {
     const current = new URL(window.location.href)
     // When opened directly via resource://rawfile/web/index.html or /index.html, normalize pathname to '/'

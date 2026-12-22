@@ -415,16 +415,38 @@ export class MediaBridge {
     return path;
   }
 
+  private resolveUtdFromMime(mimeType: string): string {
+    try {
+      const utd = uniformTypeDescriptor.getUniformDataTypeByMIMEType(mimeType);
+      if (utd) {
+        return utd;
+      }
+    } catch {
+      // Fall back to coarse MIME matching below
+    }
+    const lower = mimeType.toLowerCase();
+    if (lower === 'application/pdf') {
+      return uniformTypeDescriptor.UniformDataType.PDF;
+    }
+    if (lower.startsWith('image/')) {
+      return uniformTypeDescriptor.UniformDataType.IMAGE;
+    }
+    if (lower.startsWith('text/')) {
+      return uniformTypeDescriptor.UniformDataType.PLAIN_TEXT;
+    }
+    return uniformTypeDescriptor.UniformDataType.FILE;
+  }
+
   async shareFile(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
     try {
       const cachedPath = this.stageBase64ToCache(base64, fileName);
-      const utd =
-        uniformTypeDescriptor.getUniformDataTypeByMIMEType(mimeType) ||
-        uniformTypeDescriptor.UniformDataType.FILE;
+      const utd = this.resolveUtdFromMime(mimeType);
       const sharedData = new systemShare.SharedData({
         utd: utd,
         uri: fileUri.getUriFromPath(cachedPath),
-        title: fileName
+        title: fileName,
+        label: 'FILE',
+        description: fileName
       });
       const controller = new systemShare.ShareController(sharedData);
       await controller.show(this.context, {

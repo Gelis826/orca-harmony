@@ -41,25 +41,53 @@ const jsonFiles = walk(harmonyRoot, (n) => /\.json5?$/.test(n))
 for (const f of jsonFiles) {
   const text = readFileSync(f, 'utf8')
   try {
-    const cleaned = text
-      .replace(/\/\/[^\n]*/g, '')
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/,(\s*[}\]])/g, '$1')
-    JSON.parse(cleaned)
+    if (f.endsWith('.json')) {
+      JSON.parse(text)
+    } else {
+      const cleaned = text
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1')
+        .replace(/,(\s*[}\]])/g, '$1')
+      JSON.parse(cleaned)
+    }
     ok(`JSON5 valid: ${relative(harmonyRoot, f)}`)
   } catch (error) {
     fail(`Invalid JSON5 ${relative(harmonyRoot, f)}: ${error.message}`)
   }
 }
 
+function verifyMediaIcon(mediaDir, mediaRef, label) {
+  const name = mediaRef.replace('$media:', '')
+  const pngPath = join(mediaDir, `${name}.png`)
+  const jsonPath = join(mediaDir, `${name}.json`)
+  if (existsSync(pngPath)) {
+    ok(`${label} exists: ${name}.png`)
+    return
+  }
+  if (existsSync(jsonPath)) {
+    try {
+      const layered = JSON.parse(readFileSync(jsonPath, 'utf8'))['layered-image']
+      if (layered && layered.background && layered.foreground) {
+        const bg = layered.background.replace('$media:', '')
+        const fg = layered.foreground.replace('$media:', '')
+        if (!existsSync(join(mediaDir, `${bg}.png`)) || !existsSync(join(mediaDir, `${fg}.png`))) {
+          fail(`Layered icon ${name}.json references missing layer(s): ${bg}.png / ${fg}.png`)
+        } else {
+          ok(`${label} layered icon exists: ${name}.json (${fg}.png + ${bg}.png)`)
+        }
+        return
+      }
+    } catch (err) {
+      fail(`Invalid layered icon JSON ${name}.json: ${err.message}`)
+      return
+    }
+  }
+  fail(`Missing ${label}: ${name}.png or ${name}.json`)
+}
+
 // 2. Validate AppScope & module.json5 references
 const appJson = JSON.parse(readFileSync(join(harmonyRoot, 'AppScope/app.json5'), 'utf8'))
-const appIcon = appJson.app.icon.replace('$media:', '')
-if (!existsSync(join(harmonyRoot, 'AppScope/resources/base/media', `${appIcon}.png`))) {
-  fail(`Missing AppScope icon: ${appIcon}.png`)
-} else {
-  ok(`AppScope icon exists: ${appIcon}.png`)
-}
+verifyMediaIcon(join(harmonyRoot, 'AppScope/resources/base/media'), appJson.app.icon, 'AppScope icon')
 
 const entryMain = join(harmonyRoot, 'entry/src/main')
 const modRaw = readFileSync(join(entryMain, 'module.json5'), 'utf8')
@@ -69,13 +97,13 @@ for (const ab of modJson.module.abilities) {
   if (!existsSync(srcPath)) fail(`Missing ability srcEntry: ${ab.srcEntry}`)
   else ok(`Ability srcEntry exists: ${ab.srcEntry}`)
   for (const iconField of ['icon', 'startWindowIcon']) {
-    const name = ab[iconField].replace('$media:', '')
-    if (!existsSync(join(entryMain, 'resources/base/media', `${name}.png`))) {
-      fail(`Missing entry media: ${name}.png`)
-    } else {
-      ok(`Entry media exists: ${name}.png`)
-    }
+    verifyMediaIcon(join(entryMain, 'resources/base/media'), ab[iconField], `Entry ${iconField}`)
   }
+}
+for (const ext of modJson.module.extensionAbilities ?? []) {
+  const srcPath = join(entryMain, ext.srcEntry)
+  if (!existsSync(srcPath)) fail(`Missing extensionAbility srcEntry: ${ext.srcEntry}`)
+  else ok(`ExtensionAbility srcEntry exists: ${ext.srcEntry}`)
 }
 
 const pagesJson = JSON.parse(
@@ -87,7 +115,34 @@ for (const pg of pagesJson.src) {
   else ok(`Page exists: ${pg}.ets`)
 }
 
-const strRefs = [...new Set([...modRaw.matchAll(/\$string:([A-Za-z0-9_]+)/g)].map((m) => m[1]))]
+const shortcutsPath = join(entryMain, 'resources/base/profile/shortcuts_config.json')
+const shortcutsRaw = existsSync(shortcutsPath) ? readFileSync(shortcutsPath, 'utf8') : ''
+if (shortcutsRaw) {
+  const shortcutsJson = JSON.parse(shortcutsRaw)
+  const expectedBundle = appJson.app.bundleName
+  for (const sc of shortcutsJson.shortcuts ?? []) {
+    if (sc.icon) {
+      const iconName = sc.icon.replace('$media:', '')
+      const mediaDir = join(entryMain, 'resources/base/media')
+      if (!existsSync(join(mediaDir, `${iconName}.svg`)) && !existsSync(join(mediaDir, `${iconName}.png`))) {
+        fail(`Shortcut ${sc.shortcutId} missing icon: ${iconName}.svg/.png`)
+      } else {
+        ok(`Shortcut ${sc.shortcutId} icon exists: ${iconName}`)
+      }
+    }
+    for (const w of sc.wants ?? []) {
+      if (w.bundleName !== expectedBundle) {
+        fail(`Shortcut ${sc.shortcutId} bundleName (${w.bundleName}) != AppScope (${expectedBundle})`)
+      }
+    }
+  }
+}
+
+const strRefs = [
+  ...new Set(
+    [...`${modRaw}\n${shortcutsRaw}`.matchAll(/\$string:([A-Za-z0-9_]+)/g)].map((m) => m[1])
+  )
+]
 for (const locale of ['base', 'zh_CN', 'en_US']) {
   const strObj = JSON.parse(
     readFileSync(join(entryMain, 'resources', locale, 'element/string.json'), 'utf8')

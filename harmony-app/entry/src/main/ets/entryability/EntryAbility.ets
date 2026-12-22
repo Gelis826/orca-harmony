@@ -1,11 +1,14 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { webview } from '@kit.ArkWeb';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { SafeAreaInsetsPayload } from '../bridge/BridgeTypes';
 
 const TAG = 'OrcaEntryAbility';
 const DOMAIN = 0x0000;
+const WINDOW_INSET_RESYNC_DELAY_MS = 150;
 
 export const STORAGE_KEY_SAFE_AREA = 'orcaSafeAreaInsets';
 export const STORAGE_KEY_KEYBOARD_HEIGHT = 'orcaKeyboardHeight';
@@ -18,9 +21,14 @@ export const STORAGE_KEY_MAIN_WINDOW = 'orcaMainWindow';
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
   private suspendDelayId: number | null = null;
+  private currentWindowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
+  private layoutFullScreenActive: boolean = false;
+  private lastKnownFullscreenTopVp: number = 0;
+  private insetResyncTimer: number = -1;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onCreate');
+    this.configureArkWebEngine();
     AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, JSON.stringify({
       top: 0,
       right: 0,
@@ -56,18 +64,40 @@ export default class EntryAbility extends UIAbility {
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onWindowStageCreate');
+    this.currentWindowStatus = window.WindowStatusType.UNDEFINED;
+    this.layoutFullScreenActive = false;
+    this.lastKnownFullscreenTopVp = 0;
+
     windowStage.getMainWindow().then((win: window.Window) => {
       this.mainWindow = win;
       AppStorage.setOrCreate(STORAGE_KEY_MAIN_WINDOW, win);
 
-      // Immersive full-screen window so Web SPA controls status/navigation safe-area insets.
-      win.setWindowLayoutFullScreen(true).catch(() => {});
+      // Apply immersive full-screen on full/split windows and standard decor on floating windows.
+      this.syncWindowStatus(win, true);
       const scheme = (AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark');
       this.applySystemBarColors(scheme);
 
       win.on('avoidAreaChange', () => {
         this.refreshSafeAreaInsets(win);
       });
+
+      try {
+        win.on('windowStatusChange', (status: window.WindowStatusType) => {
+          this.applyWindowStatus(win, status, true);
+          this.refreshSafeAreaInsets(win);
+          this.scheduleInsetResync();
+        });
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'windowStatusChange listener skipped: %{public}s', JSON.stringify(err));
+      }
+
+      try {
+        win.on('windowSizeChange', () => {
+          this.refreshSafeAreaInsets(win);
+        });
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'windowSizeChange listener skipped: %{public}s', JSON.stringify(err));
+      }
 
       win.on('keyboardHeightChange', (heightPx: number) => {
         let heightVp = 0;
@@ -91,6 +121,7 @@ export default class EntryAbility extends UIAbility {
       }
       hilog.info(DOMAIN, TAG, 'Loaded pages/Index successfully');
       if (this.mainWindow) {
+        this.syncWindowStatus(this.mainWindow, false);
         this.refreshSafeAreaInsets(this.mainWindow);
       }
     });
@@ -99,6 +130,11 @@ export default class EntryAbility extends UIAbility {
   onForeground(): void {
     this.cancelBackgroundGrace();
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'active');
+    if (this.mainWindow) {
+      this.syncWindowStatus(this.mainWindow, true);
+      this.refreshSafeAreaInsets(this.mainWindow);
+      this.scheduleInsetResync();
+    }
   }
 
   onBackground(): void {
@@ -107,14 +143,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    this.clearInsetResyncTimer();
     this.cancelBackgroundGrace();
   }
 
   onWindowStageDestroy(): void {
+    this.clearInsetResyncTimer();
     this.cancelBackgroundGrace();
     if (this.mainWindow) {
       try {
         this.mainWindow.off('avoidAreaChange');
+        this.mainWindow.off('windowStatusChange');
+        this.mainWindow.off('windowSizeChange');
         this.mainWindow.off('keyboardHeightChange');
       } catch {
         // Ignore cleanup errors
@@ -123,8 +163,85 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private configureArkWebEngine(): void {
+    if (deviceInfo.sdkApiVersion < 23 || !canIUse('SystemCapability.Web.Webview.Core')) {
+      return;
+    }
+    try {
+      webview.WebviewController.setActiveWebEngineVersion(
+        webview.ArkWebEngineVersion.ARKWEB_EVERGREEN
+      );
+      hilog.info(DOMAIN, TAG, 'ArkWeb active engine set to ARKWEB_EVERGREEN');
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setActiveWebEngineVersion skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private clearInsetResyncTimer(): void {
+    if (this.insetResyncTimer !== -1) {
+      clearTimeout(this.insetResyncTimer);
+      this.insetResyncTimer = -1;
+    }
+  }
+
+  private scheduleInsetResync(): void {
+    this.clearInsetResyncTimer();
+    this.insetResyncTimer = setTimeout(() => {
+      this.insetResyncTimer = -1;
+      if (!this.mainWindow) {
+        return;
+      }
+      this.syncWindowStatus(this.mainWindow, false);
+      this.refreshSafeAreaInsets(this.mainWindow);
+    }, WINDOW_INSET_RESYNC_DELAY_MS);
+  }
+
+  private applyLayoutFullScreenPolicy(win: window.Window, shouldFullScreen: boolean): void {
+    win.setWindowLayoutFullScreen(shouldFullScreen).then(() => {
+      if (this.mainWindow !== win) {
+        return;
+      }
+      this.layoutFullScreenActive = shouldFullScreen;
+      this.refreshSafeAreaInsets(win);
+    }).catch(() => {
+      if (this.mainWindow === win) {
+        this.refreshSafeAreaInsets(win);
+      }
+    });
+  }
+
+  private applyWindowStatus(
+    win: window.Window,
+    status: window.WindowStatusType,
+    forceLayoutPolicy: boolean
+  ): void {
+    const statusChanged = this.currentWindowStatus !== status;
+    this.currentWindowStatus = status;
+    const isFloating = status === window.WindowStatusType.FLOATING;
+    if (forceLayoutPolicy || statusChanged) {
+      this.applyLayoutFullScreenPolicy(win, !isFloating);
+    }
+  }
+
+  private syncWindowStatus(win: window.Window, forceLayoutPolicy: boolean): void {
+    try {
+      const status = win.getWindowStatus();
+      this.applyWindowStatus(win, status, forceLayoutPolicy);
+    } catch {
+      if (forceLayoutPolicy) {
+        this.applyLayoutFullScreenPolicy(win, true);
+      }
+    }
+  }
+
   private captureDeepLinkFromWant(want: Want): void {
-    const uri = want.uri;
+    let uri = want.uri ?? '';
+    if ((!uri || !uri.startsWith('orca://')) && want.parameters) {
+      const targetUri = want.parameters['targetUri'];
+      if (typeof targetUri === 'string' && targetUri.startsWith('orca://')) {
+        uri = targetUri;
+      }
+    }
     if (uri && uri.startsWith('orca://')) {
       hilog.info(DOMAIN, TAG, 'Captured deep link: %{public}s', uri);
       AppStorage.setOrCreate(STORAGE_KEY_DEEP_LINK, uri);
@@ -168,10 +285,24 @@ export default class EntryAbility extends UIAbility {
       const rightPx = Math.max(sysArea.rightRect.width, cutoutArea.rightRect.width);
 
       const uiContext = win.getUIContext();
-      const topVp = Math.round(uiContext.px2vp(topPx));
+      let topVp = Math.round(uiContext.px2vp(topPx));
       const rightVp = Math.round(uiContext.px2vp(rightPx));
       const bottomVp = Math.round(uiContext.px2vp(bottomPx));
       const leftVp = Math.round(uiContext.px2vp(leftPx));
+
+      const isFloating = this.currentWindowStatus === window.WindowStatusType.FLOATING;
+      if (isFloating && !this.layoutFullScreenActive) {
+        topVp = 0;
+      } else if (topVp > 0) {
+        this.lastKnownFullscreenTopVp = topVp;
+      } else if (
+        this.layoutFullScreenActive &&
+        (this.currentWindowStatus === window.WindowStatusType.FULL_SCREEN ||
+          this.currentWindowStatus === window.WindowStatusType.UNDEFINED) &&
+        this.lastKnownFullscreenTopVp > 0
+      ) {
+        topVp = this.lastKnownFullscreenTopVp;
+      }
 
       const insets: SafeAreaInsetsPayload = {
         top: topVp,

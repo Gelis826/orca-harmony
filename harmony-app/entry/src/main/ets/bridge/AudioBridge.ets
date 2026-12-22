@@ -121,6 +121,19 @@ export class AudioBridge {
     }
   }
 
+  stopRecordingOnBackground(): void {
+    if (!this.isRecording) {
+      return;
+    }
+    hilog.info(DOMAIN, TAG, 'Stopping active microphone capture on background transition');
+    const payload: AudioInterruptionPayload = {
+      type: 'begin',
+      shouldResume: false
+    };
+    this.emitEvent('audioInterruption', JSON.stringify(payload));
+    this.setRecording(false).catch(() => {});
+  }
+
   async tearDown(): Promise<OkPayload> {
     this.isRecording = false;
     const cap = this.capturer;
