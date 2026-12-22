@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
+import { util } from '@kit.ArkTS';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -27,8 +28,15 @@ const TAG = 'OrcaIndexPage';
 const DOMAIN = 0x0000;
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
 const RAWFILE_WEB_PREFIX = 'web/';
+const ENTRY_JS_PATH = 'assets/entry.js';
 const CONSENT_PREF_NAME = 'orca_harmony_consent';
 const CONSENT_KEY_V1 = 'privacy_consent_v1';
+const BLANKLESS_MIN_SIMILARITY = 0.33;
+const MAX_RENDER_RECOVERIES_PER_MINUTE = 3;
+
+interface WebManifestMeta {
+  builtAt?: string;
+}
 
 function mimeTypeForPath(filePath: string): string {
   const lower = filePath.toLowerCase();
@@ -77,6 +85,10 @@ struct Index {
   private webController: webview.WebviewController = new webview.WebviewController();
   private bridge: OrcaHarmonyBridge | null = null;
   private abilityContext: common.UIAbilityContext | null = null;
+  private bundleEtag: string = 'orca-v1';
+  private blanklessKey: string = '';
+  private blanklessShouldStart: boolean = false;
+  private renderRecoveryTimestamps: Array<number> = [];
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
     '{"top":0,"right":0,"bottom":0,"left":0}';
@@ -105,6 +117,7 @@ struct Index {
   aboutToAppear(): void {
     const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.abilityContext = ctx;
+    this.bundleEtag = this.readBundleEtag(ctx);
     this.privacyAccepted = this.readPrivacyConsent(ctx);
     const bridge = new OrcaHarmonyBridge(ctx, this.webController);
     const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
@@ -135,6 +148,85 @@ struct Index {
   aboutToDisappear(): void {
     this.bridge?.dispose();
     this.bridge = null;
+  }
+
+  private readBundleEtag(ctx: common.UIAbilityContext): string {
+    try {
+      const bytes = ctx.resourceManager.getRawFileContentSync(`${RAWFILE_WEB_PREFIX}harmony-web-manifest.json`);
+      const text = util.TextDecoder.create('utf-8').decodeToString(bytes);
+      const parsed = JSON.parse(text) as WebManifestMeta;
+      if (parsed && typeof parsed.builtAt === 'string' && parsed.builtAt.length > 0) {
+        return `"${parsed.builtAt}"`;
+      }
+    } catch {
+      // Fall back to default ETag when manifest cannot be read
+    }
+    return '"orca-v1"';
+  }
+
+  private precompileBootScript(): void {
+    if (!this.abilityContext) {
+      return;
+    }
+    try {
+      const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
+        `${RAWFILE_WEB_PREFIX}${ENTRY_JS_PATH}`
+      );
+      const cacheOptions: webview.CacheOptions = {
+        responseHeaders: [
+          {
+            headerKey: 'E-Tag',
+            headerValue: this.bundleEtag
+          }
+        ]
+      };
+      this.webController
+        .precompileJavaScript(`${VIRTUAL_ORIGIN}/${ENTRY_JS_PATH}`, scriptBytes, cacheOptions)
+        .then((code: number) => {
+          hilog.info(DOMAIN, TAG, 'Boot JS precompile result code=%{public}d', code);
+        })
+        .catch((err: Object) => {
+          hilog.warn(DOMAIN, TAG, 'Boot JS precompile skipped: %{public}s', JSON.stringify(err));
+        });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'Boot JS precompile read failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private prepareBlanklessLoading(): void {
+    this.blanklessKey = `orca_home_${this.colorScheme}`;
+    this.blanklessShouldStart = false;
+    try {
+      const info = this.webController.getBlanklessInfoWithKey(this.blanklessKey);
+      if (
+        info.errCode === webview.WebBlanklessErrorCode.SUCCESS &&
+        info.similarity >= BLANKLESS_MIN_SIMILARITY
+      ) {
+        this.blanklessShouldStart = true;
+      }
+    } catch {
+      // Unsupported on tablet or older runtimes (error 801); skip silently
+      this.blanklessShouldStart = false;
+    }
+  }
+
+  private handleRenderExited(reasonCode: number): void {
+    hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
+    this.bridge?.setPageReady(false);
+    const now = Date.now();
+    this.renderRecoveryTimestamps = this.renderRecoveryTimestamps.filter(
+      (ts: number) => now - ts < 60000
+    );
+    if (this.renderRecoveryTimestamps.length >= MAX_RENDER_RECOVERIES_PER_MINUTE) {
+      hilog.error(DOMAIN, TAG, 'Skipping auto-reload after repeated render process crashes');
+      return;
+    }
+    this.renderRecoveryTimestamps.push(now);
+    try {
+      this.webController.refresh();
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'ArkWeb refresh recovery failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   private readPrivacyConsent(ctx: common.UIAbilityContext): boolean {
@@ -340,6 +432,12 @@ struct Index {
           headerValue: isImmutableHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache'
         }
       ];
+      if (pathPart === ENTRY_JS_PATH) {
+        headers.push({
+          headerKey: 'E-Tag',
+          headerValue: this.bundleEtag
+        });
+      }
       response.setResponseHeader(headers);
       response.setResponseData(content.buffer);
       response.setResponseEncoding('utf-8');
@@ -387,6 +485,8 @@ struct Index {
             .imageAccess(true)
             .onlineImageAccess(true)
             .mixedMode(MixedMode.All)
+            .darkMode(WebDarkMode.Auto)
+            .enableHapticFeedback(true)
             .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
             .zoomAccess(false)
             .mediaPlayGestureAccess(false)
@@ -395,6 +495,25 @@ struct Index {
               name: 'OrcaHarmonyBridge',
               methodList: OrcaHarmonyBridge.PROXY_METHODS,
               controller: this.webController
+            })
+            .onControllerAttached(() => {
+              this.prepareBlanklessLoading();
+              this.precompileBootScript();
+            })
+            .onPageBegin((event) => {
+              if (
+                this.blanklessShouldStart &&
+                event &&
+                event.url &&
+                event.url.startsWith(VIRTUAL_ORIGIN)
+              ) {
+                this.blanklessShouldStart = false;
+                try {
+                  this.webController.setBlanklessLoadingWithKey(this.blanklessKey, true);
+                } catch {
+                  // Ignore blankless activation failures on unsupported devices
+                }
+              }
             })
             .onInterceptRequest((event) => {
               if (!event || !event.request) {
@@ -408,6 +527,17 @@ struct Index {
               this.bridge?.setPageReady(true);
               this.measureSafeAreaFromWindow(mainWin);
               this.onKeyboardChanged();
+            })
+            .onRenderExited((event) => {
+              this.handleRenderExited(event ? event.renderExitReason : -1);
+            })
+            .onRenderProcessNotResponding((data) => {
+              hilog.warn(
+                DOMAIN,
+                TAG,
+                'ArkWeb render process not responding (reason=%{public}d)',
+                data ? data.reason : -1
+              );
             })
             .onPermissionRequest((event) => {
               if (!event || !event.request) {

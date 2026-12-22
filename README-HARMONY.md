@@ -1,6 +1,6 @@
 # Orca Mobile — HarmonyOS NEXT (`.hap`) 打包与适配工程
 
-本项目将上游 [`stablyai/orca`](https://github.com/stablyai/orca) 移动端（Expo ~58 + React Native 0.88.2 + React 19.3 + Reanimated 4 + 15+ 原生/Expo 模块）完整适配并打包为 **HarmonyOS NEXT（API 12+，Stage 模型，ArkTS）** 工程。
+本项目将上游 [`stablyai/orca`](https://github.com/stablyai/orca) 移动端（Expo ~58 + React Native 0.88.2 + React 19.3 + Reanimated 4 + 15+ 原生/Expo 模块）完整适配并打包为 **HarmonyOS 6（API 22+ / `6.0.2(22)`，Stage 模型，ArkTS）** 工程。
 
 采用 **ArkWeb 容器 + 全能力原生 JSBridge（`window.OrcaHarmonyBridge`）** 架构，通过 ArkWeb `onInterceptRequest` 将虚拟 HTTPS 源 `https://orca.harmony.local/` 直接映射至本地 `resources/rawfile/web/`，兼顾：
 - 完整的原生路由、WebCrypto（AES-256-GCM）、ESM 代码分割与 SPA History 路由；

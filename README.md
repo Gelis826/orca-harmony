@@ -1,6 +1,6 @@
 # Orca HarmonyOS NEXT
 
-Unofficial community port of [`stablyai/orca`](https://github.com/stablyai/orca) Mobile for **HarmonyOS NEXT (API 12+, Stage Model, ArkTS)** — built with a **non-invasive adapter architecture** that tracks upstream Orca without forking its source tree.
+Unofficial community port of [`stablyai/orca`](https://github.com/stablyai/orca) Mobile for **HarmonyOS 6 (API 22+, `6.0.2(22)`, Stage Model, ArkTS)** — built with a **non-invasive adapter architecture** that tracks upstream Orca without forking its source tree.
 
 > **Unofficial Notice**: This is an independent community project based on MIT-licensed [`stablyai/orca`](https://github.com/stablyai/orca) and is not affiliated with or endorsed by Lovecast Inc. / Stably AI.
 >

@@ -9,7 +9,7 @@ This project MUST strictly adhere to the **"Non-Invasive Full-Feature Upstream T
 3. **Strict Thin-Adapter / Native-Shell Boundary**:
    - `web-adapter/`: Thin bundler, route code-splitting, HarmonyOS native-module shims, and typed JSBridge client only.
    - `harmony-app/`: HarmonyOS NEXT native shell (`ArkWeb` + virtual HTTPS origin + `@kit.*` system capability bridges + native system-level enhancements such as `ImmersiveTabBar`, `PasteButton`, `PrivacyConsentDialog`, window/safe-area/lifecycle/network management).
-4. **Progressive Compatibility**: Keep `compatibleSdkVersion` broad (`5.0.0(12)`) and gate newer HarmonyOS APIs (API 20+/23+/24+/26+) behind runtime `deviceInfo.apiAvailable(...)` / `canIUse(...)` checks.
+4. **Progressive Compatibility**: Keep `compatibleSdkVersion` at `6.0.2(22)` (HarmonyOS 6.0.2+) and gate newer HarmonyOS APIs (API 23+/24+/26+) behind runtime `deviceInfo.sdkApiVersion` / `canIUse(...)` checks.
 
 ## Mandatory Post-Change Workflow (Build, Sign & Install)
 

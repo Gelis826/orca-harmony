@@ -59,12 +59,83 @@ export class SystemBridge {
 
   // ---- Haptics ----
 
+  private resolvePresetHaptic(kind: string): vibrator.VibratePreset {
+    if (kind === 'heavyImpact') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_HARD,
+        count: 1,
+        intensity: 100
+      };
+    }
+    if (kind === 'mediumImpact') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_SHARP,
+        count: 1,
+        intensity: 85
+      };
+    }
+    if (kind === 'success') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_NOTICE_SUCCESS,
+        count: 1,
+        intensity: 90
+      };
+    }
+    if (kind === 'warning') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_NOTICE_WARNING,
+        count: 1,
+        intensity: 90
+      };
+    }
+    if (kind === 'error') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_NOTICE_FAILURE,
+        count: 1,
+        intensity: 100
+      };
+    }
+    if (kind === 'lightImpact') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_SOFT,
+        count: 1,
+        intensity: 90
+      };
+    }
+    return {
+      type: 'preset',
+      effectId: vibrator.HapticFeedback.EFFECT_SOFT,
+      count: 1,
+      intensity: 70
+    };
+  }
+
   triggerHaptic(kind: string): void {
     const now = Date.now();
     if (now >= this.lastHapticAtMs && now - this.lastHapticAtMs < HAPTIC_COOLDOWN_MS) {
       return;
     }
     this.lastHapticAtMs = now;
+    const isNotificationKind = kind === 'success' || kind === 'warning' || kind === 'error';
+    const attr: vibrator.VibrateAttribute = {
+      id: 0,
+      usage: isNotificationKind ? 'notification' : 'touch'
+    };
+    try {
+      const preset = this.resolvePresetHaptic(kind);
+      if (vibrator.isSupportEffectSync(preset.effectId)) {
+        vibrator.startVibration(preset, attr).catch(() => {});
+        return;
+      }
+    } catch {
+      // Fall back to timed vibration below
+    }
     try {
       let durationMs = 10;
       if (kind === 'heavyImpact' || kind === 'error') {
@@ -77,10 +148,6 @@ export class SystemBridge {
       const effect: vibrator.VibrateTime = {
         type: 'time',
         duration: durationMs
-      };
-      const attr: vibrator.VibrateAttribute = {
-        id: 0,
-        usage: 'touch'
       };
       vibrator.startVibration(effect, attr).catch(() => {});
     } catch {
@@ -375,6 +442,7 @@ export class SystemBridge {
         }
       });
       this.startNetworkBoostHandoverObserver();
+      this.setNetworkSceneActive(true);
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'startNetworkObserver failed: %{public}s', JSON.stringify(err));
     }
@@ -409,6 +477,23 @@ export class SystemBridge {
     }
   }
 
+  setNetworkSceneActive(active: boolean): void {
+    if (!canIUse('SystemCapability.Communication.NetworkBoost.Core')) {
+      return;
+    }
+    try {
+      const desc: netBoost.SceneDesc = {
+        scene: 'cloudService',
+        sceneEvent: active
+          ? netBoost.SceneEvent.SCENE_EVENT_ENTER
+          : netBoost.SceneEvent.SCENE_EVENT_LEAVE
+      };
+      netBoost.setSceneDesc(desc);
+    } catch {
+      // Ignore when scene acceleration is unavailable on current device/network
+    }
+  }
+
   setNetworkLowPowerMode(enabled: boolean): void {
     if (
       deviceInfo.sdkApiVersion < 24 ||
@@ -425,6 +510,7 @@ export class SystemBridge {
 
   stopNetworkObserver(): void {
     this.clearNetworkDebounceTimer();
+    this.setNetworkSceneActive(false);
     this.stopNetworkBoostHandoverObserver();
     this.lastEmittedNetworkSignature = '';
     if (!this.netCon) {

@@ -164,16 +164,38 @@ export default class EntryAbility extends UIAbility {
   }
 
   private configureArkWebEngine(): void {
-    if (deviceInfo.sdkApiVersion < 23 || !canIUse('SystemCapability.Web.Webview.Core')) {
+    if (!canIUse('SystemCapability.Web.Webview.Core')) {
       return;
     }
     try {
-      webview.WebviewController.setActiveWebEngineVersion(
-        webview.ArkWebEngineVersion.ARKWEB_EVERGREEN
+      const targetEngine =
+        deviceInfo.sdkApiVersion >= 23
+          ? webview.ArkWebEngineVersion.ARKWEB_EVERGREEN
+          : webview.ArkWebEngineVersion.M132;
+      webview.WebviewController.setActiveWebEngineVersion(targetEngine);
+      hilog.info(
+        DOMAIN,
+        TAG,
+        'ArkWeb active engine set to %{public}s',
+        deviceInfo.sdkApiVersion >= 23 ? 'ARKWEB_EVERGREEN' : 'M132'
       );
-      hilog.info(DOMAIN, TAG, 'ArkWeb active engine set to ARKWEB_EVERGREEN');
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'setActiveWebEngineVersion skipped: %{public}s', JSON.stringify(err));
+    }
+
+    try {
+      // Allow https://orca.harmony.local/ to reach paired LAN Orca desktops without Chromium PNA preflight blocks.
+      webview.WebviewController.enablePrivateNetworkAccess(false);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'enablePrivateNetworkAccess skipped: %{public}s', JSON.stringify(err));
+    }
+
+    try {
+      // Pre-initialize ArkWeb engine during UIAbility cold start in parallel with ArkUI mounting.
+      webview.WebviewController.initializeWebEngine();
+      hilog.info(DOMAIN, TAG, 'ArkWeb engine pre-initialized');
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'initializeWebEngine skipped: %{public}s', JSON.stringify(err));
     }
   }
 
