@@ -17,7 +17,7 @@
  *     "profileFile": "orca-hm-release.p7b"
  *   }
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,6 +34,7 @@ const binDir = join(toolsRoot, 'bin')
 const toolchainsDir = join(sdkDir, 'default/openharmony/toolchains')
 const hvigorCmd = join(binDir, process.platform === 'win32' ? 'hvigorw.bat' : 'hvigorw')
 const signToolJar = join(toolchainsDir, 'lib/hap-sign-tool.jar')
+const packingToolJar = join(toolchainsDir, 'lib/app_packing_tool.jar')
 const bundledJava = join(toolsRoot, 'tool/jre/bin', process.platform === 'win32' ? 'java.exe' : 'java')
 
 function runChecked(cmd, args, options = {}) {
@@ -157,7 +158,7 @@ function buildAppPack(skipWeb) {
     runChecked(process.execPath, ['scripts/audit-harmony-project.mjs'], { cwd: adapterDir })
   }
 
-  console.log('\n[2/3] Assembling unsigned release .app pack via hvigorw...')
+  console.log('\n[2/3] Assembling unsigned release .app & .hap via hvigorw...')
   const env = {
     ...process.env,
     DEVECO_SDK_HOME: sdkDir,
@@ -169,67 +170,127 @@ function buildAppPack(skipWeb) {
     { cwd: harmonyDir, env }
   )
 
-  const outDir = join(harmonyDir, 'build/outputs/default')
-  const appFile = readdirSync(outDir).find((n) => n.endsWith('.app'))
-  if (!appFile) {
-    throw new Error(`No .app output found in ${outDir}`)
+  const appOutDir = join(harmonyDir, 'build/outputs/default')
+  const hapOutDir = join(harmonyDir, 'entry/build/default/outputs/default')
+  const unsignedHapName = readdirSync(hapOutDir).find((n) => n.endsWith('unsigned.hap'))
+  const packInfoPath = join(appOutDir, 'pack.info')
+  const unsignedAppName = readdirSync(appOutDir).find((n) => n.endsWith('.app'))
+  if (!unsignedHapName || !existsSync(packInfoPath) || !unsignedAppName) {
+    throw new Error(`Missing hvigorw outputs in ${appOutDir} or ${hapOutDir}`)
   }
 
   const appJson = JSON.parse(readFileSync(join(harmonyDir, 'AppScope/app.json5'), 'utf8'))
   const versionName = appJson.app?.versionName || '0.0.81'
   const versionCode = appJson.app?.versionCode || 45
-
   mkdirSync(distDir, { recursive: true })
   const unsignedAppDist = join(distDir, `orca-hm-v${versionName}-b${versionCode}-unsigned.app`)
-  copyFileSync(join(outDir, appFile), unsignedAppDist)
-  console.log(`[2/3] Unsigned .app pack ready: ${unsignedAppDist}`)
+  copyFileSync(join(appOutDir, unsignedAppName), unsignedAppDist)
 
   const releaseCfgPath = join(signingDir, 'signing.release.json')
   if (!existsSync(releaseCfgPath)) {
-    console.log('\n[3/3] Skipped .app signing: run `node scripts/build-agc-app.mjs --init-release-csr` and download release cert/profile from AGC first.')
+    console.log(`\n[3/3] Unsigned .app ready: ${unsignedAppDist}`)
+    console.log('      Run `node scripts/build-agc-app.mjs --init-release-csr` and download release cert/profile from AGC to sign.')
     return
   }
   const cfg = JSON.parse(readFileSync(releaseCfgPath, 'utf8'))
   const keystoreFile = resolve(signingDir, cfg.keystoreFile)
   const appCertFile = resolve(signingDir, cfg.appCertFile)
   const profileFile = resolve(signingDir, cfg.profileFile)
-
-  if (!existsSync(appCertFile) || !existsSync(profileFile)) {
-    console.log('\n[3/3] Waiting for AGC Release certificate & profile:')
-    console.log(`      Expected cert:    ${appCertFile} (${existsSync(appCertFile) ? 'OK' : 'MISSING'})`)
-    console.log(`      Expected profile: ${profileFile} (${existsSync(profileFile) ? 'OK' : 'MISSING'})`)
+  if (!existsSync(keystoreFile) || !existsSync(appCertFile) || !existsSync(profileFile)) {
+    console.log(`\n[3/3] Unsigned .app ready: ${unsignedAppDist}`)
+    console.log('      Waiting for release keystore / .cer / .p7b in harmony-app/signing/.')
     return
   }
 
-  const signedAppDist = join(distDir, `orca-hm-v${versionName}-b${versionCode}-release-signed.app`)
   const javaCmd = existsSync(bundledJava) ? bundledJava : 'java'
-  console.log(`\n[3/3] Signing release .app -> ${signedAppDist}`)
-  runChecked(javaCmd, [
-    '-jar',
-    signToolJar,
-    'sign-app',
-    '-mode',
-    'localSign',
-    '-keyAlias',
-    cfg.keyAlias,
-    '-keyPwd',
-    cfg.keyPwd,
-    '-keystoreFile',
-    keystoreFile,
-    '-keystorePwd',
-    cfg.keystorePwd,
-    '-appCertFile',
-    appCertFile,
-    '-profileFile',
-    profileFile,
-    '-signAlg',
-    'SHA256withECDSA',
-    '-inFile',
-    unsignedAppDist,
-    '-outFile',
-    signedAppDist
-  ])
-  console.log(`\n[AGC] Signed .app ready to upload to Huawei AppGallery Connect / AppTest:\n      ${signedAppDist}`)
+  const tmpPackDir = join(distDir, '.tmp-agc-pack')
+  mkdirSync(tmpPackDir, { recursive: true })
+  const tmpSignedHap = join(tmpPackDir, 'entry-default.hap')
+  const tmpPackedApp = join(tmpPackDir, 'orca-hm-release-unsigned.app')
+  const pacJsonPath = join(appOutDir, 'pac.json')
+  const signedAppDist = join(distDir, `orca-hm-v${versionName}-b${versionCode}-release-signed.app`)
+
+  try {
+    console.log('\n[3/3] Step A: Signing inner entry-default.hap with Release cert & profile...')
+    runChecked(javaCmd, [
+      '-jar',
+      signToolJar,
+      'sign-app',
+      '-mode',
+      'localSign',
+      '-keyAlias',
+      cfg.keyAlias,
+      '-keyPwd',
+      cfg.keyPwd,
+      '-keystoreFile',
+      keystoreFile,
+      '-keystorePwd',
+      cfg.keystorePwd,
+      '-appCertFile',
+      appCertFile,
+      '-profileFile',
+      profileFile,
+      '-signAlg',
+      'SHA256withECDSA',
+      '-signCode',
+      '1',
+      '-inFile',
+      join(hapOutDir, unsignedHapName),
+      '-outFile',
+      tmpSignedHap
+    ])
+
+    console.log('\n[3/3] Step B: Repacking signed entry-default.hap + pack.info + pac.json into .app...')
+    const packArgs = [
+      '-jar',
+      packingToolJar,
+      '--mode',
+      'app',
+      '--hap-path',
+      tmpSignedHap,
+      '--pack-info-path',
+      packInfoPath,
+      '--out-path',
+      tmpPackedApp,
+      '--force',
+      'true'
+    ]
+    if (existsSync(pacJsonPath)) {
+      packArgs.push('--pac-json-path', pacJsonPath)
+    }
+    runChecked(javaCmd, packArgs)
+
+    console.log(`\n[3/3] Step C: Signing outer .app pack -> ${signedAppDist}`)
+    runChecked(javaCmd, [
+      '-jar',
+      signToolJar,
+      'sign-app',
+      '-mode',
+      'localSign',
+      '-keyAlias',
+      cfg.keyAlias,
+      '-keyPwd',
+      cfg.keyPwd,
+      '-keystoreFile',
+      keystoreFile,
+      '-keystorePwd',
+      cfg.keystorePwd,
+      '-appCertFile',
+      appCertFile,
+      '-profileFile',
+      profileFile,
+      '-signAlg',
+      'SHA256withECDSA',
+      '-inFile',
+      tmpPackedApp,
+      '-outFile',
+      signedAppDist
+    ])
+  } finally {
+    rmSync(tmpPackDir, { recursive: true, force: true })
+  }
+
+  console.log(`\n[AGC] Official dual-signed Release .app (signed inner HAP + signed outer APP) ready:\n      ${signedAppDist}`)
 }
 
 function main() {
