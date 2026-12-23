@@ -946,8 +946,52 @@ async function tryLoadOptionalReactCompilerPlugin() {
   }
   const hasRootPkg = existsSync(join(upstreamRoot, 'node_modules/oxc-transform-react'))
   const hasMobilePkg = existsSync(join(mobileNodeModules, 'oxc-transform-react'))
-  if (!hasRootPkg && !hasMobilePkg) {
+  const hasAdapterPkg = existsSync(join(adapterDir, 'node_modules/oxc-transform-react'))
+  if (!hasRootPkg && !hasMobilePkg && !hasAdapterPkg) {
+    console.warn(
+      '[build-harmony-web] WARN: React Compiler disabled (oxc-transform-react not installed in orca-upstream, mobile, or web-adapter). ' +
+        'Upstream mobile/app.json sets experiments.reactCompiler=true; installing oxc-transform-react restores automatic memoization.'
+    )
     return null
+  }
+  if (hasAdapterPkg && !hasRootPkg && !hasMobilePkg) {
+    const adapterRequire = createRequire(join(adapterDir, 'package.json'))
+    const { transform } = adapterRequire('oxc-transform-react')
+    const REACT_COMPILER_OPTIONS = { target: '19' }
+    const norm = (file) => (process.platform === 'win32' ? file.toLowerCase() : file)
+    const roots = ['app', 'src', 'web-entry'].map((dir) => norm(join(mobileDir, dir)) + sep)
+    return {
+      name: 'mobile-react-compiler-adapter',
+      setup(build) {
+        const sourcemap = Boolean(build.initialOptions.sourcemap)
+        build.onLoad({ filter: /\.tsx?$/ }, async (args) => {
+          const normalized = norm(args.path)
+          if (
+            !roots.some((root) => normalized.startsWith(root)) ||
+            normalized.includes(`${sep}node_modules${sep}`) ||
+            normalized.includes('.generated.')
+          ) {
+            return undefined
+          }
+          const source = await readFile(args.path, 'utf8')
+          const lang = args.path.endsWith('.tsx') ? 'tsx' : 'ts'
+          const result = await transform(args.path, source, {
+            lang,
+            sourceType: 'module',
+            jsx: 'preserve',
+            sourcemap,
+            reactCompiler: REACT_COMPILER_OPTIONS
+          })
+          if (result.fatal || result.errors.some((error) => error.severity === 'Error')) {
+            return { errors: result.errors.map((error) => ({ text: error.message })) }
+          }
+          const map = result.map
+            ? `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(result.map)).toString('base64')}`
+            : ''
+          return { contents: `${result.code}${map}`, loader: lang === 'tsx' ? 'jsx' : 'js' }
+        })
+      }
+    }
   }
   const mod = await import(
     '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-react-compiler-plugin.mjs'

@@ -109,9 +109,176 @@ const COMMON_WARM_PATTERNS = [
   '/pair'
 ]
 
+export const WARMUP_INITIAL_DELAY_MS = 2200
+export const WARMUP_INTER_CHUNK_DELAY_MS = 350
+export const WARMUP_INTERACTION_QUIET_MS = 1200
+export const WARMUP_IDLE_TIMEOUT_MS = 2000
+export const WARMUP_MIN_IDLE_REMAINING_MS = 8
+
+type IdleDeadlineLike = {
+  didTimeout: boolean
+  timeRemaining: () => number
+}
+
+type IdleWindowLike = {
+  requestIdleCallback?: (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number
+}
+
+export interface RouteWarmupControllerOptions {
+  queue: Preload[]
+  initialDelayMs?: number
+  interChunkDelayMs?: number
+  interactionQuietMs?: number
+  now?: () => number
+  isHidden?: () => boolean
+  win?: EventTarget & IdleWindowLike
+  doc?: EventTarget & { visibilityState?: string }
+  setTimer?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>
+  clearTimer?: (id: ReturnType<typeof setTimeout>) => void
+}
+
 /**
- * Warms high-frequency routes one-by-one during browser idle time after first paint so
- * navigating from Home buttons feels instantaneous without hurting cold-start time.
+ * Pure interaction-aware idle route warmup scheduler.
+ * Defers chunk loading past cold-start settling, pauses whenever the user touches/scrolls/wheels,
+ * pauses while hidden, and removes all global interaction listeners once the queue completes.
+ */
+export function startInteractionAwareWarmup(opts: RouteWarmupControllerOptions): () => void {
+  const {
+    queue,
+    initialDelayMs = WARMUP_INITIAL_DELAY_MS,
+    interChunkDelayMs = WARMUP_INTER_CHUNK_DELAY_MS,
+    interactionQuietMs = WARMUP_INTERACTION_QUIET_MS,
+    now = () => Date.now(),
+    win = typeof window !== 'undefined' ? (window as unknown as EventTarget & Partial<IdleWindowLike>) : undefined,
+    doc = typeof document !== 'undefined' ? (document as unknown as EventTarget & { visibilityState?: string }) : undefined,
+    setTimer = (cb, ms) => setTimeout(cb, ms),
+    clearTimer = (id) => clearTimeout(id)
+  } = opts
+  const isHidden =
+    opts.isHidden ?? (() => Boolean(doc && typeof doc.visibilityState === 'string' && doc.visibilityState === 'hidden'))
+
+  if (queue.length === 0) {
+    return () => {}
+  }
+
+  let index = 0
+  let disposed = false
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null
+  let lastInteractionAt = 0
+
+  const detachInteractionListeners = () => {
+    if (!win || typeof win.removeEventListener !== 'function') {
+      return
+    }
+    win.removeEventListener('touchstart', markInteraction, { capture: true })
+    win.removeEventListener('pointerdown', markInteraction, { capture: true })
+    win.removeEventListener('wheel', markInteraction, { capture: true })
+    win.removeEventListener('scroll', markInteraction, { capture: true })
+  }
+
+  const dispose = () => {
+    if (disposed) {
+      return
+    }
+    disposed = true
+    if (pendingTimer !== null) {
+      clearTimer(pendingTimer)
+      pendingTimer = null
+    }
+    detachInteractionListeners()
+  }
+
+  const scheduleAfter = (delayMs: number) => {
+    if (disposed || index >= queue.length) {
+      dispose()
+      return
+    }
+    if (pendingTimer !== null) {
+      clearTimer(pendingTimer)
+    }
+    pendingTimer = setTimer(() => {
+      pendingTimer = null
+      requestNextIdle()
+    }, Math.max(50, delayMs))
+  }
+
+  const markInteraction = () => {
+    lastInteractionAt = now()
+  }
+
+  const runOne = () => {
+    if (disposed || index >= queue.length) {
+      dispose()
+      return
+    }
+    if (isHidden()) {
+      scheduleAfter(interactionQuietMs)
+      return
+    }
+    const quietElapsed = lastInteractionAt > 0 ? now() - lastInteractionAt : interactionQuietMs
+    if (quietElapsed < interactionQuietMs) {
+      scheduleAfter(interactionQuietMs - quietElapsed + 50)
+      return
+    }
+    const task = queue[index++]
+    if (!task) {
+      dispose()
+      return
+    }
+    void Promise.resolve()
+      .then(() => task())
+      .catch(() => {})
+      .finally(() => {
+        if (disposed || index >= queue.length) {
+          dispose()
+        } else {
+          scheduleAfter(interChunkDelayMs)
+        }
+      })
+  }
+
+  const requestNextIdle = () => {
+    if (disposed || index >= queue.length) {
+      dispose()
+      return
+    }
+    if (win && typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(
+        (deadline) => {
+          if (disposed) {
+            return
+          }
+          if (
+            !deadline.didTimeout &&
+            typeof deadline.timeRemaining === 'function' &&
+            deadline.timeRemaining() < WARMUP_MIN_IDLE_REMAINING_MS
+          ) {
+            scheduleAfter(250)
+            return
+          }
+          runOne()
+        },
+        { timeout: WARMUP_IDLE_TIMEOUT_MS }
+      )
+    } else {
+      runOne()
+    }
+  }
+
+  if (win && typeof win.addEventListener === 'function') {
+    win.addEventListener('touchstart', markInteraction, { passive: true, capture: true })
+    win.addEventListener('pointerdown', markInteraction, { passive: true, capture: true })
+    win.addEventListener('wheel', markInteraction, { passive: true, capture: true })
+    win.addEventListener('scroll', markInteraction, { passive: true, capture: true })
+  }
+
+  scheduleAfter(initialDelayMs)
+  return dispose
+}
+
+/**
+ * Warms high-frequency routes one-by-one during genuine idle time after cold-start settling so
+ * navigating from Home buttons feels instantaneous without janking the first 1-3s of interaction.
  */
 export function scheduleCommonRouteWarmup(): void {
   const queue: Preload[] = []
@@ -135,29 +302,5 @@ export function scheduleCommonRouteWarmup(): void {
   if (queue.length === 0) {
     return
   }
-
-  let index = 0
-  const scheduleNext = () => {
-    if (index >= queue.length) {
-      return
-    }
-    const run = () => {
-      const task = queue[index++]
-      if (!task) return
-      void Promise.resolve()
-        .then(() => task())
-        .catch(() => {})
-        .finally(() => {
-          setTimeout(scheduleNext, 120)
-        })
-    }
-    const win = typeof window !== 'undefined' ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }) : null
-    if (win && typeof win.requestIdleCallback === 'function') {
-      win.requestIdleCallback(run, { timeout: 1500 })
-    } else {
-      setTimeout(run, 200)
-    }
-  }
-
-  setTimeout(scheduleNext, 800)
+  startInteractionAwareWarmup({ queue })
 }

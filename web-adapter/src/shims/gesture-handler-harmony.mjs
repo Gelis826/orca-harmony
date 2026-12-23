@@ -5,6 +5,7 @@ import {
   GestureHandlerRootView
 } from '../../../orca-upstream/mobile/web-entry/gesture-handler-page.mjs'
 import {
+  createCachedScrollableResolver,
   createVerticalDrawerTopDragGuard,
   flattenGestures,
   isLongPressScrollContainerGesture,
@@ -13,6 +14,7 @@ import {
 } from './gesture-handler-touch-action'
 
 export {
+  createCachedScrollableResolver,
   createVerticalDrawerTopDragGuard,
   isLongPressScrollContainerGesture,
   isVerticalDrawerSimultaneousPan,
@@ -89,27 +91,10 @@ function isScrollableYElement(el) {
   return false
 }
 
+const scrollableResolver = createCachedScrollableResolver(isScrollableYElement)
+
 function findScrollableInsideRoot(root, target) {
-  let cursor =
-    target && typeof HTMLElement !== 'undefined' && target instanceof HTMLElement ? target : null
-  while (cursor && cursor !== root) {
-    if (isScrollableYElement(cursor)) {
-      return cursor
-    }
-    cursor = cursor.parentElement
-  }
-  if (isScrollableYElement(root)) {
-    return root
-  }
-  if (root && typeof root.querySelectorAll === 'function') {
-    const candidates = root.querySelectorAll('div')
-    for (let i = 0; i < candidates.length; i += 1) {
-      if (isScrollableYElement(candidates[i])) {
-        return candidates[i]
-      }
-    }
-  }
-  return null
+  return scrollableResolver.resolve(root, target)
 }
 
 export function GestureDetector(props) {
@@ -140,6 +125,8 @@ export function GestureDetector(props) {
     }
 
     if (needsLongPressLock) {
+      // Keep non-passive listener strictly on long-press diff review containers where Blink
+      // latches touchmove passiveness at touchstart (preventing range-selection regression).
       const onTouchMove = (event) => {
         const states = longPressStatesRef.current
         if (states && states.some((s) => s.active) && event.cancelable) {
@@ -165,19 +152,59 @@ export function GestureDetector(props) {
       }
     }
 
+    // Boundary-toggle non-passive touchmove on vertical drawers/sheets: attach ONLY while the
+    // cached scroller rests at scrollTop <= 0 so mid-drawer scrolling runs asynchronously on GPU.
+    let nonPassiveAttached = false
     const guard = createVerticalDrawerTopDragGuard((touchTarget) =>
       findScrollableInsideRoot(targetNode, touchTarget)
     )
-    targetNode.addEventListener('touchstart', guard.onTouchStart, { passive: true })
-    targetNode.addEventListener('touchmove', guard.onTouchMove, { passive: false })
-    targetNode.addEventListener('touchend', guard.onTouchEnd, { passive: true })
-    targetNode.addEventListener('touchcancel', guard.onTouchCancel, { passive: true })
+    const syncNonPassiveMove = (scroller) => {
+      const shouldAttach = !scroller || scroller.scrollTop <= 0
+      if (shouldAttach === nonPassiveAttached) {
+        return
+      }
+      if (shouldAttach) {
+        targetNode.addEventListener('touchmove', guard.onTouchMove, { passive: false })
+        nonPassiveAttached = true
+      } else {
+        targetNode.removeEventListener('touchmove', guard.onTouchMove)
+        nonPassiveAttached = false
+      }
+    }
+    const handleTouchStart = (event) => {
+      const scroller = findScrollableInsideRoot(targetNode, event.target)
+      syncNonPassiveMove(scroller)
+      guard.onTouchStart(event)
+    }
+    const handleTouchEnd = () => {
+      guard.onTouchEnd()
+      syncNonPassiveMove(findScrollableInsideRoot(targetNode, null))
+    }
+    const handleTouchCancel = () => {
+      guard.onTouchCancel()
+      syncNonPassiveMove(findScrollableInsideRoot(targetNode, null))
+    }
+    const handleScroll = (event) => {
+      const scroller = findScrollableInsideRoot(targetNode, event.target)
+      syncNonPassiveMove(scroller)
+    }
+
+    syncNonPassiveMove(findScrollableInsideRoot(targetNode, null))
+    targetNode.addEventListener('touchstart', handleTouchStart, { passive: true })
+    targetNode.addEventListener('touchend', handleTouchEnd, { passive: true })
+    targetNode.addEventListener('touchcancel', handleTouchCancel, { passive: true })
+    targetNode.addEventListener('scroll', handleScroll, { capture: true, passive: true })
     return () => {
       guard.onTouchCancel()
-      targetNode.removeEventListener('touchstart', guard.onTouchStart)
-      targetNode.removeEventListener('touchmove', guard.onTouchMove)
-      targetNode.removeEventListener('touchend', guard.onTouchEnd)
-      targetNode.removeEventListener('touchcancel', guard.onTouchCancel)
+      if (nonPassiveAttached) {
+        targetNode.removeEventListener('touchmove', guard.onTouchMove)
+        nonPassiveAttached = false
+      }
+      scrollableResolver.invalidate(targetNode)
+      targetNode.removeEventListener('touchstart', handleTouchStart)
+      targetNode.removeEventListener('touchend', handleTouchEnd)
+      targetNode.removeEventListener('touchcancel', handleTouchCancel)
+      targetNode.removeEventListener('scroll', handleScroll, { capture: true })
     }
   }, [needsLongPressLock, needsDrawerTopDragGuard])
 

@@ -105,6 +105,8 @@ struct Index {
   private abilityContext: common.UIAbilityContext | null = null;
   private bundleEtag: string = 'orca-v1';
   private precompilePaths: Array<string> = [ENTRY_JS_PATH];
+  private bootRawfileCache: Map<string, Uint8Array> = new Map<string, Uint8Array>();
+  private lastBottomTabBarJson: string = '';
   private blanklessKey: string = '';
   private blanklessShouldStart: boolean = false;
   private renderRecoveryTimestamps: Array<number> = [];
@@ -206,6 +208,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.clearRenderHangTimer();
+    this.bootRawfileCache.clear();
     if (this.splashSafetyTimer !== -1) {
       clearTimeout(this.splashSafetyTimer);
       this.splashSafetyTimer = -1;
@@ -259,6 +262,8 @@ struct Index {
         const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
           `${RAWFILE_WEB_PREFIX}${scriptPath}`
         );
+        // Share the rawfile bytes with the immediately following onInterceptRequest cold-start read.
+        this.bootRawfileCache.set(scriptPath, scriptBytes);
         this.webController
           .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
           .then((code: number) => {
@@ -604,14 +609,48 @@ struct Index {
   }
 
   onBottomTabBarChanged(): void {
+    if (this.bottomTabBarJson === this.lastBottomTabBarJson) {
+      return;
+    }
+    this.lastBottomTabBarJson = this.bottomTabBarJson;
     try {
       const parsed = JSON.parse(this.bottomTabBarJson) as BottomTabBarStatePayload;
       if (parsed && Array.isArray(parsed.tabs)) {
+        const nextVisible = Boolean(parsed.visible) && parsed.tabs.length > 0;
+        const nextScheme = parsed.colorScheme === 'light' ? 'light' : 'dark';
+        const nextFullBleed = Boolean(parsed.fullBleedBottom);
+        const prev = this.nativeTabBar;
+        let tabsChanged = prev.tabs.length !== parsed.tabs.length;
+        if (!tabsChanged) {
+          for (let i = 0; i < parsed.tabs.length; i++) {
+            const a = prev.tabs[i];
+            const b = parsed.tabs[i];
+            if (
+              !a ||
+              !b ||
+              a.id !== b.id ||
+              a.label !== b.label ||
+              a.selected !== b.selected ||
+              a.badge !== b.badge
+            ) {
+              tabsChanged = true;
+              break;
+            }
+          }
+        }
+        if (
+          prev.visible === nextVisible &&
+          prev.colorScheme === nextScheme &&
+          Boolean(prev.fullBleedBottom) === nextFullBleed &&
+          !tabsChanged
+        ) {
+          return;
+        }
         this.nativeTabBar = {
-          visible: Boolean(parsed.visible) && parsed.tabs.length > 0,
-          colorScheme: parsed.colorScheme === 'light' ? 'light' : 'dark',
+          visible: nextVisible,
+          colorScheme: nextScheme,
           tabs: parsed.tabs,
-          fullBleedBottom: Boolean(parsed.fullBleedBottom)
+          fullBleedBottom: nextFullBleed
         };
       }
     } catch {
@@ -796,7 +835,17 @@ struct Index {
         : `${RAWFILE_WEB_PREFIX}${pathPart}`;
 
     try {
-      const content: Uint8Array = this.abilityContext.resourceManager.getRawFileContentSync(rawfilePath);
+      let content: Uint8Array | undefined = undefined;
+      if (isAsset) {
+        const cached = this.bootRawfileCache.get(pathPart);
+        if (cached !== undefined) {
+          content = cached;
+          this.bootRawfileCache.delete(pathPart);
+        }
+      }
+      if (content === undefined) {
+        content = this.abilityContext.resourceManager.getRawFileContentSync(rawfilePath);
+      }
       const response = new WebResourceResponse();
       const headers: Array<Header> = [
         {
@@ -847,7 +896,11 @@ struct Index {
       } else {
         Column() {
           if (this.storageReady) {
-            Web({ src: `${VIRTUAL_ORIGIN}/`, controller: this.webController })
+            Web({
+              src: `${VIRTUAL_ORIGIN}/`,
+              controller: this.webController,
+              renderMode: RenderMode.ASYNC_RENDER
+            })
               .width('100%')
               .height('100%')
               .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
@@ -859,6 +912,8 @@ struct Index {
               .onlineImageAccess(true)
               .mixedMode(MixedMode.All)
               .darkMode(WebDarkMode.Auto)
+              .overScrollMode(OverScrollMode.NEVER)
+              .cacheMode(CacheMode.Default)
               .enableHapticFeedback(true)
               .keyboardAvoidMode(WebKeyboardAvoidMode.OVERLAYS_CONTENT)
               .textZoomRatio(Math.round(Math.max(1.0, Math.min(1.3, this.fontSizeScale)) * 100))
@@ -900,6 +955,7 @@ struct Index {
                 return this.handleInterceptRequest(event.request.getRequestUrl());
               })
               .onPageEnd(() => {
+                this.bootRawfileCache.clear();
                 this.handleRenderProcessResponding();
                 this.renderRecoveryFailed = false;
                 const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;

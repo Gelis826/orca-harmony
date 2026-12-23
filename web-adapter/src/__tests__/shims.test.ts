@@ -79,6 +79,7 @@ function createStatefulHarmonyBridge() {
       secure.delete(k)
       return true
     },
+    isSecureStoreReady: () => true,
     hapticsTrigger: (kind) => hapticsLog.push(kind),
     setKeepScreenOn: (enabled) => {
       keepScreenOn = enabled

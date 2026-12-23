@@ -327,6 +327,7 @@ function MobileHomeTabBarImpl(
       return
     }
     return () => {
+      lastSentTabBarJsonRef.current = ''
       try {
         nativeBridge.setBottomTabBarJson(
           JSON.stringify({

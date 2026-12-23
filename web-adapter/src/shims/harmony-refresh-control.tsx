@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native'
 import { getHarmonyInitialState, subscribeHarmonyEvent } from '../bridge/harmony-bridge-client'
 import { selectionAsync } from './expo-haptics'
@@ -499,6 +499,89 @@ export function cancelActivePressTarget(
  *    temporary `pointer-events: none` / `user-select: none` on the list content and suppress any
  *    trailing ghost `click` on release, while leaving ordinary taps completely untouched.
  */
+export interface RefreshIndicatorVisualState {
+  visible: boolean
+  translateY: number
+  opacity: number
+  scale: number
+}
+
+export function computeRefreshIndicatorVisualState(
+  pullPx: number,
+  armed: boolean,
+  refreshing: boolean
+): RefreshIndicatorVisualState {
+  const visible = refreshing || pullPx > 2
+  const translateY = refreshing
+    ? 14
+    : Math.min(52, Math.round(pullPx * 0.8)) - 14
+  const opacity = refreshing ? 1 : Math.min(1, pullPx / 24)
+  const scale = refreshing
+    ? 1
+    : armed
+      ? 1.06
+      : 0.84 + 0.16 * Math.min(1, pullPx / PULL_TRIGGER_PX)
+  return { visible, translateY, opacity, scale }
+}
+
+export interface EventTargetLike {
+  addEventListener: (
+    type: string,
+    listener: (...args: unknown[]) => void,
+    options?: AddEventListenerOptions | boolean
+  ) => void
+  removeEventListener: (
+    type: string,
+    listener: (...args: unknown[]) => void,
+    options?: EventListenerOptions | boolean
+  ) => void
+}
+
+/**
+ * Boundary-toggled `{ passive: false }` `touchmove` controller.
+ *
+ * Keeps ArkWeb/Chromium's GPU compositor scroll path 100% asynchronous whenever the list is
+ * scrolled away from top (`scrollTop > 0`), disabled, or already refreshing, and attaches the
+ * cancelable `touchmove` listener strictly while resting at `scrollTop <= 0` so the next
+ * downward pull-to-refresh gesture remains cancelable without blocking mid-list scrolling.
+ */
+export function createTopBoundaryTouchMoveBinder(
+  target: EventTargetLike,
+  touchMoveListener: (event: unknown) => void
+) {
+  let attached = false
+  const sync = (shouldAttach: boolean) => {
+    if (shouldAttach === attached) {
+      return
+    }
+    if (shouldAttach) {
+      target.addEventListener('touchmove', touchMoveListener, { passive: false })
+      attached = true
+    } else {
+      target.removeEventListener('touchmove', touchMoveListener)
+      attached = false
+    }
+  }
+  return {
+    sync,
+    isAttached: () => attached,
+    dispose: () => sync(false)
+  }
+}
+
+function applyIndicatorDomStyles(
+  el: HTMLElement | null,
+  visual: RefreshIndicatorVisualState,
+  armed: boolean
+): void {
+  if (!el) {
+    return
+  }
+  el.style.opacity = String(visual.opacity)
+  el.style.transform = `translateY(${visual.translateY}px) scale(${visual.scale})`
+  el.setAttribute('data-armed', armed ? 'true' : 'false')
+}
+
 export function RefreshControl(props: HarmonyRefreshControlProps) {
   const {
     refreshing,
@@ -516,15 +599,31 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   } = props
 
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const indicatorRef = useRef<HTMLDivElement | null>(null)
   const cancelActivePullRef = useRef<(() => void) | null>(null)
-  const [pullPx, setPullPx] = useState(0)
-  const [armed, setArmed] = useState(false)
+  const syncTouchMoveBinderRef = useRef<(() => void) | null>(null)
+  const visualStateRef = useRef<{ pullPx: number; armed: boolean }>({ pullPx: 0, armed: false })
+  const overlayActiveRef = useRef<boolean>(refreshing)
+  // Only flips on discrete hidden <-> visible transitions (0 re-renders during drag frames).
+  const [overlayActive, setOverlayActive] = useState<boolean>(refreshing)
   const [colorScheme, setColorScheme] = useState<'light' | 'dark'>(
     () => getHarmonyInitialState().colorScheme
   )
 
   const latestRef = useRef({ refreshing, onRefresh, enabled })
   latestRef.current = { refreshing, onRefresh, enabled }
+
+  const showIndicator = refreshing || overlayActive
+  overlayActiveRef.current = overlayActive
+
+  useLayoutEffect(() => {
+    if (!showIndicator) {
+      return
+    }
+    const { pullPx, armed } = visualStateRef.current
+    const visual = computeRefreshIndicatorVisualState(pullPx, armed, latestRef.current.refreshing)
+    applyIndicatorDomStyles(indicatorRef.current, visual, armed)
+  }, [showIndicator, refreshing])
 
   useEffect(() => {
     return subscribeHarmonyEvent('colorSchemeChange', ({ colorScheme: next }) => {
@@ -535,8 +634,12 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   // Ensure no residual pull state or `pointer-events: none` lock survives refreshing/enabled transitions.
   useEffect(() => {
     cancelActivePullRef.current?.()
-    setPullPx(0)
-    setArmed(false)
+    visualStateRef.current = { pullPx: 0, armed: false }
+    if (!refreshing && overlayActiveRef.current) {
+      overlayActiveRef.current = false
+      setOverlayActive(false)
+    }
+    syncTouchMoveBinderRef.current?.()
   }, [refreshing, enabled])
 
   useEffect(() => {
@@ -545,16 +648,27 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
       return
     }
 
-    // Lock outer container non-scrollable and contain overscroll on the direct ScrollView child.
+    // Lock outer container non-scrollable and cache the direct ScrollView child.
     node.style.overflowX = 'hidden'
     node.style.overflowY = 'hidden'
-    const applyChildOverscroll = () => {
-      const { scroller } = findActiveScrollContainer(node as unknown as ScrollableElementLike, null)
-      if (scroller?.style) {
-        scroller.style.overscrollBehaviorY = 'contain'
+    let cachedScroller: ScrollableElementLike | null = null
+    const ensureCachedScroller = (): ScrollableElementLike | null => {
+      const connected =
+        cachedScroller &&
+        (!('isConnected' in cachedScroller) ||
+          (cachedScroller as unknown as { isConnected?: boolean }).isConnected !== false)
+      if (!connected) {
+        cachedScroller = findActiveScrollContainer(
+          node as unknown as ScrollableElementLike,
+          null
+        ).scroller
       }
+      if (cachedScroller?.style && cachedScroller.style.overscrollBehaviorY !== 'contain') {
+        cachedScroller.style.overscrollBehaviorY = 'contain'
+      }
+      return cachedScroller
     }
-    applyChildOverscroll()
+    ensureCachedScroller()
 
     let suppressingSyntheticCancel = false
     let ghostClickBlockedUntil = 0
@@ -591,14 +705,29 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
       scroller.style.webkitUserSelect = 'none'
     }
 
+    const updateIndicatorDirect = (nextPull: number, nextArmed: boolean) => {
+      visualStateRef.current = { pullPx: nextPull, armed: nextArmed }
+      const visual = computeRefreshIndicatorVisualState(
+        nextPull,
+        nextArmed,
+        latestRef.current.refreshing
+      )
+      if (visual.visible !== overlayActiveRef.current) {
+        overlayActiveRef.current = visual.visible
+        setOverlayActive(visual.visible)
+      }
+      if (visual.visible) {
+        applyIndicatorDomStyles(indicatorRef.current, visual, nextArmed)
+      }
+    }
+
     const controller = createPullRefreshGestureController(
       node as unknown as ScrollableElementLike,
       {
         isEnabled: () => latestRef.current.enabled && Boolean(latestRef.current.onRefresh),
         isRefreshing: () => latestRef.current.refreshing,
         onPullChange: (nextPull, nextArmed) => {
-          setPullPx(nextPull)
-          setArmed(nextArmed)
+          updateIndicatorDirect(nextPull, nextArmed)
         },
         onPullStart: (target, scroller) => {
           lockScrollerInteraction(scroller)
@@ -624,21 +753,51 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
       }
     )
 
-    const handleTouchStart = (e: TouchEvent) => {
-      ghostClickBlockedUntil = 0
-      applyChildOverscroll()
-      controller.onTouchStart(e as unknown as TouchEventLike)
-    }
     const handleTouchMove = (e: TouchEvent) => {
       controller.onTouchMove(e as unknown as TouchEventLike)
     }
+    const touchMoveBinder = createTopBoundaryTouchMoveBinder(
+      node as unknown as EventTargetLike,
+      handleTouchMove as (event: unknown) => void
+    )
+
+    const isAtScrollTop = (): boolean => {
+      if (node.scrollTop > 0) {
+        return false
+      }
+      const scroller = ensureCachedScroller()
+      if (!scroller) {
+        return true
+      }
+      return scroller.scrollTop <= 0
+    }
+
+    const syncTouchMoveBinder = () => {
+      const canPull =
+        latestRef.current.enabled &&
+        Boolean(latestRef.current.onRefresh) &&
+        !latestRef.current.refreshing &&
+        isAtScrollTop()
+      touchMoveBinder.sync(canPull)
+    }
+    syncTouchMoveBinderRef.current = syncTouchMoveBinder
+    syncTouchMoveBinder()
+
+    const handleTouchStart = (e: TouchEvent) => {
+      ghostClickBlockedUntil = 0
+      ensureCachedScroller()
+      syncTouchMoveBinder()
+      controller.onTouchStart(e as unknown as TouchEventLike)
+    }
     const handleTouchEnd = () => {
       controller.onTouchEnd()
+      syncTouchMoveBinder()
     }
     const cancelAllPullInteraction = () => {
       ghostClickBlockedUntil = 0
       unlockScrollerInteraction()
       controller.onCancel()
+      syncTouchMoveBinder()
     }
     cancelActivePullRef.current = cancelAllPullInteraction
 
@@ -656,8 +815,20 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
     const unsubBottomTabPress = subscribeHarmonyEvent('bottomTabPress', () => {
       cancelAllPullInteraction()
     })
-    const handleScroll = () => {
+    const handleScroll = (e: Event) => {
       controller.onScroll()
+      const target = e.target as ScrollableElementLike | null
+      if (target && target === cachedScroller) {
+        touchMoveBinder.sync(
+          latestRef.current.enabled &&
+            Boolean(latestRef.current.onRefresh) &&
+            !latestRef.current.refreshing &&
+            node.scrollTop <= 0 &&
+            target.scrollTop <= 0
+        )
+      } else {
+        syncTouchMoveBinder()
+      }
     }
     const handleCaptureClick = (e: MouseEvent) => {
       if (ghostClickBlockedUntil > 0 && Date.now() <= ghostClickBlockedUntil) {
@@ -667,10 +838,9 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
       }
     }
 
-    // Keep `{ passive: false }` registered on mount so Chromium/ArkWeb's GPU compositor preserves
-    // cancelable touchmove delivery at scrollTop === 0; mid-list moves exit immediately in O(1).
+    // Attach `{ passive: false }` touchmove ONLY while at scrollTop <= 0 so mid-list scrolling
+    // stays 100% on ArkWeb/Chromium's GPU compositor thread without waiting on JS main thread.
     node.addEventListener('touchstart', handleTouchStart, { passive: true })
-    node.addEventListener('touchmove', handleTouchMove, { passive: false })
     node.addEventListener('touchend', handleTouchEnd, { passive: true })
     node.addEventListener('touchcancel', handleCancel, { passive: true })
     node.addEventListener('scroll', handleScroll, { capture: true, passive: true })
@@ -686,10 +856,14 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
       if (cancelActivePullRef.current === cancelAllPullInteraction) {
         cancelActivePullRef.current = null
       }
+      if (syncTouchMoveBinderRef.current === syncTouchMoveBinder) {
+        syncTouchMoveBinderRef.current = null
+      }
       unsubBottomTabPress()
+      touchMoveBinder.dispose()
       cancelAllPullInteraction()
+      cachedScroller = null
       node.removeEventListener('touchstart', handleTouchStart)
-      node.removeEventListener('touchmove', handleTouchMove)
       node.removeEventListener('touchend', handleTouchEnd)
       node.removeEventListener('touchcancel', handleCancel)
       node.removeEventListener('scroll', handleScroll, { capture: true })
@@ -716,22 +890,18 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   const capsuleBorder =
     colorScheme === 'dark' ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)'
 
-  const showIndicator = refreshing || pullPx > 2
-  const capsuleTranslateY = refreshing
-    ? 14
-    : Math.min(52, Math.round(pullPx * 0.8)) - 14
-  const capsuleOpacity = refreshing ? 1 : Math.min(1, pullPx / 24)
-  const capsuleScale = refreshing
-    ? 1
-    : armed
-      ? 1.06
-      : 0.84 + 0.16 * Math.min(1, pullPx / PULL_TRIGGER_PX)
+  const initialVisual = computeRefreshIndicatorVisualState(
+    visualStateRef.current.pullPx,
+    visualStateRef.current.armed,
+    refreshing
+  )
 
   return (
     <View {...rest} ref={wrapperRef as never} style={wrapperStyle}>
       {children}
       {showIndicator ? (
         <View
+          ref={indicatorRef as never}
           pointerEvents="none"
           testID={INDICATOR_TEST_ID}
           style={{
@@ -742,9 +912,13 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
             alignItems: 'center',
             justifyContent: 'flex-start',
             zIndex: 30,
-            opacity: capsuleOpacity,
-            transform: [{ translateY: capsuleTranslateY }, { scale: capsuleScale }]
-          }}
+            opacity: initialVisual.opacity,
+            transform: [
+              { translateY: initialVisual.translateY },
+              { scale: initialVisual.scale }
+            ],
+            willChange: 'transform, opacity'
+          } as ViewStyle}
         >
           <View
             style={{

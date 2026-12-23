@@ -43,6 +43,7 @@ function installMockWindow(bridge?: Partial<NativeOrcaHarmonyBridge>): Window {
       secureGetSync: () => null,
       secureSetSync: () => true,
       secureDeleteSync: () => true,
+    isSecureStoreReady: () => true,
       hapticsTrigger: () => {},
       setKeepScreenOn: () => {},
       setBackClaimActive: () => {},

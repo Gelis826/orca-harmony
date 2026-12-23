@@ -114,6 +114,7 @@ function installStatefulHarmonyBridge(
       secure.delete(k)
       return true
     },
+    isSecureStoreReady: () => true,
     hapticsTrigger: () => {},
     setKeepScreenOn: () => {},
     setBackClaimActive: () => {},

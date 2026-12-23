@@ -83,6 +83,7 @@ function installMockBridge(overrides?: Partial<NativeOrcaHarmonyBridge>) {
     secureGetSync: () => null,
     secureSetSync: () => true,
     secureDeleteSync: () => true,
+    isSecureStoreReady: () => true,
     hapticsTrigger: () => {},
     setKeepScreenOn: () => {},
     setBackClaimActive: () => {},

@@ -18,16 +18,21 @@ export interface SecureStoreOptions {
 const FALLBACK_PREFIX = 'orca_secure_store::'
 const memoryFallback = new Map<string, string>()
 let cachedBridgeForSecure: object | null = null
-// Cache only non-null hits so transient startup races (e.g. HUKS DEK initialization) never
-// permanently poison subsequent reads with a cached null.
+// Cache non-null hits unconditionally, and cache missing-key null hits ONLY once the native
+// bridge reports `isSecureStoreReady() === true` (so cold-start HUKS DEK races never poison reads).
 const bridgeSecureCache = new Map<string, string>()
+const bridgeSecureNullCache = new Set<string>()
 
-function getBridgeSecureCache(bridge: object): Map<string, string> {
+function getBridgeSecureCaches(bridge: object): {
+  values: Map<string, string>
+  nulls: Set<string>
+} {
   if (cachedBridgeForSecure !== bridge) {
     cachedBridgeForSecure = bridge
     bridgeSecureCache.clear()
+    bridgeSecureNullCache.clear()
   }
-  return bridgeSecureCache
+  return { values: bridgeSecureCache, nulls: bridgeSecureNullCache }
 }
 
 function composeKey(key: string, options?: SecureStoreOptions): string {
@@ -80,14 +85,22 @@ export function getItem(key: string, options?: SecureStoreOptions): string | nul
   const fullKey = composeKey(key, options)
   const bridge = getNativeHarmonyBridge()
   if (bridge) {
-    const cache = getBridgeSecureCache(bridge)
-    if (cache.has(fullKey)) {
-      return cache.get(fullKey) ?? null
+    const caches = getBridgeSecureCaches(bridge)
+    if (caches.values.has(fullKey)) {
+      return caches.values.get(fullKey) ?? null
+    }
+    const ready =
+      typeof bridge.isSecureStoreReady === 'function' ? bridge.isSecureStoreReady() : false
+    if (ready && caches.nulls.has(fullKey)) {
+      return null
     }
     const val = bridge.secureGetSync(fullKey)
     const normalized = val === undefined || val === null ? null : val
     if (normalized !== null) {
-      cache.set(fullKey, normalized)
+      caches.nulls.delete(fullKey)
+      caches.values.set(fullKey, normalized)
+    } else if (ready) {
+      caches.nulls.add(fullKey)
     }
     return normalized
   }
@@ -109,7 +122,9 @@ export function setItem(key: string, value: string, options?: SecureStoreOptions
     if (!ok) {
       throw new Error(`[expo-secure-store] HarmonyOS AssetStore write failed for key "${key}"`)
     }
-    getBridgeSecureCache(bridge).set(fullKey, value)
+    const caches = getBridgeSecureCaches(bridge)
+    caches.nulls.delete(fullKey)
+    caches.values.set(fullKey, value)
     return
   }
   writeFallback(fullKey, value)
@@ -127,7 +142,9 @@ export async function deleteItemAsync(key: string, options?: SecureStoreOptions)
   const fullKey = composeKey(key, options)
   const bridge = getNativeHarmonyBridge()
   if (bridge) {
-    getBridgeSecureCache(bridge).delete(fullKey)
+    const caches = getBridgeSecureCaches(bridge)
+    caches.values.delete(fullKey)
+    caches.nulls.delete(fullKey)
     bridge.secureDeleteSync(fullKey)
     return
   }

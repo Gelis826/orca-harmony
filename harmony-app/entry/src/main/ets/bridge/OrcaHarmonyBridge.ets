@@ -181,6 +181,7 @@ export class OrcaHarmonyBridge {
     'secureGetSync',
     'secureSetSync',
     'secureDeleteSync',
+    'isSecureStoreReady',
     'hapticsTrigger',
     'setKeepScreenOn',
     'setBackClaimActive',
@@ -525,6 +526,13 @@ export class OrcaHarmonyBridge {
     return this.storageBridge.secureDeleteSync(key);
   }
 
+  isSecureStoreReady(): boolean {
+    if (!this.isTrustedWebOrigin()) {
+      return false;
+    }
+    return this.storageBridge.isSecureStoreReady();
+  }
+
   hapticsTrigger(kind: string): void {
     if (!this.isTrustedWebOrigin()) {
       return;
@@ -862,9 +870,38 @@ export class OrcaHarmonyBridge {
     throw new Error(`Unsupported OrcaHarmonyBridge method: ${method}`);
   }
 
+  private formatJsPayloadExpr(payloadJson: string): string {
+    if (!payloadJson || payloadJson.length === 0) {
+      return 'undefined';
+    }
+    const first = payloadJson.charCodeAt(0);
+    // Valid JSON objects, arrays, strings, booleans, null, or numbers can be passed directly as
+    // JS literals after escaping U+2028/U+2029, avoiding double JSON.stringify + JSON.parse.
+    const looksLikeJsonLiteral =
+      first === 123 /* { */ ||
+      first === 91 /* [ */ ||
+      first === 34 /* " */ ||
+      payloadJson === 'true' ||
+      payloadJson === 'false' ||
+      payloadJson === 'null' ||
+      ((first >= 48 && first <= 57) || first === 45 /* - */);
+    if (!looksLikeJsonLiteral) {
+      return JSON.stringify(payloadJson);
+    }
+    let sanitized = payloadJson;
+    if (sanitized.indexOf('\u2028') >= 0) {
+      sanitized = sanitized.replace(/\u2028/g, '\\u2028');
+    }
+    if (sanitized.indexOf('\u2029') >= 0) {
+      sanitized = sanitized.replace(/\u2029/g, '\\u2029');
+    }
+    return sanitized;
+  }
+
   private resolveWebCallback(callId: string, ok: boolean, payloadJson: string): void {
+    const payloadExpr = this.formatJsPayloadExpr(payloadJson);
     const script =
-      `window.__orcaHarmonyCallback && window.__orcaHarmonyCallback(${JSON.stringify(callId)}, ${ok ? 'true' : 'false'}, ${JSON.stringify(payloadJson)});`;
+      `window.__orcaHarmonyCallback && window.__orcaHarmonyCallback(${JSON.stringify(callId)}, ${ok ? 'true' : 'false'}, ${payloadExpr});`;
     try {
       this.controller.runJavaScript(script).catch((err: Object) => {
         hilog.warn(DOMAIN, TAG, 'runJavaScript callback failed: %{public}s', JSON.stringify(err));
@@ -875,8 +912,9 @@ export class OrcaHarmonyBridge {
   }
 
   private dispatchEventToWeb(eventType: string, payloadJson: string): void {
+    const payloadExpr = this.formatJsPayloadExpr(payloadJson);
     const script =
-      `window.__orcaHarmonyEvent && window.__orcaHarmonyEvent(${JSON.stringify(eventType)}, ${JSON.stringify(payloadJson)});`;
+      `window.__orcaHarmonyEvent && window.__orcaHarmonyEvent(${JSON.stringify(eventType)}, ${payloadExpr});`;
     try {
       this.controller.runJavaScript(script).catch((err: Object) => {
         hilog.warn(DOMAIN, TAG, 'runJavaScript event failed: %{public}s', JSON.stringify(err));

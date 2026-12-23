@@ -57,13 +57,15 @@ function resolveSupportedMaterialType(): number {
     }
     const supported = hdsMaterial.getSystemMaterialTypes();
     if (!Array.isArray(supported) || supported.length === 0) {
-      return hdsMaterial.MaterialType.IMMERSIVE;
+      return hdsMaterial.MaterialType.ADAPTIVE;
+    }
+    // Prefer system-policy ADAPTIVE material over forced IMMERSIVE so mid-range devices
+    // automatically reduce live backdrop refraction cost over full-bleed scrolling ArkWeb.
+    if (supported.includes(hdsMaterial.MaterialType.ADAPTIVE)) {
+      return hdsMaterial.MaterialType.ADAPTIVE;
     }
     if (supported.includes(hdsMaterial.MaterialType.IMMERSIVE)) {
       return hdsMaterial.MaterialType.IMMERSIVE;
-    }
-    if (supported.includes(hdsMaterial.MaterialType.ADAPTIVE)) {
-      return hdsMaterial.MaterialType.ADAPTIVE;
     }
     return -1;
   } catch {
@@ -207,18 +209,17 @@ export struct ImmersiveTabBar {
     .constraintSize({ maxWidth: 520 })
     .height(58)
     .padding({ left: 8, right: 8 })
-    .backgroundColor(this.isLight() ? '#E6FFFFFF' : '#E61E1E20')
-    .backgroundBlurStyle(BlurStyle.Thin)
+    .backgroundColor(this.isLight() ? '#F2FFFFFF' : '#F01E1E20')
     .border({
       width: 0.5,
       color: this.isLight() ? '#1A000000' : '#26FFFFFF'
     })
     .borderRadius(29)
     .shadow({
-      radius: 18,
-      color: this.isLight() ? '#1F000000' : '#52000000',
+      radius: 12,
+      color: this.isLight() ? '#18000000' : '#40000000',
       offsetX: 0,
-      offsetY: 6
+      offsetY: 4
     })
   }
 
@@ -280,7 +281,7 @@ export struct ImmersiveTabBar {
           },
           gradientMask: {
             maskColor: this.isLight() ? '#F6F6F6' : '#0A0A0A',
-            maskHeight: 88
+            maskHeight: 68
           }
         })
         .onContentWillChange((_currentIndex: number, comingIndex: number): boolean => {

@@ -78,6 +78,7 @@ function installMockBridge(
     secureGetSync: () => null,
     secureSetSync: () => true,
     secureDeleteSync: () => true,
+    isSecureStoreReady: () => false,
     hapticsTrigger: () => {},
     setKeepScreenOn: () => {},
     setBackClaimActive: () => {},

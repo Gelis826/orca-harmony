@@ -61,7 +61,7 @@ export function ensureHarmonyBridgeReceivers(): void {
     return
   }
   if (!win.__orcaHarmonyCallback) {
-    win.__orcaHarmonyCallback = (callId: string, ok: boolean, payloadJson: string) => {
+    win.__orcaHarmonyCallback = (callId: string, ok: boolean, payload: unknown) => {
       const pending = pendingCalls.get(callId)
       if (!pending) {
         return
@@ -69,47 +69,65 @@ export function ensureHarmonyBridgeReceivers(): void {
       pendingCalls.delete(callId)
       clearTimeout(pending.timer)
       if (ok) {
-        try {
-          pending.resolve(payloadJson ? JSON.parse(payloadJson) : undefined)
-        } catch (error) {
-          pending.reject(
-            new Error(
-              `[OrcaHarmonyBridge] invalid JSON response for ${callId}: ${
-                error instanceof Error ? error.message : String(error)
-              }`
+        if (typeof payload === 'string') {
+          try {
+            pending.resolve(payload ? JSON.parse(payload) : undefined)
+          } catch (error) {
+            pending.reject(
+              new Error(
+                `[OrcaHarmonyBridge] invalid JSON response for ${callId}: ${
+                  error instanceof Error ? error.message : String(error)
+                }`
+              )
             )
-          )
+          }
+        } else {
+          pending.resolve(payload)
         }
       } else {
-        let message = payloadJson || 'HarmonyOS native bridge call failed'
-        try {
-          const parsed: unknown = JSON.parse(payloadJson)
-          if (typeof parsed === 'string') {
-            message = parsed
-          } else if (
-            parsed &&
-            typeof parsed === 'object' &&
-            'message' in parsed &&
-            typeof parsed.message === 'string'
-          ) {
-            message = parsed.message
+        let message = 'HarmonyOS native bridge call failed'
+        if (typeof payload === 'string') {
+          message = payload || message
+          try {
+            const parsed: unknown = JSON.parse(payload)
+            if (typeof parsed === 'string') {
+              message = parsed
+            } else if (
+              parsed &&
+              typeof parsed === 'object' &&
+              'message' in parsed &&
+              typeof parsed.message === 'string'
+            ) {
+              message = parsed.message
+            }
+          } catch {
+            // Keep raw message string
           }
-        } catch {
-          // Keep raw message string
+        } else if (
+          payload &&
+          typeof payload === 'object' &&
+          'message' in payload &&
+          typeof (payload as { message: unknown }).message === 'string'
+        ) {
+          message = (payload as { message: string }).message
         }
         pending.reject(new Error(message))
       }
     }
   }
   if (!win.__orcaHarmonyEvent) {
-    win.__orcaHarmonyEvent = (eventType: string, payloadJson: string) => {
+    win.__orcaHarmonyEvent = (eventType: string, rawPayload: unknown) => {
       let payload: unknown = {}
-      if (payloadJson) {
-        try {
-          payload = JSON.parse(payloadJson)
-        } catch {
-          payload = {}
+      if (typeof rawPayload === 'string') {
+        if (rawPayload) {
+          try {
+            payload = JSON.parse(rawPayload)
+          } catch {
+            payload = {}
+          }
         }
+      } else if (rawPayload !== null && rawPayload !== undefined) {
+        payload = rawPayload
       }
       emitHarmonyEvent(eventType as HarmonyEventName, payload as never)
     }

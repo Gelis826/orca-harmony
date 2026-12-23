@@ -379,6 +379,7 @@ export interface NativeOrcaHarmonyBridge {
   secureGetSync(key: string): string | null
   secureSetSync(key: string, value: string): boolean
   secureDeleteSync(key: string): boolean
+  isSecureStoreReady(): boolean
 
   // Haptics, keep-awake, back-gesture coordination
   hapticsTrigger(kind: string): void
@@ -405,7 +406,7 @@ export interface NativeOrcaHarmonyBridge {
 declare global {
   interface Window {
     OrcaHarmonyBridge?: NativeOrcaHarmonyBridge
-    __orcaHarmonyCallback?: (callId: string, ok: boolean, payloadJson: string) => void
-    __orcaHarmonyEvent?: (eventType: string, payloadJson: string) => void
+    __orcaHarmonyCallback?: (callId: string, ok: boolean, payload: unknown) => void
+    __orcaHarmonyEvent?: (eventType: string, payload: unknown) => void
   }
 }

@@ -66,6 +66,7 @@ function installMockHarmonyBridge(
     secureGetSync: () => null,
     secureSetSync: () => true,
     secureDeleteSync: () => true,
+    isSecureStoreReady: () => true,
     hapticsTrigger: () => {},
     setKeepScreenOn: () => {},
     setBackClaimActive: () => {},

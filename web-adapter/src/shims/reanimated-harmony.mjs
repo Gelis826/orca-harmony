@@ -11,8 +11,10 @@ import {
 import {
   createLatestCallbackProxy,
   discoverSharedValues,
+  discoverSharedValuesWithResult,
   instrumentSharedValue,
-  sameSharedValueList
+  sameSharedValueList,
+  sameStyleSnapshot
 } from './reanimated-tracker'
 
 export { default } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
@@ -114,24 +116,35 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
   }
 
   const trackedRef = useRef(null)
+  const lastStyleRef = useRef({ hasValue: false, value: undefined })
   let resolvedDeps = dependencies
+  let styleSnapshotChanged = false
+  let trackedListChanged = false
   const autoTrack = dependencies === undefined && !updater?.__closure
   if (autoTrack) {
     // Union newly reached conditional-branch SharedValues with previously discovered ones so
-    // turning a branch on later immediately subscribes to its SharedValues.
-    const discovered = discoverSharedValues(updater, trackedRef.current)
-    if (!sameSharedValueList(trackedRef.current, discovered)) {
-      trackedRef.current = discovered
+    // turning a branch on later immediately subscribes to its SharedValues, and compare the
+    // resulting style snapshot so unrelated React re-renders skip redundant DOM style flushes.
+    const probed = discoverSharedValuesWithResult(updater, trackedRef.current)
+    if (!sameSharedValueList(trackedRef.current, probed.tracked)) {
+      trackedRef.current = probed.tracked
+      trackedListChanged = true
     }
     resolvedDeps = trackedRef.current
+    if (probed.hasResult) {
+      if (!lastStyleRef.current.hasValue || !sameStyleSnapshot(lastStyleRef.current.value, probed.result)) {
+        lastStyleRef.current = { hasValue: true, value: probed.result }
+        styleSnapshotChanged = true
+      }
+    }
   }
 
   const useStableProxy = !updater?.__closure
 
-  // Trigger an immediate style sync whenever the component re-renders with updated React props/state
-  // (for example, `AutoHeight`'s `measured: false -> true`, `DragReorderRow`'s `ready`, or
-  // `display` switching). Running in `useLayoutEffect` paints updated DOM styles BEFORE browser
-  // paint so `AutoHeight` never flashes a 1-frame collapse to 0px while switching to position:absolute.
+  // Trigger an immediate style sync ONLY when the tracked SharedValue list changed, explicit
+  // dependencies changed, or the computed style snapshot actually changed (e.g. `AutoHeight`'s
+  // `measured: false -> true`, `DragReorderRow`'s `ready`, or `display` switching). Unrelated
+  // parent re-renders skip `runner(true)` completely, eliminating redundant DOM style writes.
   const handle = origUseAnimatedStyle(
     useStableProxy ? stableWrapperRef.current : updater,
     resolvedDeps,
@@ -141,16 +154,17 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
 
   const prevDepsRef = useRef(resolvedDeps)
   const didMountRef = useRef(false)
+  const shouldSync = autoTrack
+    ? trackedListChanged || styleSnapshotChanged
+    : !sameSharedValueList(prevDepsRef.current, resolvedDeps)
 
   useLayoutEffect(() => {
-    const depsChanged =
-      autoTrack || !sameSharedValueList(prevDepsRef.current, resolvedDeps)
     prevDepsRef.current = resolvedDeps
     if (!didMountRef.current) {
       didMountRef.current = true
       return
     }
-    if (!depsChanged || !handle) {
+    if (!shouldSync || !handle) {
       return
     }
     if (handle.initial && useStableProxy) {
@@ -164,7 +178,7 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
         // Best-effort live sync
       }
     }
-  })
+  }, [shouldSync, resolvedDeps, handle, useStableProxy])
 
   return handle
 }

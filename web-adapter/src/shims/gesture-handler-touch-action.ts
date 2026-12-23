@@ -289,3 +289,101 @@ export function resolveHarmonyDefaultTouchAction(
   }
   return undefined
 }
+
+export interface ScrollerCacheNodeLike {
+  scrollTop: number
+  isConnected?: boolean
+  parentElement?: ScrollerCacheNodeLike | null
+  style?: { overflowY?: string }
+  contains?: (other: unknown) => boolean
+  querySelectorAll?: (selector: string) => ArrayLike<ScrollerCacheNodeLike>
+}
+
+/**
+ * Creates a WeakMap-backed scroller resolver for `GestureDetector` vertical drawer guards.
+ * Eliminates repeated full-subtree `querySelectorAll('div')` + `getComputedStyle` layout thrash
+ * on every `touchstart` while still adapting safely when the cached scroller unmounts.
+ */
+export function createCachedScrollableResolver<T extends ScrollerCacheNodeLike>(
+  isScrollableY: (el: T) => boolean
+) {
+  const rootCache = new WeakMap<object, T | null>()
+
+  const isValidCached = (root: T, candidate: T | null | undefined): candidate is T => {
+    if (!candidate) {
+      return false
+    }
+    if (candidate.isConnected === false) {
+      return false
+    }
+    if (typeof root.contains === 'function' && !root.contains(candidate)) {
+      return false
+    }
+    return true
+  }
+
+  const resolve = (root: T | null, target: unknown): T | null => {
+    if (!root) {
+      return null
+    }
+    // Fast path: reuse cached primary scroller without walking the subtree or calling getComputedStyle.
+    const cached = rootCache.get(root)
+    if (cached !== undefined && isValidCached(root, cached)) {
+      if (target && typeof target === 'object') {
+        if (target === cached) {
+          return cached
+        }
+        if (typeof cached.contains === 'function' && cached.contains(target)) {
+          return cached
+        }
+      } else {
+        return cached
+      }
+    }
+
+    // Walk up from target to root only on cache miss or touch outside the cached scroller.
+    let cursor =
+      target && typeof target === 'object' && 'parentElement' in target
+        ? (target as T | null)
+        : null
+    while (cursor && cursor !== root) {
+      if (isScrollableY(cursor)) {
+        rootCache.set(root, cursor)
+        return cursor
+      }
+      cursor = (cursor.parentElement as T | null | undefined) ?? null
+    }
+
+    // Reuse valid cached root scroller if target happened to be a non-scrolling header/chrome sibling.
+    if (cached !== undefined && isValidCached(root, cached)) {
+      return cached
+    }
+
+    if (isScrollableY(root)) {
+      rootCache.set(root, root)
+      return root
+    }
+
+    if (typeof root.querySelectorAll === 'function') {
+      const candidates = root.querySelectorAll('div')
+      for (let i = 0; i < candidates.length; i += 1) {
+        const node = candidates[i] as T
+        if (isScrollableY(node)) {
+          rootCache.set(root, node)
+          return node
+        }
+      }
+    }
+
+    rootCache.set(root, null)
+    return null
+  }
+
+  const invalidate = (root: T | null) => {
+    if (root) {
+      rootCache.delete(root)
+    }
+  }
+
+  return { resolve, invalidate }
+}

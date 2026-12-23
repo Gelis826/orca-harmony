@@ -73,6 +73,24 @@ export class StorageBridge {
     }
   }
 
+  /**
+   * Returns true once fallback decryption cannot race with cold-start HUKS DEK unwrapping.
+   * When true, the Web shim can safely cache missing-key `null` lookups without poisoning reads.
+   */
+  isSecureStoreReady(): boolean {
+    if (this.fallbackDek !== null || !this.secureFallbackStore) {
+      return true;
+    }
+    if (this.huksInitInFlight) {
+      return false;
+    }
+    try {
+      return !this.secureFallbackStore.hasSync(HUKS_WRAPPED_DEK_KEY);
+    } catch {
+      return false;
+    }
+  }
+
   async waitUntilReady(timeoutMs: number = 1500): Promise<void> {
     const safeTimeout = Math.max(100, timeoutMs);
     let timerId: number = -1;

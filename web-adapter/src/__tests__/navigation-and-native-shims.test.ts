@@ -120,6 +120,7 @@ function createHarmonyBridgeEnv(overrides?: { colorScheme?: 'light' | 'dark'; lo
     secureGetSync: () => null,
     secureSetSync: () => true,
     secureDeleteSync: () => true,
+    isSecureStoreReady: () => true,
     hapticsTrigger: () => {},
     setKeepScreenOn: () => {},
     setBackClaimActive: (active) => {
