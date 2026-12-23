@@ -5,10 +5,12 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { netBoost, netHandover } from '@kit.NetworkBoostKit';
 import { connection, http } from '@kit.NetworkKit';
+import { rcp } from '@kit.RemoteCommunicationKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   BridgeEventEmitter,
+  CancelRequestPayload,
   CloudFetchResponsePayload,
   ColorSchemePayload,
   ConnectionRevivalPayload,
@@ -31,6 +33,7 @@ const RELAY_RESOLVE_MAX_REQUEST_BODY_LENGTH = 16 * 1024;
 const CLOUD_FETCH_DEFAULT_TIMEOUT_MS = 10000;
 const CLOUD_FETCH_MAX_REQUEST_BODY_LENGTH = 1100 * 1024;
 const CLOUD_FETCH_MAX_HEADER_VALUE_LENGTH = 4096;
+const MAX_TRACKED_CANCELLED_IDS = 128;
 
 /**
  * Bridges HarmonyOS NEXT system services: Vibrator haptics, KeepScreenOn, external links,
@@ -49,6 +52,11 @@ export class SystemBridge {
   private lastRevivalReason: string = '';
   private systemPreferenceOverride: string = 'system';
   private lastSystemColorScheme: string = 'dark';
+  private rcpSession: rcp.Session | null = null;
+  private rcpUnavailable: boolean = false;
+  private inFlightRcpRequests: Map<string, rcp.Request> = new Map();
+  private inFlightHttpRequests: Map<string, http.HttpRequest> = new Map();
+  private cancelledRequestIds: Set<string> = new Set();
   private readonly handoverHandler = (info: netHandover.HandoverInfo): void => {
     if (info.handoverComplete !== undefined) {
       hilog.info(DOMAIN, TAG, 'NetworkBoost handover completed; refreshing network state');
@@ -609,14 +617,125 @@ export class SystemBridge {
     return out;
   }
 
+  private getOrCreateRcpSession(): rcp.Session | null {
+    if (this.rcpUnavailable) {
+      return null;
+    }
+    if (this.rcpSession) {
+      return this.rcpSession;
+    }
+    if (!canIUse('SystemCapability.Collaboration.RemoteCommunication')) {
+      this.rcpUnavailable = true;
+      return null;
+    }
+    try {
+      const sessionConfig: rcp.SessionConfiguration = {
+        requestConfiguration: {
+          transfer: {
+            autoRedirect: true
+          }
+        },
+        connectionConfiguration: {
+          maxConnectionsPerHost: 6,
+          maxTotalConnections: 16
+        }
+      };
+      this.rcpSession = rcp.createSession(sessionConfig);
+      return this.rcpSession;
+    } catch (err) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'RCP session init failed; falling back to NetworkKit http: %{public}s',
+        JSON.stringify(err)
+      );
+      this.rcpUnavailable = true;
+      return null;
+    }
+  }
+
+  private rememberCancelledRequestId(requestId: string): void {
+    this.cancelledRequestIds.add(requestId);
+    if (this.cancelledRequestIds.size > MAX_TRACKED_CANCELLED_IDS) {
+      const oldest = this.cancelledRequestIds.values().next();
+      if (!oldest.done) {
+        this.cancelledRequestIds.delete(oldest.value);
+      }
+    }
+  }
+
+  private consumePreCancelled(requestId: string | undefined): boolean {
+    if (!requestId || requestId.length === 0) {
+      return false;
+    }
+    if (this.cancelledRequestIds.has(requestId)) {
+      this.cancelledRequestIds.delete(requestId);
+      return true;
+    }
+    return false;
+  }
+
+  cancelNetworkRequest(requestId: string): CancelRequestPayload {
+    const trimmed = requestId.trim();
+    if (trimmed.length === 0) {
+      return { cancelled: false };
+    }
+    let cancelled = false;
+    const rcpReq = this.inFlightRcpRequests.get(trimmed);
+    if (rcpReq) {
+      this.inFlightRcpRequests.delete(trimmed);
+      try {
+        this.rcpSession?.cancel(rcpReq);
+        cancelled = true;
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'rcp.cancel failed for %{public}s: %{public}s', trimmed, JSON.stringify(err));
+      }
+    }
+    const httpReq = this.inFlightHttpRequests.get(trimmed);
+    if (httpReq) {
+      this.inFlightHttpRequests.delete(trimmed);
+      try {
+        httpReq.destroy();
+        cancelled = true;
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'http.destroy failed for %{public}s: %{public}s', trimmed, JSON.stringify(err));
+      }
+    }
+    if (!cancelled) {
+      this.rememberCancelledRequestId(trimmed);
+    }
+    return { cancelled: cancelled };
+  }
+
+  private normalizeRcpHeaders(rawHeader: rcp.ResponseHeaders | undefined): Map<string, string> {
+    const out = new Map<string, string>();
+    if (!rawHeader) {
+      return out;
+    }
+    const rec = rawHeader as Record<string, string | string[] | undefined>;
+    const keys = Object.keys(rec);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const val = rec[key];
+      if (typeof val === 'string') {
+        out.set(key.toLowerCase(), val);
+      } else if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'string') {
+        out.set(key.toLowerCase(), val[0]);
+      }
+    }
+    return out;
+  }
+
   /**
-   * Executes a tightly scoped native HTTPS POST to `/v1/resolve` via `@kit.NetworkKit` so Relay
-   * director resolution and mainland China front-door fallback bypass ArkWeb CORS preflight.
+   * Executes a tightly scoped native HTTPS POST to `/v1/resolve` via `@kit.RemoteCommunicationKit`
+   * (pooled HTTP/2 & Keep-Alive `rcp.Session` with real cancellation) and falls back to
+   * `@kit.NetworkKit` `http.createHttp()` when RCP is unavailable.
    */
   async relayResolve(
     rawUrl: string,
     body: string,
-    timeoutMs?: number
+    timeoutMs?: number,
+    requestId?: string
   ): Promise<RelayResolveResponsePayload> {
     const validatedUrl = this.validateRelayResolveUrl(rawUrl);
     if (body.length > RELAY_RESOLVE_MAX_REQUEST_BODY_LENGTH) {
@@ -630,7 +749,51 @@ export class SystemBridge {
       RELAY_RESOLVE_MIN_TIMEOUT_MS,
       Math.min(RELAY_RESOLVE_MAX_TIMEOUT_MS, rawTimeout)
     );
+    const reqKey = requestId && requestId.length > 0 ? requestId : undefined;
+    if (this.consumePreCancelled(reqKey)) {
+      throw new Error('relayResolve cancelled before start');
+    }
+
+    const session = this.getOrCreateRcpSession();
+    if (session) {
+      const reqHeaders: rcp.RequestHeaders = {
+        'content-type': 'application/json'
+      };
+      const reqConfig: rcp.Configuration = {
+        transfer: {
+          autoRedirect: true,
+          timeout: {
+            connectMs: effectiveTimeoutMs,
+            transferMs: effectiveTimeoutMs
+          }
+        }
+      };
+      const req = new rcp.Request(validatedUrl, 'POST', reqHeaders, body, undefined, undefined, reqConfig);
+      if (reqKey) {
+        this.inFlightRcpRequests.set(reqKey, req);
+      }
+      try {
+        const response: rcp.Response = await session.fetch(req);
+        const status = Number(response.statusCode);
+        const responseBody = response.toString() ?? '';
+        const headers = this.normalizeRcpHeaders(response.headers);
+        return {
+          status: status,
+          body: responseBody,
+          retryAfter: headers.get('retry-after') ?? null,
+          contentLength: headers.get('content-length') ?? null
+        };
+      } finally {
+        if (reqKey) {
+          this.inFlightRcpRequests.delete(reqKey);
+        }
+      }
+    }
+
     const httpRequest = http.createHttp();
+    if (reqKey) {
+      this.inFlightHttpRequests.set(reqKey, httpRequest);
+    }
     try {
       const reqHeaders: Record<string, string> = {
         'Content-Type': 'application/json'
@@ -660,6 +823,9 @@ export class SystemBridge {
         contentLength: headers.get('content-length') ?? null
       };
     } finally {
+      if (reqKey) {
+        this.inFlightHttpRequests.delete(reqKey);
+      }
       httpRequest.destroy();
     }
   }
@@ -730,15 +896,16 @@ export class SystemBridge {
   }
 
   /**
-   * Executes a tightly scoped native HTTPS GET/POST via `@kit.NetworkKit` so allowlisted Orca
-   * cloud calls (diagnostics feedback & shared-agent offline message handoff) bypass ArkWeb CORS.
+   * Executes a tightly scoped native HTTPS GET/POST via `@kit.RemoteCommunicationKit` (pooled
+   * `rcp.Session` with real cancellation), falling back to `@kit.NetworkKit` `http.createHttp()`.
    */
   async cloudFetch(
     rawUrl: string,
     rawMethod: string,
     rawHeaders?: Record<string, string>,
     body?: string,
-    timeoutMs?: number
+    timeoutMs?: number,
+    requestId?: string
   ): Promise<CloudFetchResponsePayload> {
     const validatedUrl = this.validateCloudFetchUrl(rawUrl);
     const upperMethod = rawMethod.toUpperCase();
@@ -756,6 +923,10 @@ export class SystemBridge {
       RELAY_RESOLVE_MIN_TIMEOUT_MS,
       Math.min(RELAY_RESOLVE_MAX_TIMEOUT_MS, rawTimeout)
     );
+    const reqKey = requestId && requestId.length > 0 ? requestId : undefined;
+    if (this.consumePreCancelled(reqKey)) {
+      throw new Error('cloudFetch cancelled before start');
+    }
     const reqHeaders: Record<string, string> = {};
     if (rawHeaders) {
       const keys = Object.keys(rawHeaders);
@@ -773,7 +944,54 @@ export class SystemBridge {
         }
       }
     }
+
+    const session = this.getOrCreateRcpSession();
+    if (session) {
+      const rcpHeaders: rcp.RequestHeaders = {};
+      if (reqHeaders['Content-Type']) {
+        rcpHeaders['content-type'] = reqHeaders['Content-Type'];
+      }
+      if (reqHeaders['Authorization']) {
+        rcpHeaders['authorization'] = reqHeaders['Authorization'];
+      }
+      const reqConfig: rcp.Configuration = {
+        transfer: {
+          autoRedirect: true,
+          timeout: {
+            connectMs: effectiveTimeoutMs,
+            transferMs: effectiveTimeoutMs
+          }
+        }
+      };
+      const req = new rcp.Request(
+        validatedUrl,
+        upperMethod === 'POST' ? 'POST' : 'GET',
+        rcpHeaders,
+        upperMethod === 'POST' && body !== undefined ? body : undefined,
+        undefined,
+        undefined,
+        reqConfig
+      );
+      if (reqKey) {
+        this.inFlightRcpRequests.set(reqKey, req);
+      }
+      try {
+        const response: rcp.Response = await session.fetch(req);
+        return {
+          status: Number(response.statusCode),
+          body: response.toString() ?? ''
+        };
+      } finally {
+        if (reqKey) {
+          this.inFlightRcpRequests.delete(reqKey);
+        }
+      }
+    }
+
     const httpRequest = http.createHttp();
+    if (reqKey) {
+      this.inFlightHttpRequests.set(reqKey, httpRequest);
+    }
     try {
       const options: http.HttpRequestOptions = {
         method: upperMethod === 'POST' ? http.RequestMethod.POST : http.RequestMethod.GET,
@@ -799,7 +1017,39 @@ export class SystemBridge {
         body: responseBody
       };
     } finally {
+      if (reqKey) {
+        this.inFlightHttpRequests.delete(reqKey);
+      }
       httpRequest.destroy();
+    }
+  }
+
+  dispose(): void {
+    this.stopNetworkObserver();
+    this.inFlightRcpRequests.forEach((req: rcp.Request) => {
+      try {
+        this.rcpSession?.cancel(req);
+      } catch {
+        // Ignore cancel cleanup errors
+      }
+    });
+    this.inFlightRcpRequests.clear();
+    this.inFlightHttpRequests.forEach((req: http.HttpRequest) => {
+      try {
+        req.destroy();
+      } catch {
+        // Ignore destroy cleanup errors
+      }
+    });
+    this.inFlightHttpRequests.clear();
+    this.cancelledRequestIds.clear();
+    if (this.rcpSession) {
+      try {
+        this.rcpSession.close();
+      } catch {
+        // Ignore close cleanup errors
+      }
+      this.rcpSession = null;
     }
   }
 

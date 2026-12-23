@@ -57,6 +57,22 @@ export class StorageBridge {
     });
   }
 
+  /**
+   * Returns true ONLY when the AssetStore DEK is not yet cached synchronously AND a persisted
+   * HUKS-wrapped DEK exists in the fallback Preferences store. In all normal launches (fresh
+   * install or AssetStore DEK already present), ArkWeb can mount immediately without waiting.
+   */
+  needsHuksStartupWait(): boolean {
+    if (this.fallbackDek !== null || !this.secureFallbackStore) {
+      return false;
+    }
+    try {
+      return this.secureFallbackStore.hasSync(HUKS_WRAPPED_DEK_KEY);
+    } catch {
+      return false;
+    }
+  }
+
   async waitUntilReady(timeoutMs: number = 1500): Promise<void> {
     const safeTimeout = Math.max(100, timeoutMs);
     let timerId: number = -1;

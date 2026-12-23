@@ -238,6 +238,73 @@ function normalizeAdditionalData(ad?: Uint8Array | string): ArrayBuffer | undefi
   return toArrayBuffer(bytes)
 }
 
+const CRYPTO_KEY_CACHE_MAX_ENTRIES = 32
+let cachedSubtleRef: SubtleCrypto | null = null
+let instanceCryptoKeyCache = new WeakMap<AESEncryptionKey, Promise<CryptoKey>>()
+const fingerprintCryptoKeyCache = new Map<string, Promise<CryptoKey>>()
+
+function ensureCryptoKeyCacheSubtle(subtle: SubtleCrypto): void {
+  if (cachedSubtleRef !== subtle) {
+    cachedSubtleRef = subtle
+    instanceCryptoKeyCache = new WeakMap<AESEncryptionKey, Promise<CryptoKey>>()
+    fingerprintCryptoKeyCache.clear()
+  }
+}
+
+function fingerprintKeyBytes(rawBytes: Uint8Array): string {
+  return bytesToHex(sha256(rawBytes))
+}
+
+function getOrImportAesGcmKey(subtle: SubtleCrypto, key: AESEncryptionKey): Promise<CryptoKey> {
+  ensureCryptoKeyCacheSubtle(subtle)
+  const byInstance = instanceCryptoKeyCache.get(key)
+  if (byInstance) {
+    return byInstance
+  }
+  const fp = fingerprintKeyBytes(key.rawBytes)
+  const byFingerprint = fingerprintCryptoKeyCache.get(fp)
+  if (byFingerprint) {
+    // Refresh LRU recency
+    fingerprintCryptoKeyCache.delete(fp)
+    fingerprintCryptoKeyCache.set(fp, byFingerprint)
+    instanceCryptoKeyCache.set(key, byFingerprint)
+    return byFingerprint
+  }
+  const imported = subtle
+    .importKey('raw', toArrayBuffer(key.rawBytes), { name: 'AES-GCM' }, false, [
+      'encrypt',
+      'decrypt'
+    ])
+    .catch((err) => {
+      // Never poison caches on transient WebCrypto failure
+      if (cachedSubtleRef === subtle) {
+        instanceCryptoKeyCache.delete(key)
+        fingerprintCryptoKeyCache.delete(fp)
+      }
+      throw err
+    })
+  instanceCryptoKeyCache.set(key, imported)
+  fingerprintCryptoKeyCache.set(fp, imported)
+  while (fingerprintCryptoKeyCache.size > CRYPTO_KEY_CACHE_MAX_ENTRIES) {
+    const oldestKey = fingerprintCryptoKeyCache.keys().next().value
+    if (oldestKey === undefined) {
+      break
+    }
+    fingerprintCryptoKeyCache.delete(oldestKey)
+  }
+  return imported
+}
+
+export function __getCryptoKeyCacheSizeForTests(): number {
+  return fingerprintCryptoKeyCache.size
+}
+
+export function __resetCryptoKeyCacheForTests(): void {
+  cachedSubtleRef = null
+  instanceCryptoKeyCache = new WeakMap<AESEncryptionKey, Promise<CryptoKey>>()
+  fingerprintCryptoKeyCache.clear()
+}
+
 export async function aesEncryptAsync(
   plaintext: string | Uint8Array,
   key: AESEncryptionKey,
@@ -249,13 +316,7 @@ export async function aesEncryptAsync(
   }
   const plainBytes = typeof plaintext === 'string' ? base64ToBytes(plaintext) : plaintext
   const iv = options?.nonce ? new Uint8Array(options.nonce) : getRandomBytes(GCM_IV_LENGTH)
-  const cryptoKey = await subtle.importKey(
-    'raw',
-    toArrayBuffer(key.rawBytes),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt']
-  )
+  const cryptoKey = await getOrImportAesGcmKey(subtle, key)
   const aad = normalizeAdditionalData(options?.additionalData)
   const encryptedBuf = await subtle.encrypt(
     {
@@ -289,13 +350,7 @@ export async function aesDecryptAsync(
   if (!subtle) {
     throw new Error('[expo-crypto shim] crypto.subtle unavailable for AES-GCM')
   }
-  const cryptoKey = await subtle.importKey(
-    'raw',
-    toArrayBuffer(key.rawBytes),
-    { name: 'AES-GCM' },
-    false,
-    ['decrypt']
-  )
+  const cryptoKey = await getOrImportAesGcmKey(subtle, key)
   const aad = normalizeAdditionalData(options?.additionalData)
   const decryptedBuf = await subtle.decrypt(
     {

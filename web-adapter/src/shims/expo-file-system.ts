@@ -217,6 +217,69 @@ function statUri(uri: string): HarmonyFileStat {
   }
 }
 
+interface ListedFileMeta {
+  readonly bridge: object | null
+  readonly epoch: number
+  readonly size: number
+  readonly modificationTime: number | null
+}
+
+const URI_META_VERSION_MAX = 2048
+let globalMetaEpoch = 0
+const uriMetaEpochs = new Map<string, number>()
+const dirMetaEpochs = new Map<string, number>()
+
+function nextMetaEpoch(): number {
+  globalMetaEpoch += 1
+  return globalMetaEpoch
+}
+
+function setBoundedEpoch(map: Map<string, number>, key: string, epoch: number): void {
+  if (map.has(key)) {
+    map.delete(key)
+  }
+  map.set(key, epoch)
+  while (map.size > URI_META_VERSION_MAX) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+function clearFileMetaForUri(uri: string): void {
+  setBoundedEpoch(uriMetaEpochs, uri, nextMetaEpoch())
+}
+
+function clearFileMetaForDirectory(dirUri: string): void {
+  const normalized = dirUri.replace(/\/+$/, '')
+  const epoch = nextMetaEpoch()
+  setBoundedEpoch(dirMetaEpochs, normalized, epoch)
+  setBoundedEpoch(uriMetaEpochs, normalized, epoch)
+}
+
+function isListedMetaInvalidated(uri: string, listedEpoch: number): boolean {
+  const fileEpoch = uriMetaEpochs.get(uri)
+  if (fileEpoch !== undefined && fileEpoch > listedEpoch) {
+    return true
+  }
+  if (dirMetaEpochs.size === 0) {
+    return false
+  }
+  let cur = parentOf(uri).replace(/\/+$/, '')
+  while (cur.length > 0 && cur !== 'file://') {
+    const dirEpoch = dirMetaEpochs.get(cur)
+    if (dirEpoch !== undefined && dirEpoch > listedEpoch) {
+      return true
+    }
+    const next = parentOf(cur).replace(/\/+$/, '')
+    if (next === cur) {
+      break
+    }
+    cur = next
+  }
+  return false
+}
+
 function readUriBytesSync(uri: string): Uint8Array {
   const virtual = readVirtualEntry(uri)
   if (virtual) {
@@ -402,6 +465,7 @@ export class FileHandle {
     }
     if (this.writeUri && this.dirty) {
       writeUriBytesSync(this.writeUri, this.bytes ?? new Uint8Array(0))
+      clearFileMetaForUri(this.writeUri)
     }
     this.closed = true
     this.bytes = null
@@ -456,7 +520,12 @@ export class Directory {
         return items.map((item) =>
           item.isDirectory
             ? new Directory(this.uri, item.name)
-            : new File(this.uri, item.name)
+            : createListedFile(this.uri, item.name, {
+                bridge,
+                epoch: globalMetaEpoch,
+                size: item.size,
+                modificationTime: item.modificationTime
+              })
         )
       } catch {
         return []
@@ -468,7 +537,16 @@ export class Directory {
       if (!key.startsWith(prefix)) continue
       const rest = key.slice(prefix.length)
       if (!rest || rest.includes('/')) continue
-      out.push(node.isDirectory ? new Directory(key) : new File(key))
+      out.push(
+        node.isDirectory
+          ? new Directory(key)
+          : createListedFile(key, undefined, {
+              bridge: null,
+              epoch: globalMetaEpoch,
+              size: node.bytes?.byteLength ?? 0,
+              modificationTime: node.mtime
+            })
+      )
     }
     return out
   }
@@ -490,6 +568,7 @@ export class Directory {
   }
 
   delete(): void {
+    clearFileMetaForDirectory(this.uri)
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
       bridge.fileDeleteSync(this.uri)
@@ -535,6 +614,33 @@ export class Directory {
   }
 }
 
+const listedFileMetaMap = new WeakMap<File, ListedFileMeta>()
+
+function createListedFile(
+  parentOrUri: string,
+  name: string | undefined,
+  meta: ListedFileMeta
+): File {
+  const file = name === undefined ? new File(parentOrUri) : new File(parentOrUri, name)
+  listedFileMetaMap.set(file, meta)
+  return file
+}
+
+function getValidListedMeta(file: File): ListedFileMeta | null {
+  if (virtualUriBytes.has(file.uri) || remoteVirtualFiles.has(file.uri)) {
+    return null
+  }
+  const meta = listedFileMetaMap.get(file)
+  if (!meta) {
+    return null
+  }
+  if (meta.bridge !== getNativeHarmonyBridge() || isListedMetaInvalidated(file.uri, meta.epoch)) {
+    listedFileMetaMap.delete(file)
+    return null
+  }
+  return meta
+}
+
 export class File {
   readonly uri: string
 
@@ -547,15 +653,26 @@ export class File {
   }
 
   get exists(): boolean {
+    if (getValidListedMeta(this) !== null) {
+      return true
+    }
     const s = statUri(this.uri)
     return s.exists && !s.isDirectory
   }
 
   get size(): number {
+    const meta = getValidListedMeta(this)
+    if (meta !== null) {
+      return meta.size
+    }
     return statUri(this.uri).size
   }
 
   get modificationTime(): number | null {
+    const meta = getValidListedMeta(this)
+    if (meta !== null) {
+      return meta.modificationTime
+    }
     return statUri(this.uri).modificationTime
   }
 
@@ -564,6 +681,7 @@ export class File {
   }
 
   create(options?: { intermediates?: boolean; overwrite?: boolean }): void {
+    listedFileMetaMap.delete(this)
     if (this.exists && !options?.overwrite) {
       throw new Error(`File already exists: ${this.uri}`)
     }
@@ -571,6 +689,7 @@ export class File {
       this.parentDirectory.create({ intermediates: true, idempotent: true })
     }
     writeUriBytesSync(this.uri, new Uint8Array(0))
+    clearFileMetaForUri(this.uri)
   }
 
   async write(
@@ -584,6 +703,7 @@ export class File {
     content: string | Uint8Array,
     options?: { encoding?: 'utf8' | 'base64' }
   ): void {
+    listedFileMetaMap.delete(this)
     const bytes =
       typeof content === 'string'
         ? options?.encoding === 'base64'
@@ -591,6 +711,7 @@ export class File {
           : new TextEncoder().encode(content)
         : content
     writeUriBytesSync(this.uri, bytes)
+    clearFileMetaForUri(this.uri)
   }
 
   async text(): Promise<string> {
@@ -637,6 +758,8 @@ export class File {
   }
 
   delete(): void {
+    listedFileMetaMap.delete(this)
+    clearFileMetaForUri(this.uri)
     deleteVirtualEntry(this.uri)
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
@@ -647,6 +770,8 @@ export class File {
   }
 
   async copy(destination: File): Promise<void> {
+    listedFileMetaMap.delete(destination)
+    clearFileMetaForUri(destination.uri)
     const bridge = getNativeHarmonyBridge()
     if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
       if (!bridge.fileCopySync(this.uri, destination.uri)) {
@@ -659,6 +784,10 @@ export class File {
   }
 
   async move(destination: File): Promise<void> {
+    listedFileMetaMap.delete(this)
+    listedFileMetaMap.delete(destination)
+    clearFileMetaForUri(this.uri)
+    clearFileMetaForUri(destination.uri)
     const bridge = getNativeHarmonyBridge()
     if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
       if (!bridge.fileMoveSync(this.uri, destination.uri)) {
@@ -685,5 +814,8 @@ export const Paths = {
 
 export function __resetMemFsForTests(): void {
   memFs.clear()
+  uriMetaEpochs.clear()
+  dirMetaEpochs.clear()
+  globalMetaEpoch = 0
   clearVirtualFileBytes()
 }

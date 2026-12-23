@@ -146,6 +146,25 @@ export interface CloudFetchResponsePayload {
   body: string;
 }
 
+export interface CancelRequestPayload {
+  cancelled: boolean;
+}
+
+export interface WsConnectResultPayload {
+  ok: boolean;
+  error?: string;
+}
+
+export interface WsEventPayload {
+  socketId: string;
+  type: string;
+  text?: string;
+  binaryBase64?: string;
+  code?: number;
+  reason?: string;
+  error?: string;
+}
+
 export interface IdentifierPayload {
   identifier: string;
 }

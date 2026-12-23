@@ -22,6 +22,7 @@ import { NotificationBridge } from './NotificationBridge';
 import { ScanBridge } from './ScanBridge';
 import { StorageBridge } from './StorageBridge';
 import { SystemBridge } from './SystemBridge';
+import { WebSocketBridge } from './WebSocketBridge';
 
 const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
@@ -105,6 +106,7 @@ interface RelayResolveParams {
   url?: string;
   body?: string;
   timeoutMs?: number;
+  requestId?: string;
 }
 
 interface CloudFetchParams {
@@ -113,6 +115,31 @@ interface CloudFetchParams {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  requestId?: string;
+}
+
+interface CancelRequestParams {
+  requestId?: string;
+}
+
+interface WsConnectParams {
+  socketId?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  pingIntervalSec?: number;
+  pongTimeoutSec?: number;
+}
+
+interface WsSendParams {
+  socketId?: string;
+  text?: string;
+  binaryBase64?: string;
+}
+
+interface WsCloseParams {
+  socketId?: string;
+  code?: number;
+  reason?: string;
 }
 
 interface ScheduleNotificationParams {
@@ -178,6 +205,7 @@ export class OrcaHarmonyBridge {
   private audioBridge: AudioBridge;
   private systemBridge: SystemBridge;
   private notificationBridge: NotificationBridge;
+  private wsBridge: WebSocketBridge;
 
   private safeAreaInsets: SafeAreaInsetsPayload = { top: 0, right: 0, bottom: 0, left: 0 };
   private nativeBottomInset: number = 0;
@@ -215,6 +243,7 @@ export class OrcaHarmonyBridge {
     this.audioBridge = new AudioBridge(context, emitter);
     this.systemBridge = new SystemBridge(context, emitter);
     this.notificationBridge = new NotificationBridge(context);
+    this.wsBridge = new WebSocketBridge(emitter);
   }
 
   setMainWindow(win: window.Window | null): void {
@@ -223,6 +252,10 @@ export class OrcaHarmonyBridge {
 
   waitUntilStorageReady(timeoutMs: number = 1500): Promise<void> {
     return this.storageBridge.waitUntilReady(timeoutMs);
+  }
+
+  needsHuksStartupWait(): boolean {
+    return this.storageBridge.needsHuksStartupWait();
   }
 
   setPageReady(ready: boolean): void {
@@ -290,6 +323,7 @@ export class OrcaHarmonyBridge {
     this.initialDeepLink = null;
     this.mediaBridge.resolvePasteAuthorization(false);
     this.mediaBridge.cleanupAllWriteStreams();
+    this.wsBridge.closeAll();
     this.audioBridge.tearDown().catch(() => {});
     AppStorage.setOrCreate(
       STORAGE_KEY_BOTTOM_TAB_BAR,
@@ -396,7 +430,8 @@ export class OrcaHarmonyBridge {
     this.mediaBridge.cleanupAllWriteStreams();
     this.mediaBridge.cleanupAllSandboxMedia();
     this.storageBridge.flushPendingWrites();
-    this.systemBridge.stopNetworkObserver();
+    this.wsBridge.closeAll();
+    this.systemBridge.dispose();
     this.audioBridge.tearDown().catch(() => {});
   }
 
@@ -746,7 +781,7 @@ export class OrcaHarmonyBridge {
     if (method === 'network.relayResolve') {
       const p = JSON.parse(paramsJson || '{}') as RelayResolveParams;
       return JSON.stringify(
-        await this.systemBridge.relayResolve(p.url ?? '', p.body ?? '', p.timeoutMs)
+        await this.systemBridge.relayResolve(p.url ?? '', p.body ?? '', p.timeoutMs, p.requestId)
       );
     }
     if (method === 'network.cloudFetch') {
@@ -757,9 +792,34 @@ export class OrcaHarmonyBridge {
           p.method ?? 'GET',
           p.headers,
           p.body,
-          p.timeoutMs
+          p.timeoutMs,
+          p.requestId
         )
       );
+    }
+    if (method === 'network.cancelRequest') {
+      const p = JSON.parse(paramsJson || '{}') as CancelRequestParams;
+      return JSON.stringify(this.systemBridge.cancelNetworkRequest(p.requestId ?? ''));
+    }
+    if (method === 'ws.connect') {
+      const p = JSON.parse(paramsJson || '{}') as WsConnectParams;
+      return JSON.stringify(
+        await this.wsBridge.connect(
+          p.socketId ?? '',
+          p.url ?? '',
+          p.headers,
+          p.pingIntervalSec,
+          p.pongTimeoutSec
+        )
+      );
+    }
+    if (method === 'ws.send') {
+      const p = JSON.parse(paramsJson || '{}') as WsSendParams;
+      return JSON.stringify(this.wsBridge.send(p.socketId ?? '', p.text, p.binaryBase64));
+    }
+    if (method === 'ws.close') {
+      const p = JSON.parse(paramsJson || '{}') as WsCloseParams;
+      return JSON.stringify(this.wsBridge.close(p.socketId ?? '', p.code, p.reason));
     }
     if (method === 'notification.getPermissions') {
       return JSON.stringify(await this.notificationBridge.getPermissions());

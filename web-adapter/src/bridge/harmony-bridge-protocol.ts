@@ -237,7 +237,7 @@ export interface HarmonyAsyncMethodMap {
     result: { ip: string }
   }
   'network.relayResolve': {
-    params: { url: string; body: string; timeoutMs?: number }
+    params: { url: string; body: string; timeoutMs?: number; requestId?: string }
     result: {
       status: number
       body: string
@@ -252,11 +252,34 @@ export interface HarmonyAsyncMethodMap {
       headers?: Record<string, string>
       body?: string
       timeoutMs?: number
+      requestId?: string
     }
     result: {
       status: number
       body: string
     }
+  }
+  'network.cancelRequest': {
+    params: { requestId: string }
+    result: { cancelled: boolean }
+  }
+  'ws.connect': {
+    params: {
+      socketId: string
+      url: string
+      headers?: Record<string, string>
+      pingIntervalSec?: number
+      pongTimeoutSec?: number
+    }
+    result: { ok: boolean; error?: string }
+  }
+  'ws.send': {
+    params: { socketId: string; text?: string; binaryBase64?: string }
+    result: { ok: boolean }
+  }
+  'ws.close': {
+    params: { socketId: string; code?: number; reason?: string }
+    result: { ok: boolean }
   }
   'notification.getPermissions': {
     params: Record<string, never>
@@ -312,6 +335,17 @@ export interface HarmonyEventMap {
   bottomTabPress: { id: string }
   connectionRevival: HarmonyConnectionRevivalPayload
   memoryWarning: HarmonyMemoryWarningPayload
+  wsEvent: HarmonyWsEventPayload
+}
+
+export interface HarmonyWsEventPayload {
+  socketId: string
+  type: 'open' | 'message' | 'close' | 'error'
+  text?: string
+  binaryBase64?: string
+  code?: number
+  reason?: string
+  error?: string
 }
 
 export type HarmonyEventName = keyof HarmonyEventMap

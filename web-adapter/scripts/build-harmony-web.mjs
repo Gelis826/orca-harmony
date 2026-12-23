@@ -357,6 +357,14 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-mobile-relay-client-platform.ts')
   ],
   [
+    'src/transport/encryption/websocket-payload-bytes',
+    resolve(adapterDir, 'src/shims/harmony-websocket-payload-bytes.ts')
+  ],
+  [
+    'src/mobile-web-shell/generations/generation-store-file-system',
+    resolve(adapterDir, 'src/shims/harmony-generation-store-file-system.ts')
+  ],
+  [
     'src/new-workspace/NewWorkspaceOverlay',
     resolve(adapterDir, 'src/shims/harmony-new-workspace-overlay.tsx')
   ],
@@ -566,17 +574,34 @@ function assertUpstreamMappingIntegrity() {
   }
 }
 
+const upstreamRealRoot = existsSync(upstreamRoot) ? realpathSync(upstreamRoot) : upstreamRoot
+const mobileRealDir = existsSync(mobileDir) ? realpathSync(mobileDir) : mobileDir
+
+function relativeToRoot(root, realRoot, absPath) {
+  const rel = relative(root, absPath).replace(/\\/g, '/')
+  if (!rel.startsWith('..')) {
+    return rel
+  }
+  if (realRoot !== root) {
+    const realRel = relative(realRoot, absPath).replace(/\\/g, '/')
+    if (!realRel.startsWith('..')) {
+      return realRel
+    }
+  }
+  return null
+}
+
 function normalizeUpstreamRelativeStem(absPath) {
-  const rel = relative(upstreamRoot, absPath).replace(/\\/g, '/')
-  if (rel.startsWith('..')) {
+  const rel = relativeToRoot(upstreamRoot, upstreamRealRoot, absPath)
+  if (!rel) {
     return null
   }
   return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
 }
 
 function normalizeMobileRelativeStem(absPath) {
-  const rel = relative(mobileDir, absPath).replace(/\\/g, '/')
-  if (rel.startsWith('..')) {
+  const rel = relativeToRoot(mobileDir, mobileRealDir, absPath)
+  if (!rel) {
     return null
   }
   return rel.replace(/\.(tsx?|jsx?)$/, '').replace(/\.web$/, '')
@@ -704,7 +729,7 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         if (!normImporter.includes('/orca-upstream/mobile/')) {
           return undefined
         }
-        const rawRel = relative(mobileDir, candidateAbs).replace(/\\/g, '/')
+        const rawRel = relativeToRoot(mobileDir, mobileRealDir, candidateAbs)
         if (
           rawRel === 'src/transport/connection/client-context.web' ||
           rawRel === 'src/transport/connection/client-context.web.tsx'
@@ -1145,7 +1170,9 @@ function assertTransportPlatformInjection(metafile) {
     if (!importsShim) {
       continue
     }
-    const stem = key.replace(/\.(tsx?|jsx?)$/, '')
+    const stem = key
+      .replace(/^.*\/orca-upstream\/mobile\//, '')
+      .replace(/\.(tsx?|jsx?)$/, '')
     if (!HARMONY_TRANSPORT_PLATFORM_MODULES.has(stem)) {
       throw new Error(
         `[build-harmony-web] Unexpected non-whitelisted module imported harmony-transport-react-native: ${key}`
@@ -1178,7 +1205,9 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-phone-shared-agent-cloud.ts',
     'web-adapter/src/shims/harmony-side-safe-area.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
-    'web-adapter/src/shims/harmony-modal-focus-trap.tsx'
+    'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
+    'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
+    'web-adapter/src/shims/harmony-generation-store-file-system.ts'
   ]
   for (const suffix of requiredShims) {
     if (!allInputKeys.some((k) => k.endsWith(suffix))) {

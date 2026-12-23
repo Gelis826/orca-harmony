@@ -171,11 +171,17 @@ struct Index {
     const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
     bridge.setMainWindow(mainWin);
     this.bridge = bridge;
-    bridge.waitUntilStorageReady(1500).then(() => {
+    // Mount ArkWeb immediately on normal launches (AssetStore DEK ready or fresh install).
+    // Only wait for async HUKS unwrap when encrypted fallback entries exist without a cached DEK.
+    if (!bridge.needsHuksStartupWait()) {
       this.storageReady = true;
-    }).catch(() => {
-      this.storageReady = true;
-    });
+    } else {
+      bridge.waitUntilStorageReady(1500).then(() => {
+        this.storageReady = true;
+      }).catch(() => {
+        this.storageReady = true;
+      });
+    }
 
     this.measureSafeAreaFromWindow(mainWin);
     try {

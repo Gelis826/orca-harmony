@@ -306,11 +306,38 @@ describe('HarmonyOS Cellular Relay & Transport Platform Fixes', () => {
   })
 
   it('openHostLogicalClient starts MobileEndpointSupervisor and dials Relay on HarmonyOS cellular', async () => {
-    installStatefulHarmonyBridge({
+    const env = installStatefulHarmonyBridge({
       isConnected: true,
       isInternetReachable: true,
       type: 'CELLULAR',
       ipAddress: '0.0.0.0'
+    })
+    const nativeWsConnects: Array<{ url: string; headers?: Record<string, string> }> = []
+    env.setAsyncHandler((callId, method, paramsJson) => {
+      if (method === 'ws.connect') {
+        const p = JSON.parse(paramsJson) as { url: string; headers?: Record<string, string> }
+        nativeWsConnects.push({ url: p.url, headers: p.headers })
+        env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
+        return
+      }
+      if (method === 'network.getState') {
+        env.win.__orcaHarmonyCallback?.(
+          callId,
+          true,
+          JSON.stringify({
+            isConnected: true,
+            isInternetReachable: true,
+            type: 'CELLULAR',
+            ipAddress: '0.0.0.0'
+          })
+        )
+        return
+      }
+      if (method === 'network.getIpAddress') {
+        env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ip: '0.0.0.0' }))
+        return
+      }
+      env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
     })
 
     const createdSockets: FakeWebSocket[] = []
@@ -358,11 +385,11 @@ describe('HarmonyOS Cellular Relay & Transport Platform Fixes', () => {
       expect(typeof logical.setHeld).toBe('function')
       expect(typeof logical.notifyDemand).toBe('function')
 
-      // Wait for async keychain bundle load + supervisor start to dial Relay
+      // Wait for async keychain bundle load + supervisor start to dial Relay via native WS bridge
       await vi.waitFor(
         () => {
           expect(
-            createdSockets.some(
+            nativeWsConnects.some(
               (s) => s.url === `wss://cell-ap.relay.onorca.dev/v1/connect/${RELAY_HOST_ID}`
             )
           ).toBe(true)
@@ -370,10 +397,11 @@ describe('HarmonyOS Cellular Relay & Transport Platform Fixes', () => {
         { timeout: 2000 }
       )
 
-      // Direct loopback endpoint must be skipped; Relay socket must have binaryType = arraybuffer
+      // Direct loopback endpoint must be skipped; native Relay socket forwards Upgrade headers
       expect(createdSockets.some((s) => s.url.includes('127.0.0.1'))).toBe(false)
-      const relaySock = createdSockets.find((s) => s.url.includes('/v1/connect/'))
-      expect(relaySock?.binaryType).toBe('arraybuffer')
+      const relayConnect = nativeWsConnects.find((s) => s.url.includes('/v1/connect/'))
+      expect(relayConnect?.headers?.authorization).toBe(`Bearer ${BASE64URL_32_A}`)
+      expect(typeof relayConnect?.headers?.['x-orca-e2ee-hello']).toBe('string')
     } finally {
       logical.close()
     }

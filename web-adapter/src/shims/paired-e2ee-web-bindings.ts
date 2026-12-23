@@ -9,6 +9,26 @@ for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
   BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i
 }
 
+type NativeFromBase64Fn = (
+  value: string,
+  options?: { alphabet?: 'base64' | 'base64url'; lastChunkHandling?: 'loose' | 'strict' }
+) => Uint8Array<ArrayBuffer>
+
+type NativeToBase64Fn = (options?: {
+  alphabet?: 'base64' | 'base64url'
+  omitPadding?: boolean
+}) => string
+
+function getNativeFromBase64(): NativeFromBase64Fn | null {
+  const fn: unknown = Reflect.get(Uint8Array, 'fromBase64')
+  return typeof fn === 'function' ? (fn as NativeFromBase64Fn) : null
+}
+
+function getNativeToBase64(bytes: Uint8Array): NativeToBase64Fn | null {
+  const fn: unknown = Reflect.get(bytes, 'toBase64')
+  return typeof fn === 'function' ? (fn as NativeToBase64Fn) : null
+}
+
 export function decodeCanonicalBase64ToArrayBuffer(value: string): ArrayBuffer {
   const len = value.length
   if (len === 0) {
@@ -20,8 +40,21 @@ export function decodeCanonicalBase64ToArrayBuffer(value: string): ArrayBuffer {
   let padding = 0
   if (value.charCodeAt(len - 1) === 61 /* '=' */) padding += 1
   if (value.charCodeAt(len - 2) === 61 /* '=' */) padding += 1
-
   const outLen = (len / 4) * 3 - padding
+
+  const nativeFromBase64 = getNativeFromBase64()
+  if (nativeFromBase64) {
+    const bytes = nativeFromBase64.call(Uint8Array, value, {
+      alphabet: 'base64',
+      lastChunkHandling: 'strict'
+    })
+    // Reject ASCII whitespace that ES2025 fromBase64 skips per spec in O(1).
+    if (bytes.byteLength !== outLen) {
+      throw new Error('Invalid base64 whitespace')
+    }
+    return toArrayBuffer(bytes)
+  }
+
   const out = new Uint8Array(new ArrayBuffer(outLen))
   let outPos = 0
   const bodyGroups = padding > 0 ? len - 4 : len
@@ -79,6 +112,10 @@ export function encodeArrayBufferToBase64(buffer: ArrayBuffer): string {
   if (bytes.byteLength === 0) {
     return ''
   }
+  const nativeToBase64 = getNativeToBase64(bytes)
+  if (nativeToBase64) {
+    return nativeToBase64.call(bytes, { alphabet: 'base64', omitPadding: false })
+  }
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')
   }
@@ -91,6 +128,13 @@ export function encodeArrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer
+  }
   const out = new Uint8Array(new ArrayBuffer(bytes.byteLength))
   out.set(bytes)
   return out.buffer

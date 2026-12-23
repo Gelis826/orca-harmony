@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from 'node:fs'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from '../orca-upstream/mobile/node_modules/vitest/dist/config.js'
@@ -5,6 +6,8 @@ import { defineConfig } from '../orca-upstream/mobile/node_modules/vitest/dist/c
 const adapterDir = fileURLToPath(new URL('.', import.meta.url))
 const upstreamRoot = resolve(adapterDir, '../orca-upstream')
 const mobileDir = resolve(upstreamRoot, 'mobile')
+const upstreamRealRoot = existsSync(upstreamRoot) ? realpathSync(upstreamRoot) : upstreamRoot
+const mobileRealDir = existsSync(mobileDir) ? realpathSync(mobileDir) : mobileDir
 
 const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
   'src/transport/connection/host-logical-client',
@@ -31,19 +34,41 @@ const HARMONY_RELAY_WS_PLATFORM_SHIM = resolve(
   adapterDir,
   'src/shims/harmony-mobile-relay-client-platform.ts'
 )
+const HARMONY_WS_PAYLOAD_BYTES_SHIM = resolve(
+  adapterDir,
+  'src/shims/harmony-websocket-payload-bytes.ts'
+)
+const HARMONY_GEN_STORE_FS_SHIM = resolve(
+  adapterDir,
+  'src/shims/harmony-generation-store-file-system.ts'
+)
 const HARMONY_DEVICE_TOKEN_SHIM = resolve(adapterDir, 'src/shims/harmony-device-token-store.ts')
 
+function relativeToRoot(root: string, realRoot: string, absPath: string): string | null {
+  const rel = relative(root, absPath).replace(/\\/g, '/')
+  if (!rel.startsWith('..')) {
+    return rel
+  }
+  if (realRoot !== root) {
+    const realRel = relative(realRoot, absPath).replace(/\\/g, '/')
+    if (!realRel.startsWith('..')) {
+      return realRel
+    }
+  }
+  return null
+}
+
 function mobileStem(absPath: string): string | null {
-  const rel = relative(mobileDir, absPath).replace(/\\/g, '/')
-  if (rel.startsWith('..')) {
+  const rel = relativeToRoot(mobileDir, mobileRealDir, absPath)
+  if (!rel) {
     return null
   }
   return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
 }
 
 function upstreamStem(absPath: string): string | null {
-  const rel = relative(upstreamRoot, absPath).replace(/\\/g, '/')
-  if (rel.startsWith('..')) {
+  const rel = relativeToRoot(upstreamRoot, upstreamRealRoot, absPath)
+  if (!rel) {
     return null
   }
   return rel.replace(/(\.web)?\.(tsx?|jsx?)$/, '')
@@ -91,6 +116,12 @@ const harmonyTransportVitestPlugin = {
     const mStem = mobileStem(targetAbs)
     if (mStem === 'src/transport/encryption/mobile-relay-client-platform') {
       return HARMONY_RELAY_WS_PLATFORM_SHIM
+    }
+    if (mStem === 'src/transport/encryption/websocket-payload-bytes') {
+      return HARMONY_WS_PAYLOAD_BYTES_SHIM
+    }
+    if (mStem === 'src/mobile-web-shell/generations/generation-store-file-system') {
+      return HARMONY_GEN_STORE_FS_SHIM
     }
     if (mStem === 'src/host-credentials/host-device-token-store') {
       return HARMONY_DEVICE_TOKEN_SHIM

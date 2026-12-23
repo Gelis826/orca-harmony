@@ -1,4 +1,4 @@
-import { gunzipSync } from 'fflate'
+import { Gunzip, gunzipSync } from 'fflate'
 
 export type OrcaGzipUtf8CodecModule = {
   gunzip(input: Uint8Array, outputLimit: number): Uint8Array
@@ -8,7 +8,17 @@ export type OrcaGzipUtf8CodecModule = {
 
 const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
-// Strict RFC 1952 single-member gzip inflate with outputLimit cap and trailing-byte rejection.
+const MAX_DIRECT_OUT_ALLOC_BYTES = 8 * 1024 * 1024
+
+function readGzipIsizeHint(input: Uint8Array): number {
+  if (input.byteLength < 18) {
+    return 0
+  }
+  const view = new DataView(input.buffer, input.byteOffset + input.byteLength - 4, 4)
+  return view.getUint32(0, true)
+}
+
+// Strict RFC 1952 single-member gzip inflate with bounded allocation and outputLimit cap.
 function strictGunzip(input: Uint8Array, outputLimit: number): Uint8Array {
   if (input.byteLength < 18 || input[0] !== 0x1f || input[1] !== 0x8b || input[2] !== 0x08) {
     throw new Error('Invalid gzip header')
@@ -16,11 +26,58 @@ function strictGunzip(input: Uint8Array, outputLimit: number): Uint8Array {
   if (!Number.isInteger(outputLimit) || outputLimit < 0) {
     throw new Error('Invalid outputLimit')
   }
-  const out = gunzipSync(input)
-  if (out.byteLength > outputLimit) {
-    return out.subarray(0, outputLimit)
+  if (outputLimit === 0) {
+    return new Uint8Array(0)
   }
-  return out
+
+  // Hot path: pre-allocate a single exact buffer when outputLimit is tightly bounded (e.g.
+  // paired-e2ee-compressed-frame passes inflatedByteLength + 1, or small explicit caps).
+  const isizeHint = readGzipIsizeHint(input)
+  if (
+    outputLimit <= MAX_DIRECT_OUT_ALLOC_BYTES &&
+    (outputLimit <= 4096 || (isizeHint > 0 && outputLimit <= isizeHint + 16))
+  ) {
+    const out = gunzipSync(input, { out: new Uint8Array(outputLimit) })
+    // Avoid pinning a large oversized backing buffer if a member was much smaller than outputLimit.
+    if (out.buffer.byteLength > 4096 && out.byteLength * 2 < out.buffer.byteLength) {
+      return out.slice()
+    }
+    return out
+  }
+
+  // Streaming path: avoids allocating huge speculative buffers while aborting collection at outputLimit.
+  const chunks: Uint8Array[] = []
+  let total = 0
+  let reachedLimit = false
+  const stream = new Gunzip((chunk) => {
+    if (reachedLimit || chunk.byteLength === 0) {
+      return
+    }
+    const remaining = outputLimit - total
+    if (chunk.byteLength >= remaining) {
+      chunks.push(chunk.subarray(0, remaining))
+      total = outputLimit
+      reachedLimit = true
+      return
+    }
+    chunks.push(chunk)
+    total += chunk.byteLength
+  })
+  stream.push(input, true)
+
+  if (chunks.length === 0) {
+    return new Uint8Array(0)
+  }
+  if (chunks.length === 1) {
+    return chunks[0]!
+  }
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return merged
 }
 
 // Strict UTF-8 decoding: rejects leading UTF-8 BOM (EF BB BF) and ill-formed byte sequences.

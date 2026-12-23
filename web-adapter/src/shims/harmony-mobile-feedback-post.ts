@@ -9,6 +9,7 @@ export type { MobileFeedbackPost, MobileFeedbackPostResult }
 
 const DEFAULT_CLOUD_FETCH_TIMEOUT_MS = 10_000
 const BRIDGE_TIMEOUT_PADDING_MS = 2_000
+let nextCloudFetchId = 1
 
 function createAbortError(): Error {
   const err = new Error('The operation was aborted')
@@ -65,18 +66,20 @@ export function createHarmonyCloudFetch(
 
     return new Promise<Response>((resolve, reject) => {
       let settled = false
+      const requestId = `cf_${Date.now().toString(36)}_${nextCloudFetchId++}`
       const onAbort = () => {
         if (settled) {
           return
         }
         settled = true
+        void invokeHarmonyAsync('network.cancelRequest', { requestId }, 3_000).catch(() => {})
         reject(createAbortError())
       }
       signal?.addEventListener('abort', onAbort, { once: true })
 
       void invokeHarmonyAsync(
         'network.cloudFetch',
-        { url, method, headers, body, timeoutMs },
+        { url, method, headers, body, timeoutMs, requestId },
         bridgeTimeoutMs
       ).then(
         (result) => {
