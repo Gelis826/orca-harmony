@@ -6,7 +6,7 @@ Unofficial community port of [`stablyai/orca`](https://github.com/stablyai/orca)
 
 > **Unofficial Notice**: This is an independent community project based on MIT-licensed [`stablyai/orca`](https://github.com/stablyai/orca) and is not affiliated with or endorsed by Lovecast Inc. / Stably AI.
 >
-> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) — click the link to join the HarmonyOS AppGallery invite test directly and install (no manual account registration required).
+> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) — click the link to join the HarmonyOS AppGallery invite test directly and install (no manual account registration required; current invite-test build: `0.0.82.1` / `8201`, tracking upstream `v0.0.82`).
 >
 > **Docs**: [Changelog (CHANGELOG.md)](./CHANGELOG.md) · [Privacy Policy (PRIVACY_POLICY.md)](./docs/PRIVACY_POLICY.md) · [License (LICENSE)](./LICENSE)
 
@@ -49,7 +49,7 @@ pnpm -C web-adapter run verify
 ```
 
 This runs:
-- `build`: bundles all 42 routes (41 code-split) into `harmony-app/entry/src/main/resources/rawfile/web/`
+- `build`: bundles all 45 routes (44 code-split) into `harmony-app/entry/src/main/resources/rawfile/web/`
 - `typecheck`: strict TypeScript check (`tsc --noEmit`)
 - `test`: E2EE wire-compatibility, JSBridge, cellular relay, gesture, stability, and native shim unit tests (Vitest)
 - `audit`: HarmonyOS JSON5, ArkTS syntax, security guard, and 1:1 JSBridge contract audit
@@ -57,7 +57,7 @@ This runs:
 ### 3. Build, Release & Install `.hap`
 
 - **Option A — Huawei AppGallery Invite Test (Recommended, Zero Setup)**:
-  Click the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) to join directly (no manual account registration required) and download/install straight from AppGallery.
+  Click the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) to join directly (no manual account registration required) and download/install straight from AppGallery (current build: `0.0.82.1` / `8201`).
 - **Option B — Prebuilt Unsigned `.hap` (GitHub Releases, no DevEco Studio required)**:
   1. Download `orca-harmony-v*-unsigned.hap` from **GitHub Releases**.
   2. Enable **Developer Options** + **USB / Wireless Debugging** on your HarmonyOS NEXT device.

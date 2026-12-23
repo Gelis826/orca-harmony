@@ -6,7 +6,7 @@
 
 > **非官方声明**：本项目为基于 MIT 开源协议项目 [`stablyai/orca`](https://github.com/stablyai/orca) 的独立社区适配作品，与 Lovecast Inc. / Stably AI 无隶属、合作或商标授权关系。
 >
-> **华为应用市场邀请测试（免配置推荐）**：[点击加入鸿蒙应用市场邀请测试并下载安装](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) — 免录账号直加，打开链接即可直接加入测试并从应用市场下载安装，无需自行编译或重签名。
+> **华为应用市场邀请测试（免配置推荐）**：[点击加入鸿蒙应用市场邀请测试并下载安装](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) — 免录账号直加，打开链接即可直接加入测试并从应用市场下载安装，无需自行编译或重签名（当前邀请测试版本：`0.0.82.1` / `8201`）。
 >
 > **相关文档**：[更新日志（CHANGELOG.md）](./CHANGELOG.md) · [隐私政策（PRIVACY_POLICY.md）](./docs/PRIVACY_POLICY.md) · [开源协议（LICENSE）](./LICENSE)
 
@@ -31,7 +31,7 @@
 
 ## 核心特性与鸿蒙适配亮点
 
-- **零侵入全量功能复用**：完整编译打包上游 42+ 移动端路由（41 个路由按需代码分割），自动继承 Bots、群聊、代码 Diff、xterm 交互式终端、使用情况（Usage）、任务（Tasks）、自动化（Automations）等官方功能。
+- **零侵入全量功能复用**：完整编译打包上游 45 个移动端路由（44 个路由按需代码分割），自动继承新首页、统一 Bot 文件夹、Bots 群聊、代码 Diff、xterm 交互式终端、使用情况（Usage）、任务（Tasks For you）、自动化（Automations）与崩溃报告等官方功能。
 - **双通道端到端加密（E2EE）**：支持局域网直连（`ws://`，已开启 `MixedMode.All`）与蜂窝/远程中继（`wss://`），并内置基于 `@kit.NetworkKit` 的原生 `/v1/resolve` 桥接绕过 ArkWeb CORS 限制；采用 Curve25519 / XSalsa20-Poly1305 / HKDF-SHA256 v2 / WebCrypto AES-256-GCM 加密，与桌面端字节级兼容。
 - **多形态设备与鸿蒙原生体验**：支持手机、平板与二合一设备；集成沉浸光感悬浮底栏（`ImmersiveTabBar`）、分层亮暗色图标、桌面长按快捷方式（扫码配对 / Bots / 会话）、`orca://` 深度链接、软键盘避让与中文输入法组合输入优化、下拉刷新、侧滑返回栈联动以及深浅色外观同步。
 - **零受限 ACL 权限**：仅声明 4 项基础权限（`INTERNET`、`GET_NETWORK_INFO`、`VIBRATE`、`MICROPHONE`），剪贴板读取走系统安全控件 `PasteButton`，保存图片走 `showAssetsCreationDialog`，扫码直接调用 `@kit.ScanKit` 系统界面（不申请后台相机权限）。
@@ -57,7 +57,7 @@
 
 ### 方式 A：华为应用市场邀请测试（推荐，零门槛）
 
-点击 [华为应用市场邀请测试链接](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) 即可免录账号直接加入测试，并从华为应用市场下载安装。
+点击 [华为应用市场邀请测试链接](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) 即可免录账号直接加入测试，并从华为应用市场下载安装（当前测试版本：`0.0.82.1` / `8201`）。
 
 ### 方式 B：GitHub Releases 未签名 `.hap`（免 DevEco Studio）
 
@@ -135,7 +135,7 @@ orca-harmony/
 │   └── src/shared/                         # 桌面端与移动端共享协议与 E2EE 算法
 ├── web-adapter/                            # 薄适配层、原生模块 Shim 与构建/校验工具
 │   ├── scripts/
-│   │   ├── build-harmony-web.mjs           # 全量 42+ 路由 esbuild 打包 -> 输出至 rawfile/web/
+│   │   ├── build-harmony-web.mjs           # 全量 45 路由 esbuild 打包 -> 输出至 rawfile/web/
 │   │   └── audit-harmony-project.mjs       # HarmonyOS JSON5 / ArkTS / JSBridge 1:1 契约审计
 │   └── src/
 │       ├── bridge/                         # JSBridge 协议定义与异步/事件客户端
@@ -177,14 +177,14 @@ pnpm -C web-adapter run verify
 ```
 
 该命令会依次执行：
-- `build`：将全量 42 路由（41 路由按需代码分割）打包至 `harmony-app/entry/src/main/resources/rawfile/web/`
+- `build`：将全量 45 路由（44 路由按需代码分割）打包至 `harmony-app/entry/src/main/resources/rawfile/web/`
 - `typecheck`：TypeScript 严格类型检查（`tsc --noEmit`）
 - `test`：运行 Vitest 单元测试（覆盖 E2EE 线协议兼容性、JSBridge、蜂窝中继、原生 Shim、手势与稳定性等）
 - `audit`：校验 HarmonyOS JSON5 配置、ArkTS 语法、安全策略与 JSBridge 1:1 契约
 
 ### 3. 版本号规范
 
-项目版本唯一来源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.81`，`harmonyRevision: 5`，派生应用版本 `0.0.81.5` / `versionCode: 8105`），通过 `scripts/sync-version.mjs` 统一维护：
+项目版本唯一来源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.82`，`harmonyRevision: 1`，派生应用版本 `0.0.82.1` / `versionCode: 8201`），通过 `scripts/sync-version.mjs` 统一维护：
 
 ```bash
 node scripts/sync-version.mjs          # 同步上游版本号后更新派生文件
