@@ -5,6 +5,52 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.82-hm.2
+
+### 中文更新说明
+- **网络加载与原生链路优化（7 项）**：
+  - 新增原生 `@kit.NetworkKit` `WebSocketBridge`，为 Relay WebSocket 携带建连请求头（`authorization`、`x-orca-e2ee-hello`），内置 FIFO 发送队列、原生保活与浏览器 WebSocket 回退；
+  - 局域网直连 WebSocket 通过 `harmony-websocket-payload-bytes` 强制启用 `binaryType = 'arraybuffer'`，消除逐帧异步 Blob 解码开销；
+  - `SystemBridge` 的 `relayResolve` / `cloudFetch` 迁移至池化 `RemoteCommunicationKit` `rcp.Session`，支持基于 `requestId` 的 `network.cancelRequest` 请求取消；
+  - `/v1/resolve` 目录入口新增 1 秒竞速回退（`cellUrl`），保留 director HTTP / `429` / `503` `Retry-After` 语义并自动取消落败请求；
+  - `expo-file-system` 复用 `fileListJson` 元数据并配合 epoch 失效控制，`device-store` 跳过建档前冗余空写入，`expo-crypto` 缓存 `CryptoKey`；
+  - 优先采用原生 `Uint8Array.fromBase64` / `toBase64`，减少 `ArrayBuffer` 拷贝并使用有界/流式 gzip 解压；
+  - 优化 `Index.ets` 冷启动判定（`needsHuksStartupWait`），在无需等待 HUKS 回退 DEK 时解除 `storageReady` 对 Web 挂载的阻塞。
+- **UI 与渲染流畅度深度优化（P0+P1）**：
+  - `RefreshControl` 拖动指示器改为直接操作 DOM ref 样式（零逐帧 React 重渲染），仅在 `scrollTop <= 0` 时按需切换非被动 `touchmove` 并缓存滚动容器 `overscrollBehaviorY`；
+  - `GestureDetector` 使用 `WeakMap` 缓存可滚动抽屉节点（消除每次 `touchstart` 的 `querySelectorAll` + `getComputedStyle`），并针对垂直抽屉收窄非被动 `touchmove` 监听；
+  - `reanimated-harmony` / `reanimated-tracker` 增加样式快照对比（diffing），跳过无关重渲染时的同步 DOM 样式强刷；
+  - `ImmersiveTabBar` 优先使用 `ADAPTIVE` HDS 材质并收紧 `gradientMask` 高度（`88 -> 68`）、移除 API 22 兜底底栏的 `BlurStyle`，ArkWeb 显式设置 `renderMode`（`ASYNC_RENDER`）/ `overScrollMode` / `cacheMode`，去重 `Index.ets` 的 `nativeTabBar` `@State` 更新并在卸载时重置底栏引用；
+  - 路由预热（`boot-route-preload`）延后至 `2200ms`，并避让触摸/指针/滚轮/滚动交互窗口、支持页面不可见暂停及监听自动清理；
+  - `expo-secure-store` 增加受就绪门控的空值缓存（`isSecureStoreReady`），`OrcaHarmonyBridge` 回调/事件改为直接 JS 字面量以消除双重 `JSON.stringify`/`JSON.parse`，并在 `precompileBootScript` 与 `onInterceptRequest` 之间复用首屏脚本读取缓存。
+- **React Compiler 零侵入激活**：
+  - 在 `web-adapter` `devDependencies` 安装 `oxc-transform-react@~0.152.0`（零修改 `orca-upstream/`），并在 `ci-verify.yml` 与 `harmony-release.yml` 同步启用 `pnpm -C web-adapter install --frozen-lockfile`；
+  - 兼容 junction/realpath 路径解析并输出转换/记忆化文件统计，正式激活 `reactCompilerEnabled: true`（3,381 个转换文件 / 1,359 个自动记忆化组件与 Hook 文件）。
+- **版本升级**：应用版本号升至 `0.0.82.2`（`versionCode: 8202`）。
+
+### English What's Changed
+- **Network Loading & Native Pipeline Optimizations (7 items)**:
+  - Added native `@kit.NetworkKit` `WebSocketBridge` supporting Relay WebSocket upgrade headers (`authorization`, `x-orca-e2ee-hello`), FIFO send queue, native keepalive, and browser WebSocket fallback;
+  - Forced `binaryType = 'arraybuffer'` on LAN/direct WebSockets via `harmony-websocket-payload-bytes` to avoid per-frame async Blob decoding overhead;
+  - Migrated `SystemBridge` `relayResolve` / `cloudFetch` to a pooled `RemoteCommunicationKit` `rcp.Session` with `requestId`-level `network.cancelRequest` cancellation;
+  - Added 1-second hedged `/v1/resolve` fallback to `cellUrl` while preserving director HTTP / `429` / `503` `Retry-After` semantics and cancelling the losing request;
+  - Reused `fileListJson` metadata with epoch invalidation in `expo-file-system`, skipped redundant pre-create empty writes in `device-store`, and cached `CryptoKey` in `expo-crypto`;
+  - Preferred native `Uint8Array.fromBase64` / `toBase64`, reduced `ArrayBuffer` copies, and switched to bounded/streaming gzip inflation;
+  - Unblocked `Index.ets` cold-start Web mounting (`needsHuksStartupWait`) when waiting for the HUKS fallback DEK is unnecessary.
+- **Deep UI & Rendering Smoothness Optimizations (P0+P1)**:
+  - Driven `RefreshControl` pull indicator directly via DOM ref styles (zero per-frame React re-renders), toggling non-passive `touchmove` only at `scrollTop <= 0` while caching scroller `overscrollBehaviorY`;
+  - Cached `GestureDetector` drawer scrollers in a `WeakMap` (eliminating per-`touchstart` `querySelectorAll` + `getComputedStyle`) and narrowed non-passive `touchmove` listeners for vertical drawers;
+  - Added style snapshot diffing in `reanimated-harmony` / `reanimated-tracker` to skip redundant synchronous DOM style flushes on unrelated re-renders;
+  - Preferred `ADAPTIVE` HDS material in `ImmersiveTabBar`, tightened `gradientMask` height (`88 -> 68`), dropped `BlurStyle` on the API 22 fallback bar, explicitly configured ArkWeb `renderMode` (`ASYNC_RENDER`) / `overScrollMode` / `cacheMode`, deduped `Index.ets` `nativeTabBar` `@State` updates, and reset the tab bar ref on unmount;
+  - Deferred `boot-route-preload` warmup to `2200ms` with touch/pointer/wheel/scroll quiet windows, visibility pausing, and automatic listener cleanup;
+  - Added readiness-gated null caching in `expo-secure-store` (`isSecureStoreReady`), eliminated double `JSON.stringify`/`JSON.parse` in `OrcaHarmonyBridge` callbacks/events, and shared a transient boot rawfile cache between `precompileBootScript` and `onInterceptRequest`.
+- **Zero-Invasive React Compiler Activation**:
+  - Installed `oxc-transform-react@~0.152.0` in `web-adapter` `devDependencies` (zero `orca-upstream/` edits) and added `pnpm -C web-adapter install --frozen-lockfile` to `ci-verify.yml` and `harmony-release.yml`;
+  - Added junction/realpath root handling and transformed/memoized file count logging, activating `reactCompilerEnabled: true` (3,381 transformed / 1,359 memoized files).
+- **Version Bump**: Updated app version to `0.0.82.2` (`versionCode: 8202`).
+
+---
+
 ## v0.0.82-hm.1
 
 ### 中文更新说明
