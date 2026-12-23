@@ -41,6 +41,11 @@ jobs:
           npm_config_manage_package_manager_versions: 'false'
         run: pnpm -C orca-upstream/mobile install --frozen-lockfile
 
+      - name: Install web-adapter dependencies (React Compiler)
+        env:
+          npm_config_manage_package_manager_versions: 'false'
+        run: pnpm -C web-adapter install --frozen-lockfile
+
       - name: Build, typecheck, test, and audit HarmonyOS project
         run: |
           cd web-adapter

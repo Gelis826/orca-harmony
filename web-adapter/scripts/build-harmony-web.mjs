@@ -959,11 +959,24 @@ async function tryLoadOptionalReactCompilerPlugin() {
     const { transform } = adapterRequire('oxc-transform-react')
     const REACT_COMPILER_OPTIONS = { target: '19' }
     const norm = (file) => (process.platform === 'win32' ? file.toLowerCase() : file)
-    const roots = ['app', 'src', 'web-entry'].map((dir) => norm(join(mobileDir, dir)) + sep)
+    const rootSet = new Set(
+      [mobileDir, mobileRealDir].flatMap((base) =>
+        ['app', 'src', 'web-entry'].map((dir) => norm(join(base, dir)) + sep)
+      )
+    )
+    const roots = [...rootSet]
+    let compiledFiles = 0
+    let memoizedFiles = 0
+    let totalTransformMs = 0
     return {
       name: 'mobile-react-compiler-adapter',
       setup(build) {
         const sourcemap = Boolean(build.initialOptions.sourcemap)
+        build.onStart(() => {
+          compiledFiles = 0
+          memoizedFiles = 0
+          totalTransformMs = 0
+        })
         build.onLoad({ filter: /\.tsx?$/ }, async (args) => {
           const normalized = norm(args.path)
           if (
@@ -973,6 +986,7 @@ async function tryLoadOptionalReactCompilerPlugin() {
           ) {
             return undefined
           }
+          const t0 = performance.now()
           const source = await readFile(args.path, 'utf8')
           const lang = args.path.endsWith('.tsx') ? 'tsx' : 'ts'
           const result = await transform(args.path, source, {
@@ -982,6 +996,11 @@ async function tryLoadOptionalReactCompilerPlugin() {
             sourcemap,
             reactCompiler: REACT_COMPILER_OPTIONS
           })
+          totalTransformMs += performance.now() - t0
+          compiledFiles += 1
+          if (result.code.includes('react/compiler-runtime')) {
+            memoizedFiles += 1
+          }
           if (result.fatal || result.errors.some((error) => error.severity === 'Error')) {
             return { errors: result.errors.map((error) => ({ text: error.message })) }
           }
@@ -989,6 +1008,13 @@ async function tryLoadOptionalReactCompilerPlugin() {
             ? `\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(result.map)).toString('base64')}`
             : ''
           return { contents: `${result.code}${map}`, loader: lang === 'tsx' ? 'jsx' : 'js' }
+        })
+        build.onEnd(() => {
+          if (compiledFiles > 0) {
+            console.log(
+              `[build-harmony-web] React Compiler transformed ${compiledFiles} files (${memoizedFiles} memoized via react/compiler-runtime) in ${(totalTransformMs / 1000).toFixed(2)}s`
+            )
+          }
         })
       }
     }

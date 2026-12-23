@@ -9,5 +9,8 @@
     "test": "node ../orca-upstream/mobile/node_modules/vitest/vitest.mjs run",
     "audit": "node scripts/audit-harmony-project.mjs",
     "verify": "node scripts/build-harmony-web.mjs && node ../orca-upstream/mobile/node_modules/typescript/bin/tsc --noEmit && node ../orca-upstream/mobile/node_modules/vitest/vitest.mjs run && node scripts/audit-harmony-project.mjs"
+  },
+  "devDependencies": {
+    "oxc-transform-react": "~0.152.0"
   }
 }
