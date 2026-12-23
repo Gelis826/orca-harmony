@@ -143,6 +143,14 @@ export default defineConfig({
         mobileDir,
         'src/navigation/workspace-execution-host.ts'
       ),
+      '@orca-upstream-workspace-peer-route': resolve(
+        mobileDir,
+        'src/navigation/workspace-peer-route.ts'
+      ),
+      '@orca-upstream-route-param-reader': resolve(
+        mobileDir,
+        'src/navigation/route-param-reader.ts'
+      ),
       '@orca-upstream-execution-host-scoped-rpc': resolve(
         mobileDir,
         'src/worktree/execution-hosts/execution-host-scoped-rpc-client.ts'

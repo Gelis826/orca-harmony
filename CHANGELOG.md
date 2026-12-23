@@ -5,6 +5,36 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.82-hm.1
+
+### 中文更新说明
+- **同步上游 `v0.0.82`（`c92f0a287b1220aa5616fde97fac5081ab32b6d9`）全量功能**：
+  - 全新首页体验与统一 Bot 文件夹视图；
+  - `Activity` 调整至主底栏第 4 位（`Usage` 默认移入 `More`）；
+  - 新增 `Tasks`「For you」视图与跨主机 `@ Bot` 提及能力；
+  - 集成移动端崩溃报告双文件缓存存储机制。
+- **鸿蒙零侵入适配与版本升级（`0.0.82.1` / `versionCode: 8201`）**：
+  - `build-harmony-web.mjs` 将 `src/navigation/use-workspace-peer-route-support` 纳入 `FORCE_NATIVE_OVER_WEB`，调整 `react-native-reanimated` `AnimatedComponent` 单副本重定向至 `alias`，并补充 `@orca-upstream-workspace-peer-route`、`@orca-upstream-route-param-reader` 别名与 `harmony-route-shown.ts` 核心注入校验；
+  - `harmony-route-shown.ts` 补齐 `RouteBackActiveContext` 导出，并与 `RouteShownContext`、`IsFocusedContext` 联合判定前台路由可见性；
+  - `harmony-open-host-stack-route.ts` 新增 `applyWorkspacePeerDestination`，在同 `hostId` 与匹配 `executionHost` 时透传 `expectedPeerFingerprint`；
+  - 补充 `ambient.d.ts` 类型声明、`vitest.config.ts` 别名及 `upstream-v082-compat.test.ts` 回归测试，覆盖底栏排序、预览底栏隔离、路由可见性、跨主机指纹校验、崩溃报告存储与横向 Bot 条防误触下拉刷新；
+  - 保持 **Orcea** 品牌文案与图标、`["phone", "tablet", "2in1"]` 设备类型、无受限 ACL 权限，暂不接入 Push Kit。
+
+### English What's Changed
+- **Synced Upstream `v0.0.82` (`c92f0a287b1220aa5616fde97fac5081ab32b6d9`)**:
+  - New Home experience with unified Bot folders;
+  - Promoted `Activity` to primary tab slot 4 (moving `Usage` into `More` by default);
+  - Added Tasks "For you" view and cross-host `@ Bot` mentions;
+  - Inherited dual-file cached mobile crash reporting.
+- **Zero-Invasive HarmonyOS Adaptation & Version Bump (`0.0.82.1` / `versionCode: 8201`)**:
+  - Updated `build-harmony-web.mjs` to add `src/navigation/use-workspace-peer-route-support` to `FORCE_NATIVE_OVER_WEB`, route the `react-native-reanimated` `AnimatedComponent` redirect through `alias`, add `@orca-upstream-workspace-peer-route` and `@orca-upstream-route-param-reader` aliases, and assert `harmony-route-shown.ts` injection;
+  - Exported `RouteBackActiveContext` in `harmony-route-shown.ts` and combined it with `RouteShownContext` and `IsFocusedContext`;
+  - Added `applyWorkspacePeerDestination` in `harmony-open-host-stack-route.ts` to propagate `expectedPeerFingerprint` only for matching `hostId` and `executionHost`;
+  - Added matching `ambient.d.ts` declarations, `vitest.config.ts` aliases, and `upstream-v082-compat.test.ts` covering tab order, preview tab bar isolation, route visibility, peer fingerprint propagation, crash-report cache files, and horizontal bot-strip pull-to-refresh blocking;
+  - Preserved **Orcea** branding/icons, `["phone", "tablet", "2in1"]` device types, no restricted ACL permissions, and deferred Push Kit integration.
+
+---
+
 ## v0.0.81-hm.5
 
 ### 中文更新说明

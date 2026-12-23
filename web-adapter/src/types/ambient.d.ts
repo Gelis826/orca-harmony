@@ -143,6 +143,23 @@ declare module '@orca-upstream-workspace-execution-host' {
   export function useWorkspaceExecutionHost(): string | undefined
 }
 
+declare module '@orca-upstream-workspace-peer-route' {
+  import type { Context } from 'react'
+  export type WorkspacePeer = {
+    hostId: string
+    executionHost?: string
+    expectedPeerFingerprint?: string
+  }
+  export const WorkspacePeerContext: Context<WorkspacePeer | undefined>
+}
+
+declare module '@orca-upstream-route-param-reader' {
+  export function workspaceExecutionHostsMatch(
+    left: string | string[] | undefined,
+    right: string | string[] | undefined
+  ): boolean
+}
+
 declare module '@orca-upstream-execution-host-scoped-rpc' {
   export function scopeRpcClientToExecutionHost(
     client: unknown,

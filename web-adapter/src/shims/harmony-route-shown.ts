@@ -7,14 +7,18 @@ export const RouteShownContext = createContext(true)
 // The stack screen a Back claim belongs to; null outside the page's stack.
 export const BackClaimScopeContext = createContext<string | null>(null)
 
+// A screen can still be visible behind the incoming one during a push.
+export const RouteBackActiveContext = createContext(true)
+
 /**
  * In HarmonyOS standalone mode we use React Navigation's native Stack (`host-stack.tsx`),
  * which publishes screen focus via Expo Router's `IsFocusedContext` rather than `RouteShownContext`.
- * Combining both ensures covered stack screens immediately report `false` so sidebars auto-close
- * and background screens never steal hardware Back presses from the foreground screen.
+ * Combining all three ensures covered or transitioning stack screens immediately report `false`
+ * so sidebars auto-close and background screens never steal hardware Back presses.
  */
 export function useRouteShown(): boolean {
   const routeShown = useContext(RouteShownContext)
+  const routeBackActive = useContext(RouteBackActiveContext)
   const navFocused = useContext(IsFocusedContext)
-  return routeShown && (navFocused ?? true)
+  return routeShown && routeBackActive && (navFocused ?? true)
 }

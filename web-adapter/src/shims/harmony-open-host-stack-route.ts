@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef } from 'react'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import {
   coordinateHostStackNavigation,
@@ -13,6 +13,9 @@ import {
   type HostStackRouteTarget,
   type PendingHostStackNavigation
 } from '@orca-upstream-host-stack-navigation'
+import { WorkspacePeerContext, type WorkspacePeer } from '@orca-upstream-workspace-peer-route'
+import { workspaceExecutionHostsMatch } from '@orca-upstream-route-param-reader'
+import { acceptsWorkspacePeerRoute } from '../../../orca-upstream/mobile/src/mobile-web-shell/bridge/page-lifecycle/workspace-peer-route-support'
 
 const SETTLED_NAVIGATION: HostStackNavigationController = {
   cancel: () => {},
@@ -109,6 +112,29 @@ export function coordinateHarmonyHostStackNavigation(
   return coordinateHostStackNavigation(current, navigation, router, hostId, target, false)
 }
 
+/**
+ * Propagates `expectedPeerFingerprint` from the enclosing `WorkspacePeerContext` when opening
+ * another route on the same paired host and matching `executionHost`, mirroring upstream v0.0.82.
+ */
+export function applyWorkspacePeerDestination(
+  hostId: string,
+  target: HostStackRouteTarget,
+  peer: WorkspacePeer | undefined
+): HostStackRouteTarget {
+  if (
+    peer?.expectedPeerFingerprint &&
+    peer.hostId === hostId &&
+    workspaceExecutionHostsMatch(peer.executionHost, target.params.executionHost) &&
+    !target.params.expectedPeerFingerprint
+  ) {
+    return {
+      ...target,
+      params: { ...target.params, expectedPeerFingerprint: peer.expectedPeerFingerprint }
+    }
+  }
+  return target
+}
+
 export function useOpenHostStackRoute(
   _openInHostDocument = false
 ): (hostId: string, target: HostStackRouteTarget) => void {
@@ -123,6 +149,9 @@ export function useOpenHostStackRoute(
     [container, screenNavigation]
   )
   const router = useRouter()
+  const peer = useContext(WorkspacePeerContext)
+  // Standalone HarmonyOS has no nested web shell grant gate, so peer routes are always supported.
+  const supportsPeerRoutes = true
   const armedRef = useRef<PendingHostStackNavigation | null>(null)
 
   useEffect(
@@ -138,16 +167,21 @@ export function useOpenHostStackRoute(
 
   return useCallback(
     (hostId, target) => {
+      const destination = applyWorkspacePeerDestination(hostId, target, peer)
+      if (!acceptsWorkspacePeerRoute(destination.params, supportsPeerRoutes)) {
+        console.warn('[harmony-nav] workspace peer routes are not supported')
+        return
+      }
       pendingNavigation = coordinateHarmonyHostStackNavigation(
         pendingNavigation,
         navigation,
         router,
         hostId,
-        target
+        destination
       )
       armedRef.current = pendingNavigation
     },
-    [navigation, router]
+    [navigation, peer, router, supportsPeerRoutes]
   )
 }
 

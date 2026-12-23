@@ -297,6 +297,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/layout/use-shell-side-rail',
   'src/navigation/host-stack',
   'src/navigation/route-handoff',
+  'src/navigation/use-workspace-peer-route-support',
   'src/notifications/foreground-delivery/desktop-notification-channel',
   'src/notifications/push-registration/app-icon-badge',
   'src/notifications/push-registration/push-token',
@@ -465,10 +466,6 @@ const HARMONY_TRANSPORT_PLATFORM_SHIM = resolve(
 
 // Upstream single-copy redirects compatible with full standalone Expo Router (keeps root Stack).
 const SINGLE_COPY_REDIRECTS = [
-  {
-    from: 'react-native-reanimated/src/createAnimatedComponent/AnimatedComponent',
-    to: 'react-native-reanimated/lib/module/createAnimatedComponent/AnimatedComponent.js'
-  },
   {
     from: 'react-native-web/dist/cjs/exports/StyleSheet/compiler/createReactDOMStyle.js',
     to: 'react-native-web/dist/exports/StyleSheet/compiler/createReactDOMStyle.js'
@@ -971,6 +968,10 @@ function createBuildOptions(
     ],
     alias: {
       'react-native': 'react-native-web',
+      'react-native-reanimated/src/createAnimatedComponent/AnimatedComponent':
+        requireFromMobile.resolve(
+          'react-native-reanimated/lib/module/createAnimatedComponent/AnimatedComponent.js'
+        ),
       '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
       'expo-camera': resolve(adapterDir, 'src/shims/expo-camera.tsx'),
       'expo-clipboard': resolve(adapterDir, 'src/shims/expo-clipboard.ts'),
@@ -1014,6 +1015,14 @@ function createBuildOptions(
       '@orca-upstream-workspace-execution-host': resolve(
         mobileDir,
         'src/navigation/workspace-execution-host.ts'
+      ),
+      '@orca-upstream-workspace-peer-route': resolve(
+        mobileDir,
+        'src/navigation/workspace-peer-route.ts'
+      ),
+      '@orca-upstream-route-param-reader': resolve(
+        mobileDir,
+        'src/navigation/route-param-reader.ts'
       ),
       '@orca-upstream-execution-host-scoped-rpc': resolve(
         mobileDir,
@@ -1149,6 +1158,7 @@ function assertCoreShimInjection(metafile) {
   const allInputKeys = Object.keys(metafile.inputs).map((k) => k.replace(/\\/g, '/'))
   const requiredShims = [
     'web-adapter/src/shims/harmony-open-host-stack-route.ts',
+    'web-adapter/src/shims/harmony-route-shown.ts',
     'web-adapter/src/shims/harmony-linking.ts',
     'web-adapter/src/shims/harmony-alert.ts',
     'web-adapter/src/shims/harmony-host-os.ts',
@@ -1178,6 +1188,7 @@ function assertCoreShimInjection(metafile) {
 
   const forbiddenLeaks = [
     'src/navigation/use-open-host-stack-route.ts',
+    'src/navigation/use-workspace-peer-route-support.web.ts',
     'src/platform/host-os.web.ts',
     'src/platform/text-input/live-input-composing-range.ts',
     'src/platform/text-selection/inline-text-selection.ts',

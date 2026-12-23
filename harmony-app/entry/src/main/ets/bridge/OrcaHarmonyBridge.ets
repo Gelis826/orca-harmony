@@ -27,8 +27,8 @@ const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
 const BRIDGE_VERSION = '1.0.0';
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
-const FALLBACK_APP_VERSION = '0.0.81.5';
-const FALLBACK_BUILD_NUMBER = '8105';
+const FALLBACK_APP_VERSION = '0.0.82.1';
+const FALLBACK_BUILD_NUMBER = '8201';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
 export const STORAGE_KEY_SPLASH_VISIBLE = 'orca_splash_visible';
 
