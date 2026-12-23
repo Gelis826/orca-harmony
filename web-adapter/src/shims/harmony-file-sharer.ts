@@ -6,9 +6,9 @@ import {
   FileShareRefusedError,
   type FileSharer
 } from '../../../orca-upstream/mobile/src/platform/file-sharing/file-sharer-contract'
-import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
+import { isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 import {
-  downloadHostFileAsBase64,
+  downloadAndHandoffHostFile,
   HarmonyHandoffHostOutdatedError,
   HarmonyHandoffTooLargeError
 } from './harmony-host-file-handoff'
@@ -51,25 +51,17 @@ export function useFileSharer(): FileSharer | null {
         const controller = new AbortController()
         abortRef.current = controller
         try {
-          const downloaded = await downloadHostFileAsBase64({
+          const result = await downloadAndHandoffHostFile({
             client: currentClient,
             executionHost: executionHostRef.current,
             target: { worktreeId, relativePath },
+            action: 'shareFile',
             signal: controller.signal,
             allowEmpty: true
           })
           if (controller.signal.aborted) {
             return
           }
-          const result = await invokeHarmonyAsync(
-            'media.shareFile',
-            {
-              base64: downloaded.base64,
-              mimeType: downloaded.mimeType,
-              fileName: downloaded.fileName
-            },
-            60_000
-          )
           if (!result.ok) {
             throw new FileShareRefusedError('Unable to share this file on HarmonyOS')
           }

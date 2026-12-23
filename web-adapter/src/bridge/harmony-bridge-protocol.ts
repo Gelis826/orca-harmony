@@ -92,10 +92,40 @@ export interface HarmonyPickedMediaAsset {
   base64?: string
 }
 
+export type HarmonyStreamCommitAction =
+  | 'openDocument'
+  | 'shareFile'
+  | 'saveImageToGallery'
+
+export type HarmonyConnectionRevivalReason =
+  | 'app-resume'
+  | 'network-handover'
+  | 'network-restored'
+
+export interface HarmonyConnectionRevivalPayload {
+  reason: HarmonyConnectionRevivalReason
+  backgroundDurationMs?: number
+  suspendDelayExpired?: boolean
+  networkType?: HarmonyNetworkType
+  ipAddress?: string
+}
+
+export type HarmonyMemoryWarningLevel = 'moderate' | 'low' | 'critical'
+
+export interface HarmonyMemoryWarningPayload {
+  level: HarmonyMemoryWarningLevel
+  severity: number
+}
+
 export interface HarmonyAsyncMethodMap {
   'scan.qrCode': {
     params: Record<string, never>
-    result: { canceled: boolean; data?: string }
+    result: {
+      canceled: boolean
+      data?: string
+      reason?: 'canceled' | 'unsupported' | 'no-camera' | 'failed'
+      errorMessage?: string
+    }
   }
   'clipboard.readText': {
     params: Record<string, never>
@@ -127,7 +157,12 @@ export interface HarmonyAsyncMethodMap {
   }
   'media.takePhoto': {
     params: Record<string, never>
-    result: { canceled: boolean; assets: HarmonyPickedMediaAsset[] }
+    result: {
+      canceled: boolean
+      assets: HarmonyPickedMediaAsset[]
+      reason?: 'canceled' | 'no-camera' | 'failed'
+      errorMessage?: string
+    }
   }
   'media.pickDocuments': {
     params: { multiple: boolean; mimeTypes?: string[] }
@@ -147,6 +182,22 @@ export interface HarmonyAsyncMethodMap {
   }
   'media.openDocument': {
     params: { base64: string; mimeType: string; fileName: string }
+    result: { ok: boolean }
+  }
+  'media.streamOpen': {
+    params: { fileName: string; mimeType: string; expectedSize?: number }
+    result: { streamId: string }
+  }
+  'media.streamWrite': {
+    params: { streamId: string; chunkBase64: string }
+    result: { ok: boolean; bytesWritten: number }
+  }
+  'media.streamCommit': {
+    params: { streamId: string; action: HarmonyStreamCommitAction }
+    result: { ok: boolean; reason?: string }
+  }
+  'media.streamAbort': {
+    params: { streamId: string }
     result: { ok: boolean }
   }
   'audio.requestPermission': {
@@ -259,6 +310,8 @@ export interface HarmonyEventMap {
   }
   localeChange: { locales: HarmonyLocaleEntry[] }
   bottomTabPress: { id: string }
+  connectionRevival: HarmonyConnectionRevivalPayload
+  memoryWarning: HarmonyMemoryWarningPayload
 }
 
 export type HarmonyEventName = keyof HarmonyEventMap

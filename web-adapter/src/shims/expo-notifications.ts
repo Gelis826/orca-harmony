@@ -172,7 +172,7 @@ export async function scheduleNotificationAsync(request: {
   if (isRunningInHarmonyOS()) {
     const res = await invokeHarmonyAsync('notification.scheduleLocal', {
       identifier,
-      title: request.content.title ?? 'Orca',
+      title: request.content.title ?? 'Orcea',
       body: request.content.body ?? '',
       sound: shouldPlaySound,
       data: request.content.data
@@ -180,7 +180,7 @@ export async function scheduleNotificationAsync(request: {
     return res.identifier
   }
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    new Notification(request.content.title ?? 'Orca', { body: request.content.body ?? '' })
+    new Notification(request.content.title ?? 'Orcea', { body: request.content.body ?? '' })
   }
   return identifier
 }

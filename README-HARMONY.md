@@ -7,6 +7,8 @@
 - 局域网 `ws://`（已开启 `MixedMode.All`）与中继 `wss://` 双通道端到端加密（E2EE）通信；
 - 完整复用上游 `TerminalWebView.web.tsx`（`@xterm/xterm` + WebGL/Unicode11）、富文本 Chat Composer、Mermaid 图表、KaTeX 公式与 Diff 审阅。
 
+> **快速体验（华为应用市场邀请测试）**：点击 [加入鸿蒙应用市场邀请测试并下载安装](https://appgallery.huawei.com/link/invite-test-wap?taskId=65c01f3ee5e88e3b457a1858d98836bd&invitationCode=8ZFImAiYaRh)（免录账号直加，打开链接即可直接加入测试并下载安装，无需自行编译或重签名）。
+
 ---
 
 ## 真机实拍效果（HarmonyOS NEXT）
@@ -93,6 +95,8 @@ orca-harmony/
 ---
 
 ## 三、在 DevEco Studio 中构建并安装 `.hap` 到鸿蒙手机
+
+> **只想直接体验安装？** 无需配置开发环境，点击 [华为应用市场邀请测试链接](https://appgallery.huawei.com/link/invite-test-wap?taskId=65c01f3ee5e88e3b457a1858d98836bd&invitationCode=8ZFImAiYaRh) 即可免录账号直加测试并下载安装。以下为本地源码构建步骤：
 
 ### 前置条件
 1. 安装 **DevEco Studio 5.0+**（内置 HarmonyOS NEXT API 12+ SDK、`hvigor`、`ohpm`、`hdc`）。
@@ -202,3 +206,13 @@ node scripts/package-release.mjs
 2. 将 `agconnect-services.json` 放入 `harmony-app/AppScope/resources/rawfile/`，并在 `entry/src/main/module.json5` 中添加 `metadata`（`client_id`）。
 3. 在 `harmony-app/entry/src/main/ets/bridge/NotificationBridge.ets` 的 `getPushToken()` 中取消注释并调用 `@kit.PushKit` 的 `pushService.getToken()`。
 4. 在桌面端/中继推送网关侧接入华为 Push Kit REST v3 下发通道。
+
+---
+
+## 七、赞助与捐赠
+
+如果本项目对你的 HarmonyOS 协作开发有所帮助，欢迎通过微信扫码赞赏，支持项目持续维护与跟踪上游更新，感谢每一份支持！
+
+<p align="left">
+  <img src="./docs/images/wechat-donate.png" width="240" alt="微信赞赏" />
+</p>

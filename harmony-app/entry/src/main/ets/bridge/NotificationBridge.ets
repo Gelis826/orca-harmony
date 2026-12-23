@@ -97,6 +97,37 @@ export class NotificationBridge {
     }
   }
 
+  private resolveAppLabel(): string {
+    try {
+      const labelId = this.context.abilityInfo.labelId;
+      if (typeof labelId === 'number' && labelId > 0) {
+        const localized = this.context.resourceManager.getStringSync(labelId);
+        if (localized && localized.length > 0) {
+          return localized;
+        }
+      }
+    } catch {
+      // Fall through to named resource lookup
+    }
+    try {
+      const byEntryName = this.context.resourceManager.getStringByNameSync('EntryAbility_label');
+      if (byEntryName && byEntryName.length > 0) {
+        return byEntryName;
+      }
+    } catch {
+      // Fall through to app_name lookup
+    }
+    try {
+      const byAppName = this.context.resourceManager.getStringByNameSync('app_name');
+      if (byAppName && byAppName.length > 0) {
+        return byAppName;
+      }
+    } catch {
+      // Fall through to applicationInfo fallback
+    }
+    return this.context.applicationInfo.label || 'App';
+  }
+
   async scheduleLocal(
     identifier: string,
     title: string,
@@ -141,7 +172,7 @@ export class NotificationBridge {
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
-          title: title || 'Orca',
+          title: title && title.length > 0 ? title : this.resolveAppLabel(),
           text: body || ''
         }
       }

@@ -2,15 +2,15 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Orca Mobile for HarmonyOS NEXT"
+      "value": "Orcea 鸿蒙远程开发工作台"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Orca Mobile companion for desktop Orca"
+      "value": "连接并管理您的桌面端 AI 开发工作区与智能体"
     },
     {
       "name": "EntryAbility_label",
-      "value": "Orca HM"
+      "value": "Orcea"
     },
     {
       "name": "perm_mic_reason",

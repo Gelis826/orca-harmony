@@ -8,9 +8,9 @@ import {
   type DocumentKind,
   type DocumentOpener
 } from '../../../orca-upstream/mobile/src/platform/document-viewing/document-opener-contract'
-import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
+import { isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 import {
-  downloadHostFileAsBase64,
+  downloadAndHandoffHostFile,
   HarmonyHandoffHostOutdatedError,
   HarmonyHandoffTooLargeError
 } from './harmony-host-file-handoff'
@@ -53,10 +53,11 @@ export function useDocumentOpener(kind: DocumentKind): DocumentOpener | null {
         const controller = new AbortController()
         abortRef.current = controller
         try {
-          const downloaded = await downloadHostFileAsBase64({
+          const result = await downloadAndHandoffHostFile({
             client: currentClient,
             executionHost: executionHostRef.current,
             target: file,
+            action: 'openDocument',
             signal: controller.signal,
             allowEmpty: false,
             kindHint: kind
@@ -64,15 +65,6 @@ export function useDocumentOpener(kind: DocumentKind): DocumentOpener | null {
           if (controller.signal.aborted) {
             return
           }
-          const result = await invokeHarmonyAsync(
-            'media.openDocument',
-            {
-              base64: downloaded.base64,
-              mimeType: downloaded.mimeType,
-              fileName: downloaded.fileName
-            },
-            60_000
-          )
           if (!result.ok) {
             throw new DocumentOpenRefusedError(
               kind === 'pdf'

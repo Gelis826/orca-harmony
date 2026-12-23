@@ -20,6 +20,11 @@ const GCM_IV_LEN = 12;
 const GCM_TAG_LEN = 16;
 const DEK_LEN = 32;
 
+interface ErrorDetails {
+  code?: number | string;
+  message?: string;
+}
+
 /**
  * Provides persistent KV storage (HarmonyOS Preferences), hardware-backed secret storage
  * (HarmonyOS AssetStoreKit with encrypted Preferences fallback), and sandbox File I/O (CoreFileKit).
@@ -632,17 +637,116 @@ export class StorageBridge {
 
   // ---- Sandbox File I/O ----
 
+  private formatError(err: Object): string {
+    const parts: string[] = [];
+    const details = err as ErrorDetails;
+    if (details.code !== undefined && details.code !== null) {
+      parts.push(`code=${String(details.code)}`);
+    }
+    if (typeof details.message === 'string' && details.message.length > 0) {
+      parts.push(`message=${details.message}`);
+    } else if (err instanceof Error && err.message.length > 0) {
+      parts.push(`message=${err.message}`);
+    }
+    if (parts.length > 0) {
+      return parts.join(' ');
+    }
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+
+  private isAlreadyExistsError(err: Object): boolean {
+    const details = err as ErrorDetails;
+    const code = details.code;
+    if (code === 13900015 || code === '13900015' || code === -17 || code === '-17') {
+      return true;
+    }
+    const msg =
+      typeof details.message === 'string'
+        ? details.message
+        : err instanceof Error
+          ? err.message
+          : '';
+    return msg.includes('File exists') || msg.includes('EEXIST');
+  }
+
+  private pathExistsSync(targetPath: string): boolean {
+    try {
+      return fileIo.accessSync(targetPath);
+    } catch {
+      return false;
+    }
+  }
+
+  private decodeBase64Safe(base64: string): Uint8Array {
+    // OpenHarmony util.Base64Helper.decodeSync throws {"code":"-2"} on empty string "".
+    if (!base64 || base64.length === 0) {
+      return new Uint8Array(0);
+    }
+    return this.base64Helper.decodeSync(base64);
+  }
+
   private resolveSandboxPath(uri: string): string {
     let raw = uri;
     if (raw.startsWith('file://')) {
       raw = decodeURIComponent(raw.substring('file://'.length));
     }
-    if (raw.startsWith(this.context.filesDir) || raw.startsWith(this.context.cacheDir)) {
+    raw = raw.replace(/\/{2,}/g, '/');
+    const filesRoot = this.context.filesDir.replace(/\/+$/, '');
+    const cacheRoot = this.context.cacheDir.replace(/\/+$/, '');
+    if (
+      raw === filesRoot ||
+      raw.startsWith(`${filesRoot}/`) ||
+      raw === cacheRoot ||
+      raw.startsWith(`${cacheRoot}/`)
+    ) {
       return raw;
     }
     // Confine arbitrary virtual paths inside app sandbox filesDir
     const sanitized = raw.replace(/^\/+/, '').replace(/\.\./g, '_');
-    return `${this.context.filesDir}/${sanitized}`;
+    return `${filesRoot}/${sanitized}`;
+  }
+
+  private ensureDirRecursiveSync(rawDirPath: string): void {
+    const dirPath = rawDirPath.replace(/\/+$/, '');
+    if (dirPath.length === 0 || dirPath === '/') {
+      return;
+    }
+    if (this.pathExistsSync(dirPath)) {
+      return;
+    }
+    const filesRoot = this.context.filesDir.replace(/\/+$/, '');
+    const cacheRoot = this.context.cacheDir.replace(/\/+$/, '');
+    const pending: string[] = [];
+    let current = dirPath;
+    while (current.length > 0 && current !== '/' && !this.pathExistsSync(current)) {
+      pending.push(current);
+      if (current === filesRoot || current === cacheRoot) {
+        break;
+      }
+      const slash = current.lastIndexOf('/');
+      if (slash <= 0) {
+        break;
+      }
+      current = current.substring(0, slash);
+    }
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const segment = pending[i];
+      try {
+        fileIo.mkdirSync(segment);
+      } catch (err) {
+        if (!this.isAlreadyExistsError(err) || !this.pathExistsSync(segment)) {
+          throw new Error(`mkdirSync failed for ${segment}: ${this.formatError(err)}`);
+        }
+        const stat = fileIo.statSync(segment);
+        if (!stat.isDirectory()) {
+          throw new Error(`Path exists and is not a directory: ${segment}`);
+        }
+      }
+    }
   }
 
   private ensureParentDir(filePath: string): void {
@@ -650,53 +754,103 @@ export class StorageBridge {
     if (idx <= 0) {
       return;
     }
-    const dirPath = filePath.substring(0, idx);
-    if (!fileIo.accessSync(dirPath)) {
-      fileIo.mkdirSync(dirPath, true);
-    }
+    this.ensureDirRecursiveSync(filePath.substring(0, idx));
   }
 
   fileReadSync(uri: string): string | null {
     const filePath = this.resolveSandboxPath(uri);
+    let stage = 'accessSync';
+    let file: fileIo.File | null = null;
     try {
-      if (!fileIo.accessSync(filePath)) {
+      if (!this.pathExistsSync(filePath)) {
         return null;
       }
+      stage = 'statSync';
       const stat = fileIo.statSync(filePath);
       if (stat.isDirectory()) {
         return null;
       }
-      const file = fileIo.openSync(filePath, fileIo.OpenMode.READ_ONLY);
-      try {
-        const buffer = new ArrayBuffer(stat.size);
-        fileIo.readSync(file.fd, buffer);
-        return this.base64Helper.encodeToStringSync(new Uint8Array(buffer));
-      } finally {
-        fileIo.closeSync(file);
+      if (stat.size <= 0) {
+        return '';
       }
+      stage = 'openSync';
+      file = fileIo.openSync(filePath, fileIo.OpenMode.READ_ONLY);
+      stage = 'readSync';
+      const buffer = new ArrayBuffer(stat.size);
+      const bytesRead = fileIo.readSync(file.fd, buffer);
+      stage = 'encodeBase64';
+      const slice =
+        bytesRead === stat.size
+          ? new Uint8Array(buffer)
+          : new Uint8Array(buffer, 0, Math.max(0, bytesRead));
+      const encoded = slice.byteLength > 0 ? this.base64Helper.encodeToStringSync(slice) : '';
+      stage = 'closeSync';
+      fileIo.closeSync(file);
+      file = null;
+      return encoded;
     } catch (err) {
-      hilog.warn(DOMAIN, TAG, 'fileReadSync failed for %{public}s: %{public}s', filePath, JSON.stringify(err));
+      if (file !== null) {
+        try {
+          fileIo.closeSync(file);
+        } catch {
+          // Ignore secondary close error
+        }
+      }
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'fileReadSync failed at stage=%{public}s for %{public}s: %{public}s',
+        stage,
+        filePath,
+        this.formatError(err)
+      );
       return null;
     }
   }
 
   fileWriteSync(uri: string, base64: string): boolean {
     const filePath = this.resolveSandboxPath(uri);
+    const b64Len = base64 ? base64.length : 0;
+    let stage = 'ensureParentDir';
+    let file: fileIo.File | null = null;
     try {
       this.ensureParentDir(filePath);
-      const bytes = this.base64Helper.decodeSync(base64);
-      const file = fileIo.openSync(
+      stage = 'decodeBase64';
+      const bytes = this.decodeBase64Safe(base64);
+      stage = 'openSync';
+      file = fileIo.openSync(
         filePath,
         fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
       );
-      try {
-        fileIo.writeSync(file.fd, bytes.buffer);
-        return true;
-      } finally {
-        fileIo.closeSync(file);
+      if (bytes.byteLength > 0) {
+        stage = 'writeSync';
+        const exactBuffer =
+          bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+            ? bytes.buffer
+            : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        fileIo.writeSync(file.fd, exactBuffer);
       }
+      stage = 'closeSync';
+      fileIo.closeSync(file);
+      file = null;
+      return true;
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'fileWriteSync failed for %{public}s: %{public}s', filePath, JSON.stringify(err));
+      if (file !== null) {
+        try {
+          fileIo.closeSync(file);
+        } catch {
+          // Ignore secondary close error
+        }
+      }
+      hilog.error(
+        DOMAIN,
+        TAG,
+        'fileWriteSync failed at stage=%{public}s for %{public}s (b64Len=%{public}d): %{public}s',
+        stage,
+        filePath,
+        b64Len,
+        this.formatError(err)
+      );
       return false;
     }
   }
@@ -764,29 +918,46 @@ export class StorageBridge {
   fileMkdirSync(uri: string): boolean {
     const dirPath = this.resolveSandboxPath(uri);
     try {
-      if (!fileIo.accessSync(dirPath)) {
-        fileIo.mkdirSync(dirPath, true);
-      }
+      this.ensureDirRecursiveSync(dirPath);
       return true;
-    } catch {
+    } catch (err) {
+      hilog.error(
+        DOMAIN,
+        TAG,
+        'fileMkdirSync failed for %{public}s: %{public}s',
+        dirPath,
+        this.formatError(err)
+      );
       return false;
     }
   }
 
   fileDeleteSync(uri: string): boolean {
     const targetPath = this.resolveSandboxPath(uri);
+    let stage = 'accessSync';
     try {
-      if (!fileIo.accessSync(targetPath)) {
+      if (!this.pathExistsSync(targetPath)) {
         return true;
       }
+      stage = 'statSync';
       const stat = fileIo.statSync(targetPath);
       if (stat.isDirectory()) {
+        stage = 'rmdirSync';
         fileIo.rmdirSync(targetPath);
       } else {
+        stage = 'unlinkSync';
         fileIo.unlinkSync(targetPath);
       }
       return true;
-    } catch {
+    } catch (err) {
+      hilog.error(
+        DOMAIN,
+        TAG,
+        'fileDeleteSync failed at stage=%{public}s for %{public}s: %{public}s',
+        stage,
+        targetPath,
+        this.formatError(err)
+      );
       return false;
     }
   }
@@ -794,19 +965,28 @@ export class StorageBridge {
   fileMoveSync(fromUri: string, toUri: string): boolean {
     const fromPath = this.resolveSandboxPath(fromUri);
     const toPath = this.resolveSandboxPath(toUri);
+    let stage = 'ensureParentDir';
     try {
       this.ensureParentDir(toPath);
+      stage = 'renameSync';
       fileIo.renameSync(fromPath, toPath);
       return true;
-    } catch {
+    } catch (err) {
+      hilog.error(
+        DOMAIN,
+        TAG,
+        'fileMoveSync failed at stage=%{public}s (%{public}s -> %{public}s): %{public}s',
+        stage,
+        fromPath,
+        toPath,
+        this.formatError(err)
+      );
       return false;
     }
   }
 
   private copyDirRecursiveSync(fromDir: string, toDir: string): void {
-    if (!fileIo.accessSync(toDir)) {
-      fileIo.mkdirSync(toDir, true);
-    }
+    this.ensureDirRecursiveSync(toDir);
     const entries = fileIo.listFileSync(fromDir);
     for (let i = 0; i < entries.length; i++) {
       const name = entries[i];
@@ -824,19 +1004,33 @@ export class StorageBridge {
   fileCopySync(fromUri: string, toUri: string): boolean {
     const fromPath = this.resolveSandboxPath(fromUri);
     const toPath = this.resolveSandboxPath(toUri);
+    let stage = 'accessSync';
     try {
-      if (!fileIo.accessSync(fromPath)) {
+      if (!this.pathExistsSync(fromPath)) {
         return false;
       }
+      stage = 'statSync';
       const stat = fileIo.statSync(fromPath);
       if (stat.isDirectory()) {
+        stage = 'copyDirRecursiveSync';
         this.copyDirRecursiveSync(fromPath, toPath);
         return true;
       }
+      stage = 'ensureParentDir';
       this.ensureParentDir(toPath);
+      stage = 'copyFileSync';
       fileIo.copyFileSync(fromPath, toPath);
       return true;
-    } catch {
+    } catch (err) {
+      hilog.error(
+        DOMAIN,
+        TAG,
+        'fileCopySync failed at stage=%{public}s (%{public}s -> %{public}s): %{public}s',
+        stage,
+        fromPath,
+        toPath,
+        this.formatError(err)
+      );
       return false;
     }
   }

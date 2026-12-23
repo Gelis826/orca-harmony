@@ -3,16 +3,22 @@ import {
   isRunningInHarmonyOS,
   subscribeHarmonyEvent
 } from '../bridge/harmony-bridge-client'
+import type { HarmonyConnectionRevivalPayload } from '../bridge/harmony-bridge-protocol'
 
 export type HarmonyAppStateStatus = 'active' | 'background' | 'inactive'
 type AppStateEventType = 'change' | 'memoryWarning'
 type AppStateListener = (nextState: HarmonyAppStateStatus) => void
+type RevivalListener = (payload: HarmonyConnectionRevivalPayload) => void
 
 const listeners = new Map<AppStateEventType, Set<AppStateListener>>()
+const revivalListeners = new Set<RevivalListener>()
 let currentStateValue: HarmonyAppStateStatus = 'active'
+let lastHarmonyResumeInfo: HarmonyConnectionRevivalPayload | null = null
 let nativeBound = false
 let visibilityBound = false
 let unsubNative: (() => void) | null = null
+let unsubMemoryWarning: (() => void) | null = null
+let unsubConnectionRevival: (() => void) | null = null
 let visibilityHandler: (() => void) | null = null
 
 function readDocumentState(): HarmonyAppStateStatus {
@@ -52,6 +58,38 @@ function transitionTo(next: HarmonyAppStateStatus): void {
   }
 }
 
+function notifyMemoryWarning(): void {
+  const set = listeners.get('memoryWarning')
+  if (!set || set.size === 0) {
+    return
+  }
+  for (const listener of [...set]) {
+    try {
+      listener(currentStateValue)
+    } catch (error) {
+      console.warn('[harmony-app-state] memoryWarning listener error', error)
+    }
+  }
+}
+
+function notifyConnectionRevival(payload: HarmonyConnectionRevivalPayload): void {
+  if (payload.reason === 'app-resume') {
+    lastHarmonyResumeInfo = payload
+    // Ensure AppState reflects active even if resume event arrived ahead of appStateChange.
+    transitionTo('active')
+  }
+  if (revivalListeners.size === 0) {
+    return
+  }
+  for (const listener of [...revivalListeners]) {
+    try {
+      listener(payload)
+    } catch (error) {
+      console.warn('[harmony-app-state] connectionRevival listener error', error)
+    }
+  }
+}
+
 function ensureBindings(): void {
   if (!nativeBound && isRunningInHarmonyOS()) {
     nativeBound = true
@@ -59,6 +97,12 @@ function ensureBindings(): void {
       if (state === 'active' || state === 'background' || state === 'inactive') {
         transitionTo(state)
       }
+    })
+    unsubMemoryWarning = subscribeHarmonyEvent('memoryWarning', () => {
+      notifyMemoryWarning()
+    })
+    unsubConnectionRevival = subscribeHarmonyEvent('connectionRevival', (payload) => {
+      notifyConnectionRevival(payload)
     })
   }
   if (
@@ -79,6 +123,20 @@ function ensureBindings(): void {
 
 export function startHarmonyAppStateBridge(): void {
   ensureBindings()
+}
+
+export function getLastHarmonyResumeInfo(): HarmonyConnectionRevivalPayload | null {
+  return lastHarmonyResumeInfo
+}
+
+export function subscribeHarmonyConnectionRevival(
+  listener: RevivalListener
+): () => void {
+  ensureBindings()
+  revivalListeners.add(listener)
+  return () => {
+    revivalListeners.delete(listener)
+  }
 }
 
 export class AppState {
@@ -111,6 +169,10 @@ export class AppState {
 export function __resetAppStateForTests(): void {
   unsubNative?.()
   unsubNative = null
+  unsubMemoryWarning?.()
+  unsubMemoryWarning = null
+  unsubConnectionRevival?.()
+  unsubConnectionRevival = null
   nativeBound = false
   if (
     visibilityBound &&
@@ -123,6 +185,8 @@ export function __resetAppStateForTests(): void {
   visibilityHandler = null
   visibilityBound = false
   listeners.clear()
+  revivalListeners.clear()
+  lastHarmonyResumeInfo = null
   currentStateValue = 'active'
 }
 

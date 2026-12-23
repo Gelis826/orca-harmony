@@ -12,6 +12,7 @@ import {
   InitialStatePayload,
   KeyboardHeightPayload,
   LocaleChangePayload,
+  MemoryWarningPayload,
   NetworkStatePayload,
   SafeAreaInsetsPayload,
   SandboxMediaEntry
@@ -26,8 +27,8 @@ const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
 const BRIDGE_VERSION = '1.0.0';
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
-const FALLBACK_APP_VERSION = '0.0.81.3';
-const FALLBACK_BUILD_NUMBER = '8103';
+const FALLBACK_APP_VERSION = '0.0.81.5';
+const FALLBACK_BUILD_NUMBER = '8105';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
 export const STORAGE_KEY_SPLASH_VISIBLE = 'orca_splash_visible';
 
@@ -65,6 +66,26 @@ interface ShareOrOpenFileParams {
   base64?: string;
   mimeType?: string;
   fileName?: string;
+}
+
+interface StreamOpenParams {
+  fileName?: string;
+  mimeType?: string;
+  expectedSize?: number;
+}
+
+interface StreamWriteParams {
+  streamId?: string;
+  chunkBase64?: string;
+}
+
+interface StreamCommitParams {
+  streamId?: string;
+  action?: string;
+}
+
+interface StreamAbortParams {
+  streamId?: string;
 }
 
 interface AudioInitParams {
@@ -268,6 +289,7 @@ export class OrcaHarmonyBridge {
     this.backClaimActive = false;
     this.initialDeepLink = null;
     this.mediaBridge.resolvePasteAuthorization(false);
+    this.mediaBridge.cleanupAllWriteStreams();
     this.audioBridge.tearDown().catch(() => {});
     AppStorage.setOrCreate(
       STORAGE_KEY_BOTTOM_TAB_BAR,
@@ -331,6 +353,29 @@ export class OrcaHarmonyBridge {
     }
   }
 
+  deliverAppResume(backgroundDurationMs: number, suspendDelayExpired: boolean): void {
+    if (!this.pageReady) {
+      return;
+    }
+    this.systemBridge.refreshNetworkStateOnResume();
+    this.systemBridge.emitConnectionRevival(
+      'app-resume',
+      backgroundDurationMs,
+      suspendDelayExpired
+    );
+  }
+
+  deliverMemoryWarning(level: string, severity: number): void {
+    this.mediaBridge.evictStaleMediaOnMemoryPressure(level === 'critical');
+    if (this.pageReady) {
+      const payload: MemoryWarningPayload = {
+        level: level,
+        severity: severity
+      };
+      this.dispatchEventToWeb('memoryWarning', JSON.stringify(payload));
+    }
+  }
+
   dispatchBackPress(): void {
     if (this.pageReady) {
       this.dispatchEventToWeb('backPress', '{}');
@@ -348,6 +393,7 @@ export class OrcaHarmonyBridge {
   dispose(): void {
     this.pageReady = false;
     this.mediaBridge.resolvePasteAuthorization(false);
+    this.mediaBridge.cleanupAllWriteStreams();
     this.mediaBridge.cleanupAllSandboxMedia();
     this.storageBridge.flushPendingWrites();
     this.systemBridge.stopNetworkObserver();
@@ -639,6 +685,32 @@ export class OrcaHarmonyBridge {
         )
       );
     }
+    if (method === 'media.streamOpen') {
+      const p = JSON.parse(paramsJson || '{}') as StreamOpenParams;
+      return JSON.stringify(
+        this.mediaBridge.streamOpen(
+          p.fileName ?? 'document',
+          p.mimeType ?? 'application/octet-stream',
+          p.expectedSize
+        )
+      );
+    }
+    if (method === 'media.streamWrite') {
+      const p = JSON.parse(paramsJson || '{}') as StreamWriteParams;
+      return JSON.stringify(
+        this.mediaBridge.streamWrite(p.streamId ?? '', p.chunkBase64 ?? '')
+      );
+    }
+    if (method === 'media.streamCommit') {
+      const p = JSON.parse(paramsJson || '{}') as StreamCommitParams;
+      return JSON.stringify(
+        await this.mediaBridge.streamCommit(p.streamId ?? '', p.action ?? '')
+      );
+    }
+    if (method === 'media.streamAbort') {
+      const p = JSON.parse(paramsJson || '{}') as StreamAbortParams;
+      return JSON.stringify(this.mediaBridge.streamAbort(p.streamId ?? ''));
+    }
     if (method === 'audio.requestPermission') {
       return JSON.stringify(await this.audioBridge.requestPermission());
     }
@@ -698,7 +770,7 @@ export class OrcaHarmonyBridge {
     if (method === 'notification.scheduleLocal') {
       const p = JSON.parse(paramsJson || '{}') as ScheduleNotificationParams;
       const identifier = p.identifier ?? `orca_${Date.now()}`;
-      const title = p.title ?? 'Orca';
+      const title = p.title ?? '';
       const body = p.body ?? '';
       const tapPayload: NotificationTapPayload = {
         identifier: identifier,

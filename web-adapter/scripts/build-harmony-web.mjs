@@ -1345,7 +1345,7 @@ async function main() {
     '<meta charset="utf-8" />\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n' +
     '<link rel="icon" href="data:," />\n' +
-    '<title>Orca</title>\n' +
+    '<title>Orcea</title>\n' +
     `${MOBILE_WEB_APP_ROOT_RESET}\n` +
     `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
     '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}</style>\n' +

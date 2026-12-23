@@ -439,7 +439,9 @@ export class Directory {
     }
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
-      bridge.fileMkdirSync(this.uri)
+      if (!bridge.fileMkdirSync(this.uri)) {
+        throw new Error(`Failed to create directory: ${this.uri}`)
+      }
       return
     }
     ensureMemParents(this.uri)
@@ -505,7 +507,9 @@ export class Directory {
   async copy(destination: Directory): Promise<void> {
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
-      bridge.fileCopySync(this.uri, destination.uri)
+      if (!bridge.fileCopySync(this.uri, destination.uri)) {
+        throw new Error(`Failed to copy directory: ${this.uri} -> ${destination.uri}`)
+      }
       return
     }
     destination.create({ intermediates: true, idempotent: true })
@@ -521,7 +525,9 @@ export class Directory {
   async move(destination: Directory): Promise<void> {
     const bridge = getNativeHarmonyBridge()
     if (bridge) {
-      bridge.fileMoveSync(this.uri, destination.uri)
+      if (!bridge.fileMoveSync(this.uri, destination.uri)) {
+        throw new Error(`Failed to move directory: ${this.uri} -> ${destination.uri}`)
+      }
       return
     }
     await this.copy(destination)
@@ -643,7 +649,9 @@ export class File {
   async copy(destination: File): Promise<void> {
     const bridge = getNativeHarmonyBridge()
     if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
-      bridge.fileCopySync(this.uri, destination.uri)
+      if (!bridge.fileCopySync(this.uri, destination.uri)) {
+        throw new Error(`Failed to copy file: ${this.uri} -> ${destination.uri}`)
+      }
       return
     }
     destination.parentDirectory.create({ intermediates: true, idempotent: true })
@@ -653,7 +661,9 @@ export class File {
   async move(destination: File): Promise<void> {
     const bridge = getNativeHarmonyBridge()
     if (bridge && !virtualUriBytes.has(this.uri) && !remoteVirtualFiles.has(this.uri)) {
-      bridge.fileMoveSync(this.uri, destination.uri)
+      if (!bridge.fileMoveSync(this.uri, destination.uri)) {
+        throw new Error(`Failed to move file: ${this.uri} -> ${destination.uri}`)
+      }
       return
     }
     await this.copy(destination)

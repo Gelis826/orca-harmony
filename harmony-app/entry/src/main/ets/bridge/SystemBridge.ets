@@ -11,6 +11,7 @@ import {
   BridgeEventEmitter,
   CloudFetchResponsePayload,
   ColorSchemePayload,
+  ConnectionRevivalPayload,
   IpPayload,
   LocaleEntryPayload,
   NetworkStatePayload,
@@ -22,6 +23,7 @@ import {
 const TAG = 'OrcaSystemBridge';
 const DOMAIN = 0x0000;
 const HAPTIC_COOLDOWN_MS = 50;
+const REVIVAL_THROTTLE_MS = 1200;
 const RELAY_RESOLVE_DEFAULT_TIMEOUT_MS = 5000;
 const RELAY_RESOLVE_MIN_TIMEOUT_MS = 1000;
 const RELAY_RESOLVE_MAX_TIMEOUT_MS = 30000;
@@ -42,6 +44,9 @@ export class SystemBridge {
   private handoverObserverStarted: boolean = false;
   private lastEmittedNetworkSignature: string = '';
   private networkDebounceTimer: number = -1;
+  private wasNetworkOffline: boolean = false;
+  private lastRevivalEmitAtMs: number = 0;
+  private lastRevivalReason: string = '';
   private systemPreferenceOverride: string = 'system';
   private lastSystemColorScheme: string = 'dark';
   private readonly handoverHandler = (info: netHandover.HandoverInfo): void => {
@@ -49,7 +54,7 @@ export class SystemBridge {
       hilog.info(DOMAIN, TAG, 'NetworkBoost handover completed; refreshing network state');
       this.clearNetworkDebounceTimer();
       this.lastEmittedNetworkSignature = '';
-      this.emitNetworkStateIfChanged();
+      this.emitNetworkStateIfChanged(true);
     }
   };
 
@@ -408,18 +413,69 @@ export class SystemBridge {
     }
   }
 
-  private emitNetworkStateIfChanged(): void {
+  emitConnectionRevival(
+    reason: string,
+    backgroundDurationMs?: number,
+    suspendDelayExpired?: boolean,
+    networkType?: string,
+    ipAddress?: string
+  ): void {
+    const now = Date.now();
+    const isSameOrNonEscalating =
+      now >= this.lastRevivalEmitAtMs &&
+      now - this.lastRevivalEmitAtMs < REVIVAL_THROTTLE_MS &&
+      (this.lastRevivalReason === reason || reason !== 'app-resume');
+    if (isSameOrNonEscalating) {
+      hilog.info(DOMAIN, TAG, 'Throttled connectionRevival (%{public}s)', reason);
+      return;
+    }
+    this.lastRevivalEmitAtMs = now;
+    this.lastRevivalReason = reason;
+    const payload: ConnectionRevivalPayload = { reason: reason };
+    if (typeof backgroundDurationMs === 'number' && Number.isFinite(backgroundDurationMs)) {
+      payload.backgroundDurationMs = Math.max(0, Math.round(backgroundDurationMs));
+    }
+    if (typeof suspendDelayExpired === 'boolean') {
+      payload.suspendDelayExpired = suspendDelayExpired;
+    }
+    if (typeof networkType === 'string' && networkType.length > 0) {
+      payload.networkType = networkType;
+    }
+    if (typeof ipAddress === 'string' && ipAddress.length > 0) {
+      payload.ipAddress = ipAddress;
+    }
+    hilog.info(DOMAIN, TAG, 'Emitting connectionRevival: %{public}s', JSON.stringify(payload));
+    this.emitEvent('connectionRevival', JSON.stringify(payload));
+  }
+
+  refreshNetworkStateOnResume(): void {
+    if (!this.netCon) {
+      return;
+    }
+    this.clearNetworkDebounceTimer();
+    this.emitNetworkStateIfChanged(false);
+  }
+
+  private emitNetworkStateIfChanged(fromHandover: boolean = false): void {
     this.getNetworkState()
       .then((state) => {
         if (!this.netCon) {
           return;
         }
+        const isOnline = state.isConnected && state.isInternetReachable;
+        const restoredFromOffline = this.wasNetworkOffline && isOnline;
+        this.wasNetworkOffline = !isOnline;
+
         const sig = this.networkSignature(state);
-        if (sig === this.lastEmittedNetworkSignature) {
-          return;
+        if (sig !== this.lastEmittedNetworkSignature) {
+          this.lastEmittedNetworkSignature = sig;
+          this.emitEvent('networkChange', JSON.stringify(state));
         }
-        this.lastEmittedNetworkSignature = sig;
-        this.emitEvent('networkChange', JSON.stringify(state));
+        if (restoredFromOffline) {
+          this.emitConnectionRevival('network-restored', undefined, undefined, state.type, state.ipAddress);
+        } else if (fromHandover && isOnline) {
+          this.emitConnectionRevival('network-handover', undefined, undefined, state.type, state.ipAddress);
+        }
       })
       .catch(() => {});
   }
@@ -753,7 +809,9 @@ export class SystemBridge {
     }
     try {
       // Seed baseline so initial netAvailable upon register() does not trigger a spurious handoff.
-      this.lastEmittedNetworkSignature = this.networkSignature(this.getInitialNetworkStateSync());
+      const initialState = this.getInitialNetworkStateSync();
+      this.lastEmittedNetworkSignature = this.networkSignature(initialState);
+      this.wasNetworkOffline = !initialState.isConnected || !initialState.isInternetReachable;
       const netCon = connection.createNetConnection();
       this.netCon = netCon;
       const pushImmediate = () => {

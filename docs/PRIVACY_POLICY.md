@@ -1,4 +1,4 @@
-# 鲸航（CetDeck）隐私政策 / Privacy Policy
+# Orcea 隐私政策 / Privacy Policy
 
 **生效日期 / Effective Date**: 2026-12-22  
 **开源项目主页 / Repository**: https://github.com/Gelis826/orca-harmony
@@ -8,7 +8,7 @@
 ## 中文版
 
 ### 1. 应用说明
-**鲸航（CetDeck）**（以下简称“本应用”）是一款独立开发的开源 HarmonyOS 远程开发伴侣客户端，基于 MIT 开源协议项目 [`stablyai/orca`](https://github.com/stablyai/orca) 适配构建，用于连接并管理您自己电脑上的桌面端开发工作区、智能体对话与远程终端。本应用为独立社区作品，不隶属于原开源项目商业实体，亦无商标关联。
+**Orcea**（以下简称“本应用”）是一款独立开发的开源 HarmonyOS 移动研发协作终端，基于 MIT 开源协议项目 [`stablyai/orca`](https://github.com/stablyai/orca) 适配构建，用于连接并管理您自己电脑上的桌面端开发工作区、智能体对话与远程终端。本应用为独立社区作品，不隶属于原开源项目商业实体，亦无商标关联。
 
 ### 2. 我们如何收集和使用您的信息
 本应用采用**端到端加密（E2EE）的桌面端伴侣架构**，不运营独立的用户账号服务器，也不接入任何第三方广告、商业分析或行为追踪 SDK：
@@ -41,7 +41,7 @@ https://github.com/Gelis826/orca-harmony/issues
 
 ## English Version
 
-**CetDeck（鲸航）** is an independent, MIT-licensed HarmonyOS companion client adapted from open-source [`stablyai/orca`](https://github.com/stablyai/orca) with no commercial affiliation.
+**Orcea** is an independent, MIT-licensed HarmonyOS mobile developer collaboration terminal adapted from open-source [`stablyai/orca`](https://github.com/stablyai/orca) with no commercial affiliation.
 
 - **No Developer Backend & No Tracking SDKs**: This app does not operate any developer account server and integrates zero advertising, analytics, or third-party tracking SDKs.
 - **End-to-End Encrypted Companion Architecture**: Pairing keys are stored locally in HarmonyOS `@kit.AssetStoreKit` secure storage. Chat, terminal, workspace, and dictation data travel end-to-end encrypted solely between your phone and your paired desktop Orca host.

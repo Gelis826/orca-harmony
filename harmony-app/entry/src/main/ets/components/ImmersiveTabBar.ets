@@ -1,3 +1,4 @@
+import { deviceInfo } from '@kit.BasicServicesKit';
 import {
   DividerMode,
   hdsMaterial,
@@ -41,6 +42,35 @@ function formatBadgeText(count: number): string {
   return `${count}`;
 }
 
+function isHdsTabsAvailable(): boolean {
+  try {
+    return canIUse('SystemCapability.UIDesign.HDSComponent.Core');
+  } catch {
+    return false;
+  }
+}
+
+function resolveSupportedMaterialType(): number {
+  try {
+    if (!isHdsTabsAvailable() || deviceInfo.sdkApiVersion < 23) {
+      return -1;
+    }
+    const supported = hdsMaterial.getSystemMaterialTypes();
+    if (!Array.isArray(supported) || supported.length === 0) {
+      return hdsMaterial.MaterialType.IMMERSIVE;
+    }
+    if (supported.includes(hdsMaterial.MaterialType.IMMERSIVE)) {
+      return hdsMaterial.MaterialType.IMMERSIVE;
+    }
+    if (supported.includes(hdsMaterial.MaterialType.ADAPTIVE)) {
+      return hdsMaterial.MaterialType.ADAPTIVE;
+    }
+    return -1;
+  } catch {
+    return -1;
+  }
+}
+
 /**
  * Official HarmonyOS NEXT / HarmonyOS 6+ floating bottom tab bar powered by `@kit.UIDesignKit`
  * `HdsTabs` + `barFloatingStyle` + `hdsMaterial.MaterialType.IMMERSIVE`.
@@ -61,9 +91,14 @@ export struct ImmersiveTabBar {
   private tabsController: HdsTabsController = new HdsTabsController();
   private lastWillChangeIndex: number = -1;
   private lastWillChangeAtMs: number = 0;
+  private useNativeHdsImmersive: boolean = false;
+  private resolvedMaterialType: number = -1;
   @State currentIndex: number = 0;
 
   aboutToAppear(): void {
+    const materialType = resolveSupportedMaterialType();
+    this.resolvedMaterialType = materialType;
+    this.useNativeHdsImmersive = isHdsTabsAvailable() && materialType >= 0;
     this.syncIndexFromTabs();
   }
 
@@ -75,10 +110,12 @@ export struct ImmersiveTabBar {
     const activeIdx = this.tabs.findIndex((item: BottomTabItemPayload) => item.selected);
     if (activeIdx >= 0 && activeIdx !== this.currentIndex) {
       this.currentIndex = activeIdx;
-      try {
-        this.tabsController.changeIndex(activeIdx);
-      } catch {
-        // Controller not yet bound to HdsTabs during first mount
+      if (this.useNativeHdsImmersive) {
+        try {
+          this.tabsController.changeIndex(activeIdx);
+        } catch {
+          // Controller not yet bound to HdsTabs during first mount
+        }
       }
     }
   }
@@ -108,139 +145,229 @@ export struct ImmersiveTabBar {
     return false;
   }
 
-  build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      HdsTabs({
-        barPosition: BarPosition.End,
-        index: this.currentIndex,
-        controller: this.tabsController
-      }) {
-        ForEach(
-          this.tabs,
-          (item: BottomTabItemPayload, index: number) => {
-            TabContent() {
-              Column()
-                .width('100%')
-                .height('100%')
-                .backgroundColor(Color.Transparent)
+  @Builder
+  buildFallbackTabBar() {
+    Row() {
+      ForEach(
+        this.tabs,
+        (item: BottomTabItemPayload, index: number) => {
+          Stack({ alignContent: Alignment.Top }) {
+            Column({ space: 2 }) {
+              Image(resolveTabIcon(item.id, index === this.currentIndex))
+                .width(24)
+                .height(24)
+                .objectFit(ImageFit.Contain)
+                .fillColor(index === this.currentIndex ? this.activeTint() : this.inactiveTint())
+
+              Text(item.label)
+                .fontSize(10)
+                .maxFontScale(1.2)
+                .fontWeight(index === this.currentIndex ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(index === this.currentIndex ? this.activeTint() : this.inactiveTint())
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.Center)
+            .alignItems(HorizontalAlign.Center)
+
+            if (item.badge > 0) {
+              Text(formatBadgeText(item.badge))
+                .fontSize(9.5)
+                .maxFontScale(1.2)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#FFFFFF')
+                .backgroundColor('#E12D33')
+                .borderRadius(9)
+                .padding({ left: 4.5, right: 4.5, top: 1, bottom: 1 })
+                .constraintSize({ minWidth: 16, minHeight: 16 })
+                .textAlign(TextAlign.Center)
+                .offset({ x: 14, y: 4 })
                 .hitTestBehavior(HitTestMode.None)
             }
-            .backgroundColor(Color.Transparent)
-            .tabBar(
-              BottomTabBarStyle.of(
-                resolveTabIcon(item.id, index === this.currentIndex),
-                item.label
-              )
-                .iconStyle({
-                  selectedColor: this.activeTint(),
-                  unselectedColor: this.inactiveTint()
-                })
-                .labelStyle({
-                  selectedColor: this.activeTint(),
-                  unselectedColor: this.inactiveTint(),
-                  maxLines: 1,
-                  overflow: TextOverflow.Ellipsis
-                })
-            )
-          },
-          (item: BottomTabItemPayload, index: number) =>
-            `${index}_${item.id}_${item.label}`
-        )
-      }
-      .vertical(false)
-      .scrollable(false)
-      .barOverlap(true)
-      .divider({ mode: DividerMode.NONE })
-      .barFloatingStyle({
-        barSideMargin: 20,
-        barBottomMargin: this.bottomOffsetVp(),
-        adaptToHandedness: false,
-        lightColor: this.activeTint(),
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+          }
+          .layoutWeight(1)
+          .height(56)
+          .borderRadius(24)
+          .onClick(() => {
+            if (item.id === 'more') {
+              this.onTabPress('more');
+              return;
+            }
+            this.currentIndex = index;
+            this.onTabPress(item.id);
+          })
         },
-        gradientMask: {
-          maskColor: this.isLight() ? '#F6F6F6' : '#0A0A0A',
-          maskHeight: 88
-        }
-      })
-      .onContentWillChange((_currentIndex: number, comingIndex: number): boolean => {
-        if (comingIndex < 0 || comingIndex >= this.tabs.length) {
-          return false;
-        }
-        const target = this.tabs[comingIndex];
-        if (!target) {
-          return false;
-        }
-        this.lastWillChangeIndex = comingIndex;
-        this.lastWillChangeAtMs = Date.now();
-        if (target.id === 'more') {
-          this.onTabPress('more');
-          return false;
-        }
-        this.currentIndex = comingIndex;
-        this.onTabPress(target.id);
-        return true;
-      })
-      .onTabBarClick((index: number) => {
-        if (index < 0 || index >= this.tabs.length) {
-          return;
-        }
-        const target = this.tabs[index];
-        if (!target) {
-          return;
-        }
-        if (
-          index === this.lastWillChangeIndex &&
-          Date.now() - this.lastWillChangeAtMs < 250
-        ) {
-          this.lastWillChangeIndex = -1;
-          return;
-        }
-        if (index === this.currentIndex) {
-          this.onTabPress(target.id);
-        }
-      })
-      .width('100%')
-      .height(72 + this.bottomOffsetVp())
-      .backgroundColor(Color.Transparent)
-      .clip(false)
+        (item: BottomTabItemPayload, index: number) =>
+          `fallback_${index}_${item.id}_${item.label}_${item.badge}_${index === this.currentIndex}`
+      )
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 520 })
+    .height(58)
+    .padding({ left: 8, right: 8 })
+    .backgroundColor(this.isLight() ? '#E6FFFFFF' : '#E61E1E20')
+    .backgroundBlurStyle(BlurStyle.Thin)
+    .border({
+      width: 0.5,
+      color: this.isLight() ? '#1A000000' : '#26FFFFFF'
+    })
+    .borderRadius(29)
+    .shadow({
+      radius: 18,
+      color: this.isLight() ? '#1F000000' : '#52000000',
+      offsetX: 0,
+      offsetY: 6
+    })
+  }
 
-      // Lightweight non-interactive badge overlay aligned with the floating HdsTabs slots
-      if (this.hasAnyBadge()) {
-        Row() {
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      if (this.useNativeHdsImmersive) {
+        HdsTabs({
+          barPosition: BarPosition.End,
+          index: this.currentIndex,
+          controller: this.tabsController
+        }) {
           ForEach(
             this.tabs,
-            (item: BottomTabItemPayload) => {
-              Stack({ alignContent: Alignment.Top }) {
-                if (item.badge > 0) {
-                  Text(formatBadgeText(item.badge))
-                    .fontSize(9.5)
-                    .maxFontScale(1.2)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor('#FFFFFF')
-                    .backgroundColor('#E12D33')
-                    .borderRadius(9)
-                    .padding({ left: 4.5, right: 4.5, top: 1, bottom: 1 })
-                    .constraintSize({ minWidth: 16, minHeight: 16 })
-                    .textAlign(TextAlign.Center)
-                    .offset({ x: 14, y: 4 })
-                    .hitTestBehavior(HitTestMode.None)
-                }
+            (item: BottomTabItemPayload, index: number) => {
+              TabContent() {
+                Column()
+                  .width('100%')
+                  .height('100%')
+                  .backgroundColor(Color.Transparent)
+                  .hitTestBehavior(HitTestMode.None)
               }
-              .layoutWeight(1)
-              .height(56)
-              .hitTestBehavior(HitTestMode.None)
+              .backgroundColor(Color.Transparent)
+              .tabBar(
+                BottomTabBarStyle.of(
+                  resolveTabIcon(item.id, index === this.currentIndex),
+                  item.label
+                )
+                  .iconStyle({
+                    selectedColor: this.activeTint(),
+                    unselectedColor: this.inactiveTint()
+                  })
+                  .labelStyle({
+                    selectedColor: this.activeTint(),
+                    unselectedColor: this.inactiveTint(),
+                    maxLines: 1,
+                    overflow: TextOverflow.Ellipsis
+                  })
+              )
             },
-            (item: BottomTabItemPayload) => `badge_${item.id}_${item.badge}`
+            (item: BottomTabItemPayload, index: number) =>
+              `${index}_${item.id}_${item.label}`
           )
         }
+        .vertical(false)
+        .scrollable(false)
+        .barOverlap(true)
+        .divider({ mode: DividerMode.NONE })
+        .barFloatingStyle({
+          barSideMargin: 20,
+          barBottomMargin: this.bottomOffsetVp(),
+          adaptToHandedness: false,
+          lightColor: this.activeTint(),
+          systemMaterialEffect: {
+            materialType:
+              this.resolvedMaterialType === hdsMaterial.MaterialType.ADAPTIVE
+                ? hdsMaterial.MaterialType.ADAPTIVE
+                : hdsMaterial.MaterialType.IMMERSIVE,
+            materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+          },
+          gradientMask: {
+            maskColor: this.isLight() ? '#F6F6F6' : '#0A0A0A',
+            maskHeight: 88
+          }
+        })
+        .onContentWillChange((_currentIndex: number, comingIndex: number): boolean => {
+          if (comingIndex < 0 || comingIndex >= this.tabs.length) {
+            return false;
+          }
+          const target = this.tabs[comingIndex];
+          if (!target) {
+            return false;
+          }
+          this.lastWillChangeIndex = comingIndex;
+          this.lastWillChangeAtMs = Date.now();
+          if (target.id === 'more') {
+            this.onTabPress('more');
+            return false;
+          }
+          this.currentIndex = comingIndex;
+          this.onTabPress(target.id);
+          return true;
+        })
+        .onTabBarClick((index: number) => {
+          if (index < 0 || index >= this.tabs.length) {
+            return;
+          }
+          const target = this.tabs[index];
+          if (!target) {
+            return;
+          }
+          if (
+            index === this.lastWillChangeIndex &&
+            Date.now() - this.lastWillChangeAtMs < 250
+          ) {
+            this.lastWillChangeIndex = -1;
+            return;
+          }
+          if (index === this.currentIndex) {
+            this.onTabPress(target.id);
+          }
+        })
         .width('100%')
-        .height(56)
-        .padding({ left: 24, right: 24 })
-        .margin({ bottom: this.bottomOffsetVp() })
-        .hitTestBehavior(HitTestMode.None)
+        .height(72 + this.bottomOffsetVp())
+        .backgroundColor(Color.Transparent)
+        .clip(false)
+
+        // Lightweight non-interactive badge overlay aligned with the floating HdsTabs slots
+        if (this.hasAnyBadge()) {
+          Row() {
+            ForEach(
+              this.tabs,
+              (item: BottomTabItemPayload) => {
+                Stack({ alignContent: Alignment.Top }) {
+                  if (item.badge > 0) {
+                    Text(formatBadgeText(item.badge))
+                      .fontSize(9.5)
+                      .maxFontScale(1.2)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor('#FFFFFF')
+                      .backgroundColor('#E12D33')
+                      .borderRadius(9)
+                      .padding({ left: 4.5, right: 4.5, top: 1, bottom: 1 })
+                      .constraintSize({ minWidth: 16, minHeight: 16 })
+                      .textAlign(TextAlign.Center)
+                      .offset({ x: 14, y: 4 })
+                      .hitTestBehavior(HitTestMode.None)
+                  }
+                }
+                .layoutWeight(1)
+                .height(56)
+                .hitTestBehavior(HitTestMode.None)
+              },
+              (item: BottomTabItemPayload) => `badge_${item.id}_${item.badge}`
+            )
+          }
+          .width('100%')
+          .height(56)
+          .padding({ left: 24, right: 24 })
+          .margin({ bottom: this.bottomOffsetVp() })
+          .hitTestBehavior(HitTestMode.None)
+        }
+      } else {
+        Column() {
+          this.buildFallbackTabBar()
+        }
+        .width('100%')
+        .padding({ left: 20, right: 20, bottom: this.bottomOffsetVp() })
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.Transparent)
       }
     }
     .width('100%')

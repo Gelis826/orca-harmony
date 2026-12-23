@@ -69,16 +69,44 @@ export function addNetworkStateListener(
   listener: (state: NetworkState) => void
 ): { remove: () => void } {
   if (isRunningInHarmonyOS()) {
-    let lastSig = networkSignature(getHarmonyInitialState().networkState)
+    let lastState: HarmonyNetworkState = getHarmonyInitialState().networkState
+    let lastSig = networkSignature(lastState)
+    let lastNetworkChangeAtMs = 0
     const unsubBridge = subscribeHarmonyEvent('networkChange', (state) => {
       const nextSig = networkSignature(state)
       if (nextSig === lastSig) {
         return
       }
+      lastState = state
       lastSig = nextSig
+      lastNetworkChangeAtMs = Date.now()
       listener(toNetworkState(state))
     })
-    return { remove: unsubBridge }
+    const unsubRevival = subscribeHarmonyEvent('connectionRevival', (payload) => {
+      if (payload.reason !== 'network-handover' && payload.reason !== 'network-restored') {
+        return
+      }
+      // Skip when networkChange already notified listeners for this same transition.
+      if (Date.now() - lastNetworkChangeAtMs <= 800) {
+        return
+      }
+      const nextState: HarmonyNetworkState = {
+        isConnected: true,
+        isInternetReachable: true,
+        type: payload.networkType ?? lastState.type ?? 'UNKNOWN',
+        ipAddress: payload.ipAddress ?? lastState.ipAddress
+      }
+      lastState = nextState
+      lastSig = networkSignature(nextState)
+      lastNetworkChangeAtMs = Date.now()
+      listener(toNetworkState(nextState))
+    })
+    return {
+      remove: () => {
+        unsubBridge()
+        unsubRevival()
+      }
+    }
   }
 
   const unsubBridge = subscribeHarmonyEvent('networkChange', (state) => {

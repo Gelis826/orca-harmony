@@ -437,4 +437,73 @@ describe('HarmonyOS Native Module Shims', () => {
     expect(env.getBackClaimActive()).toBe(false)
     expect(__getActiveBackClaimCountForTests()).toBe(0)
   })
+
+  it('propagates native FileSystem bridge failures and supports empty-file creation on nested cache paths', async () => {
+    const env = createStatefulHarmonyBridge()
+    const files = new Map<string, string>()
+    const dirs = new Set<string>(['file:///harmony/cache'])
+    let failOps = false
+
+    const bridge = (env.win as unknown as { OrcaHarmonyBridge: NativeOrcaHarmonyBridge })
+      .OrcaHarmonyBridge
+    bridge.fileMkdirSync = (uri) => {
+      if (failOps) return false
+      dirs.add(uri)
+      return true
+    }
+    bridge.fileWriteSync = (uri, b64) => {
+      if (failOps) return false
+      files.set(uri, b64)
+      return true
+    }
+    bridge.fileReadSync = (uri) => files.get(uri) ?? null
+    bridge.fileStatJson = (uri) => {
+      if (dirs.has(uri)) {
+        return JSON.stringify({ exists: true, isDirectory: true, size: 0, modificationTime: 1 })
+      }
+      const b64 = files.get(uri)
+      if (b64 !== undefined) {
+        const size = b64.length === 0 ? 0 : Buffer.from(b64, 'base64').byteLength
+        return JSON.stringify({ exists: true, isDirectory: false, size, modificationTime: 1 })
+      }
+      return JSON.stringify({ exists: false, isDirectory: false, size: 0, modificationTime: null })
+    }
+    bridge.fileCopySync = (from, to) => {
+      if (failOps) return false
+      const val = files.get(from)
+      if (val === undefined) return false
+      files.set(to, val)
+      return true
+    }
+    bridge.fileMoveSync = (from, to) => {
+      if (failOps) return false
+      const val = files.get(from)
+      if (val === undefined) return false
+      files.delete(from)
+      files.set(to, val)
+      return true
+    }
+
+    const nestedDir = new Directory(Paths.cache, 'orca-store', 'v1', 'a'.repeat(64), '38')
+    const cacheFile = new File(nestedDir, '38' + 'b'.repeat(62))
+    cacheFile.create({ intermediates: true, overwrite: true })
+    expect(files.get(cacheFile.uri)).toBe('')
+    expect(cacheFile.size).toBe(0)
+    expect(await cacheFile.bytes()).toEqual(new Uint8Array(0))
+
+    await cacheFile.write(new Uint8Array([1, 2, 3, 4]))
+    expect(await cacheFile.bytes()).toEqual(new Uint8Array([1, 2, 3, 4]))
+
+    failOps = true
+    const otherDir = new Directory(Paths.cache, 'should-fail')
+    expect(() => otherDir.create({ intermediates: true, idempotent: true })).toThrow(
+      'Failed to create directory'
+    )
+    await expect(cacheFile.copy(new File(Paths.cache, 'copy-fail'))).rejects.toThrow(
+      'Failed to copy file'
+    )
+    await expect(cacheFile.move(new File(Paths.cache, 'move-fail'))).rejects.toThrow(
+      'Failed to move file'
+    )
+  })
 })

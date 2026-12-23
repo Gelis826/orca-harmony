@@ -303,7 +303,7 @@ export const WebView = forwardRef<WebViewHandle, WebViewProps>(function WebView(
           style={iframeStyle}
           sandbox={sandboxAttr}
           referrerPolicy={thirdPartyCookiesEnabled === false ? 'no-referrer' : undefined}
-          title="Orca Embedded View"
+          title="Orcea Embedded View"
         />
       </div>
     </View>

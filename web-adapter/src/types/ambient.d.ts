@@ -176,6 +176,12 @@ declare module '@orca-upstream-mobile-chat-attachment-read' {
 }
 
 declare module '@orca-upstream-attachment-paged-read' {
+  export class AttachmentOverSizeLimitError extends Error {}
+  export function attachmentBase64Ranges(
+    read: (request: Record<string, unknown>) => Promise<unknown>,
+    path: string,
+    maxBytes: number
+  ): AsyncGenerator<{ base64: string; offset: number; size: number }>
   export function readAttachmentBase64InRanges(
     read: (request: Record<string, unknown>) => Promise<unknown>,
     path: string,

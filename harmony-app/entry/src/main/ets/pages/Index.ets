@@ -6,7 +6,9 @@ import { webview } from '@kit.ArkWeb';
 import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
+  AppResumeSignalPayload,
   BottomTabBarStatePayload,
+  MemoryWarningSignalPayload,
   PastePromptStatePayload,
   SafeAreaInsetsPayload
 } from '../bridge/BridgeTypes';
@@ -27,7 +29,9 @@ import {
   STORAGE_KEY_KEYBOARD_HEIGHT,
   STORAGE_KEY_LOCALE_TAG,
   STORAGE_KEY_MAIN_WINDOW,
+  STORAGE_KEY_MEMORY_WARNING,
   STORAGE_KEY_NOTIFICATION_TAP,
+  STORAGE_KEY_RESUME_SIGNAL,
   STORAGE_KEY_SAFE_AREA
 } from '../entryability/EntryAbility';
 
@@ -44,6 +48,7 @@ const CONSENT_PREF_NAME = 'orca_harmony_consent';
 const CONSENT_KEY_V1 = 'privacy_consent_v1';
 const BLANKLESS_MIN_SIMILARITY = 0.33;
 const MAX_RENDER_RECOVERIES_PER_MINUTE = 3;
+const RENDER_HANG_CONFIRM_DELAY_MS = 6000;
 const SPLASH_SAFETY_TIMEOUT_MS = 3500;
 
 interface WebManifestMeta {
@@ -103,6 +108,9 @@ struct Index {
   private blanklessKey: string = '';
   private blanklessShouldStart: boolean = false;
   private renderRecoveryTimestamps: Array<number> = [];
+  private renderHangTimer: number = -1;
+  private renderNotRespondingActive: boolean = false;
+  private pendingHangTermination: boolean = false;
   private splashSafetyTimer: number = -1;
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
@@ -112,6 +120,8 @@ struct Index {
   @StorageProp(STORAGE_KEY_DEEP_LINK) @Watch('onDeepLinkChanged') deepLink: string = '';
   @StorageProp(STORAGE_KEY_NOTIFICATION_TAP) @Watch('onNotificationTapChanged') notificationTapJson: string = '';
   @StorageProp(STORAGE_KEY_APP_STATE) @Watch('onAppStateChanged') appState: string = 'active';
+  @StorageProp(STORAGE_KEY_RESUME_SIGNAL) @Watch('onResumeSignalChanged') resumeSignalJson: string = '';
+  @StorageProp(STORAGE_KEY_MEMORY_WARNING) @Watch('onMemoryWarningChanged') memoryWarningJson: string = '';
   @StorageProp(STORAGE_KEY_LOCALE_TAG) @Watch('onLocaleChanged') localeTag: string = '';
   @StorageProp(STORAGE_KEY_BOTTOM_TAB_BAR) @Watch('onBottomTabBarChanged') bottomTabBarJson: string =
     '{"visible":false,"colorScheme":"dark","tabs":[]}';
@@ -134,6 +144,8 @@ struct Index {
   @State privacyAccepted: boolean = false;
   @State storageReady: boolean = false;
   @State renderRecoveryFailed: boolean = false;
+  @State renderFailureTitle: string = '页面渲染异常已暂停';
+  @State renderFailureMessage: string = '渲染进程连续重启多次，请点击下方按钮重新加载 Orcea。';
 
   private startSplashSafetyTimer(): void {
     if (this.splashSafetyTimer !== -1) {
@@ -187,6 +199,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.clearRenderHangTimer();
     if (this.splashSafetyTimer !== -1) {
       clearTimeout(this.splashSafetyTimer);
       this.splashSafetyTimer = -1;
@@ -271,8 +284,50 @@ struct Index {
     }
   }
 
-  private handleRenderExited(reasonCode: number): void {
-    hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
+  private clearRenderHangTimer(): void {
+    if (this.renderHangTimer !== -1) {
+      clearTimeout(this.renderHangTimer);
+      this.renderHangTimer = -1;
+    }
+  }
+
+  private handleRenderProcessNotResponding(reasonCode: number): void {
+    hilog.warn(
+      DOMAIN,
+      TAG,
+      'ArkWeb render process not responding (reason=%{public}d)',
+      reasonCode
+    );
+    this.renderNotRespondingActive = true;
+    if (this.renderHangTimer !== -1) {
+      return;
+    }
+    this.renderHangTimer = setTimeout(() => {
+      this.renderHangTimer = -1;
+      if (!this.renderNotRespondingActive) {
+        return;
+      }
+      this.handleRenderHangConfirmed(reasonCode);
+    }, RENDER_HANG_CONFIRM_DELAY_MS);
+  }
+
+  private handleRenderProcessResponding(): void {
+    if (this.renderNotRespondingActive || this.renderHangTimer !== -1) {
+      hilog.info(DOMAIN, TAG, 'ArkWeb render process recovered and is responding again');
+    }
+    this.renderNotRespondingActive = false;
+    this.clearRenderHangTimer();
+  }
+
+  private handleRenderHangConfirmed(reasonCode: number): void {
+    hilog.error(
+      DOMAIN,
+      TAG,
+      'ArkWeb render process hung past %{public}dms (reason=%{public}d); attempting recovery',
+      RENDER_HANG_CONFIRM_DELAY_MS,
+      reasonCode
+    );
+    this.renderNotRespondingActive = false;
     this.bridge?.setPageReady(false);
     this.bridge?.resetAfterRenderCrash();
     const now = Date.now();
@@ -280,7 +335,60 @@ struct Index {
       (ts: number) => now - ts < 60000
     );
     if (this.renderRecoveryTimestamps.length >= MAX_RENDER_RECOVERIES_PER_MINUTE) {
+      hilog.error(DOMAIN, TAG, 'Skipping auto-recovery after repeated render hangs');
+      this.renderFailureTitle = '页面长时间无响应';
+      this.renderFailureMessage = '渲染进程持续无响应，请点击下方按钮重新加载 Orcea。';
+      this.renderRecoveryFailed = true;
+      return;
+    }
+    this.renderRecoveryTimestamps.push(now);
+    try {
+      this.pendingHangTermination = true;
+      const terminated = this.webController.terminateRenderProcess();
+      if (terminated) {
+        return;
+      }
+      this.pendingHangTermination = false;
+    } catch (termErr) {
+      this.pendingHangTermination = false;
+      hilog.warn(DOMAIN, TAG, 'terminateRenderProcess skipped: %{public}s', JSON.stringify(termErr));
+    }
+    try {
+      this.webController.refresh();
+    } catch (err) {
+      hilog.error(DOMAIN, TAG, 'ArkWeb refresh after hang failed: %{public}s', JSON.stringify(err));
+      this.renderFailureTitle = '页面长时间无响应';
+      this.renderFailureMessage = '渲染进程持续无响应，请点击下方按钮重新加载 Orcea。';
+      this.renderRecoveryFailed = true;
+    }
+  }
+
+  private handleRenderExited(reasonCode: number): void {
+    this.clearRenderHangTimer();
+    this.renderNotRespondingActive = false;
+    hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
+    this.bridge?.setPageReady(false);
+    this.bridge?.resetAfterRenderCrash();
+    if (this.pendingHangTermination) {
+      this.pendingHangTermination = false;
+      try {
+        this.webController.refresh();
+      } catch (err) {
+        hilog.error(DOMAIN, TAG, 'ArkWeb refresh after hang termination failed: %{public}s', JSON.stringify(err));
+        this.renderFailureTitle = '页面长时间无响应';
+        this.renderFailureMessage = '渲染进程持续无响应，请点击下方按钮重新加载 Orcea。';
+        this.renderRecoveryFailed = true;
+      }
+      return;
+    }
+    const now = Date.now();
+    this.renderRecoveryTimestamps = this.renderRecoveryTimestamps.filter(
+      (ts: number) => now - ts < 60000
+    );
+    if (this.renderRecoveryTimestamps.length >= MAX_RENDER_RECOVERIES_PER_MINUTE) {
       hilog.error(DOMAIN, TAG, 'Skipping auto-reload after repeated render process crashes');
+      this.renderFailureTitle = '页面渲染异常已暂停';
+      this.renderFailureMessage = '渲染进程连续重启多次，请点击下方按钮重新加载 Orcea。';
       this.renderRecoveryFailed = true;
       return;
     }
@@ -289,11 +397,16 @@ struct Index {
       this.webController.refresh();
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'ArkWeb refresh recovery failed: %{public}s', JSON.stringify(err));
+      this.renderFailureTitle = '页面渲染异常已暂停';
+      this.renderFailureMessage = '渲染进程连续重启多次，请点击下方按钮重新加载 Orcea。';
       this.renderRecoveryFailed = true;
     }
   }
 
   private retryAfterRenderCrash(): void {
+    this.clearRenderHangTimer();
+    this.renderNotRespondingActive = false;
+    this.pendingHangTermination = false;
     this.renderRecoveryTimestamps = [];
     this.renderRecoveryFailed = false;
     this.bridge?.resetAfterRenderCrash();
@@ -447,6 +560,37 @@ struct Index {
 
   onAppStateChanged(): void {
     this.bridge?.deliverAppState(this.appState);
+  }
+
+  onResumeSignalChanged(): void {
+    if (!this.resumeSignalJson || this.resumeSignalJson.length === 0) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(this.resumeSignalJson) as AppResumeSignalPayload;
+      if (parsed && typeof parsed.backgroundDurationMs === 'number') {
+        this.bridge?.deliverAppResume(
+          parsed.backgroundDurationMs,
+          Boolean(parsed.suspendDelayExpired)
+        );
+      }
+    } catch {
+      // Ignore malformed resume signal JSON
+    }
+  }
+
+  onMemoryWarningChanged(): void {
+    if (!this.memoryWarningJson || this.memoryWarningJson.length === 0) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(this.memoryWarningJson) as MemoryWarningSignalPayload;
+      if (parsed && typeof parsed.level === 'string' && typeof parsed.severity === 'number') {
+        this.bridge?.deliverMemoryWarning(parsed.level, parsed.severity);
+      }
+    } catch {
+      // Ignore malformed memory warning JSON
+    }
   }
 
   onLocaleChanged(): void {
@@ -725,6 +869,7 @@ struct Index {
                 this.precompileBootScript();
               })
               .onPageBegin((event) => {
+                this.handleRenderProcessResponding();
                 if (
                   this.blanklessShouldStart &&
                   event &&
@@ -749,6 +894,7 @@ struct Index {
                 return this.handleInterceptRequest(event.request.getRequestUrl());
               })
               .onPageEnd(() => {
+                this.handleRenderProcessResponding();
                 this.renderRecoveryFailed = false;
                 const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
                 this.bridge?.setMainWindow(mainWin);
@@ -760,12 +906,10 @@ struct Index {
                 this.handleRenderExited(event ? event.renderExitReason : -1);
               })
               .onRenderProcessNotResponding((data) => {
-                hilog.warn(
-                  DOMAIN,
-                  TAG,
-                  'ArkWeb render process not responding (reason=%{public}d)',
-                  data ? data.reason : -1
-                );
+                this.handleRenderProcessNotResponding(data ? data.reason : -1);
+              })
+              .onRenderProcessResponding(() => {
+                this.handleRenderProcessResponding();
               })
               .onPermissionRequest((event) => {
                 if (!event || !event.request) {
@@ -824,7 +968,7 @@ struct Index {
 
         if (this.splashVisible && !this.renderRecoveryFailed) {
           Column() {
-            Image($r('app.media.startIcon'))
+            Image($r('app.media.icon'))
               .width(72)
               .height(72)
               .borderRadius(18)
@@ -841,11 +985,11 @@ struct Index {
 
         if (this.renderRecoveryFailed) {
           Column({ space: 14 }) {
-            Text('页面渲染异常已暂停')
+            Text(this.renderFailureTitle)
               .fontSize(18)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.colorScheme === 'light' ? '#171717' : '#FAFAFA')
-            Text('渲染进程连续重启多次，请点击下方按钮重新加载 Orca。')
+            Text(this.renderFailureMessage)
               .fontSize(14)
               .fontColor(this.colorScheme === 'light' ? '#525252' : '#A3A3A3')
               .textAlign(TextAlign.Center)

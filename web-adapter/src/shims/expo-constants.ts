@@ -4,7 +4,7 @@ const Constants = {
   get expoConfig() {
     const state = getHarmonyInitialState()
     return {
-      name: 'Orca',
+      name: 'Orcea',
       slug: 'orca-mobile',
       version: state.appVersion,
       scheme: 'orca',

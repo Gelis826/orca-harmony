@@ -2,19 +2,19 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Orca Mobile for HarmonyOS NEXT"
+      "value": "Orcea for HarmonyOS"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "Orca Mobile companion for desktop Orca"
+      "value": "Connect and manage your desktop AI workspace and agents"
     },
     {
       "name": "EntryAbility_label",
-      "value": "Orca HM"
+      "value": "Orcea"
     },
     {
       "name": "perm_mic_reason",
-      "value": "Allow Orca to use your microphone for voice dictation sent to your paired computer."
+      "value": "Allow Orcea to use your microphone for voice dictation sent to your paired computer."
     },
     {
       "name": "shortcut_pair_label",

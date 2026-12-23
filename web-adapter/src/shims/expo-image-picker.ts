@@ -171,6 +171,14 @@ export async function launchCameraAsync(
   if (isRunningInHarmonyOS()) {
     const result = await invokeHarmonyAsync('media.takePhoto', {}, 120_000)
     if (result.canceled || !result.assets.length) {
+      if (result.reason === 'no-camera' || result.reason === 'failed') {
+        throw new Error(
+          result.errorMessage ||
+            (result.reason === 'no-camera'
+              ? '当前设备未检测到可用摄像头'
+              : '无法启动系统相机')
+        )
+      }
       return { canceled: true, assets: null }
     }
     const assets = await mapHarmonyMediaAssets(result.assets, Boolean(options.base64))

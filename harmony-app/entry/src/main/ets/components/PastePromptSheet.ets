@@ -89,6 +89,7 @@ export struct PastePromptSheet {
         .margin({ top: 4 })
       }
       .width('100%')
+      .constraintSize({ maxWidth: 480 })
       .padding({
         left: 20,
         right: 20,

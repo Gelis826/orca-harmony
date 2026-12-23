@@ -4,11 +4,16 @@ import { webview } from '@kit.ArkWeb';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { SafeAreaInsetsPayload } from '../bridge/BridgeTypes';
+import {
+  AppResumeSignalPayload,
+  MemoryWarningSignalPayload,
+  SafeAreaInsetsPayload
+} from '../bridge/BridgeTypes';
 
 const TAG = 'OrcaEntryAbility';
 const DOMAIN = 0x0000;
 const WINDOW_INSET_RESYNC_DELAY_MS = 150;
+const MEMORY_WARNING_THROTTLE_MS = 5000;
 
 export const STORAGE_KEY_SAFE_AREA = 'orcaSafeAreaInsets';
 export const STORAGE_KEY_KEYBOARD_HEIGHT = 'orcaKeyboardHeight';
@@ -21,10 +26,19 @@ export const STORAGE_KEY_LOCALE_TAG = 'orcaLocaleTag';
 export const STORAGE_KEY_SYSTEM_COLOR_SCHEME = 'orcaSystemColorScheme';
 export const STORAGE_KEY_APPEARANCE_PREF = 'orcaAppearancePreference';
 export const STORAGE_KEY_FONT_SIZE_SCALE = 'orcaFontSizeScale';
+export const STORAGE_KEY_RESUME_SIGNAL = 'orcaResumeSignal';
+export const STORAGE_KEY_MEMORY_WARNING = 'orcaMemoryWarning';
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
   private suspendDelayId: number | null = null;
+  private backgroundEnteredAtMs: number = 0;
+  private suspendDelayExpired: boolean = false;
+  private suspendDelayActualMs: number = 0;
+  private resumeSignalSeq: number = 0;
+  private memoryWarningSeq: number = 0;
+  private lastMemoryWarningAtMs: number = 0;
+  private lastMemoryWarningSeverity: number = -1;
   private currentWindowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
   private layoutFullScreenActive: boolean = false;
   private lastKnownFullscreenTopVp: number = 0;
@@ -162,8 +176,32 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    const wasBackgrounded = this.backgroundEnteredAtMs > 0;
+    const backgroundDurationMs = wasBackgrounded
+      ? Math.max(0, Date.now() - this.backgroundEnteredAtMs)
+      : 0;
+    const expired = this.suspendDelayExpired;
+    this.backgroundEnteredAtMs = 0;
+    this.suspendDelayExpired = false;
+    this.suspendDelayActualMs = 0;
     this.cancelBackgroundGrace();
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'active');
+    if (wasBackgrounded) {
+      this.resumeSignalSeq += 1;
+      const resumePayload: AppResumeSignalPayload = {
+        seq: this.resumeSignalSeq,
+        backgroundDurationMs: backgroundDurationMs,
+        suspendDelayExpired: expired
+      };
+      hilog.info(
+        DOMAIN,
+        TAG,
+        'App resumed from background (durationMs=%{public}d, suspendDelayExpired=%{public}s)',
+        backgroundDurationMs,
+        String(expired)
+      );
+      AppStorage.setOrCreate(STORAGE_KEY_RESUME_SIGNAL, JSON.stringify(resumePayload));
+    }
     if (this.mainWindow) {
       this.syncWindowStatus(this.mainWindow, true);
       this.refreshSafeAreaInsets(this.mainWindow);
@@ -172,8 +210,47 @@ export default class EntryAbility extends UIAbility {
   }
 
   onBackground(): void {
+    this.backgroundEnteredAtMs = Date.now();
+    this.suspendDelayExpired = false;
+    this.suspendDelayActualMs = 0;
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'background');
     this.requestBackgroundGrace();
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    let label = '';
+    let severity = -1;
+    if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_MODERATE) {
+      label = 'moderate';
+      severity = 0;
+    } else if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_LOW) {
+      label = 'low';
+      severity = 1;
+    } else if (level === AbilityConstant.MemoryLevel.MEMORY_LEVEL_CRITICAL) {
+      label = 'critical';
+      severity = 2;
+    } else {
+      return;
+    }
+    const now = Date.now();
+    const isEscalation = severity > this.lastMemoryWarningSeverity;
+    if (
+      !isEscalation &&
+      now >= this.lastMemoryWarningAtMs &&
+      now - this.lastMemoryWarningAtMs < MEMORY_WARNING_THROTTLE_MS
+    ) {
+      return;
+    }
+    this.lastMemoryWarningAtMs = now;
+    this.lastMemoryWarningSeverity = severity;
+    this.memoryWarningSeq += 1;
+    const payload: MemoryWarningSignalPayload = {
+      seq: this.memoryWarningSeq,
+      level: label,
+      severity: severity
+    };
+    hilog.warn(DOMAIN, TAG, 'System memory pressure level=%{public}s (%{public}d)', label, severity);
+    AppStorage.setOrCreate(STORAGE_KEY_MEMORY_WARNING, JSON.stringify(payload));
   }
 
   onDestroy(): void {
@@ -377,13 +454,20 @@ export default class EntryAbility extends UIAbility {
     this.cancelBackgroundGrace();
     try {
       const info = backgroundTaskManager.requestSuspendDelay(
-        'Orca background connection grace and pending sync',
+        'Orcea background connection grace and pending sync',
         () => {
-          hilog.info(DOMAIN, TAG, 'Transient suspend delay expiring; releasing');
+          this.suspendDelayExpired = true;
+          hilog.info(
+            DOMAIN,
+            TAG,
+            'Transient suspend delay expiring (actualDelayTime=%{public}d); releasing',
+            this.suspendDelayActualMs
+          );
           this.cancelBackgroundGrace();
         }
       );
       this.suspendDelayId = info.requestId;
+      this.suspendDelayActualMs = info.actualDelayTime;
       hilog.info(
         DOMAIN,
         TAG,

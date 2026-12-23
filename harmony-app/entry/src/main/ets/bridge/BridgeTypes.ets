@@ -77,11 +77,15 @@ export interface PickedMediaAssetPayload {
 export interface PickMediaResultPayload {
   canceled: boolean;
   assets: PickedMediaAssetPayload[];
+  reason?: string;
+  errorMessage?: string;
 }
 
 export interface ScanQrResultPayload {
   canceled: boolean;
   data?: string;
+  reason?: string;
+  errorMessage?: string;
 }
 
 export interface OkPayload {
@@ -195,6 +199,40 @@ export interface BottomTabBarStatePayload {
 
 export interface BottomTabPressPayload {
   id: string;
+}
+
+export interface StreamOpenPayload {
+  streamId: string;
+}
+
+export interface StreamWritePayload {
+  ok: boolean;
+  bytesWritten: number;
+}
+
+export interface ConnectionRevivalPayload {
+  reason: string;
+  backgroundDurationMs?: number;
+  suspendDelayExpired?: boolean;
+  networkType?: string;
+  ipAddress?: string;
+}
+
+export interface MemoryWarningPayload {
+  level: string;
+  severity: number;
+}
+
+export interface AppResumeSignalPayload {
+  seq: number;
+  backgroundDurationMs: number;
+  suspendDelayExpired: boolean;
+}
+
+export interface MemoryWarningSignalPayload {
+  seq: number;
+  level: string;
+  severity: number;
 }
 
 export type BridgeEventEmitter = (eventType: string, payloadJson: string) => void;

@@ -85,7 +85,7 @@ export struct PrivacyConsentDialog {
                 .fontSize(12)
                 .fontColor(this.mutedText())
 
-              Text('一、应用定位与非官方声明\nOrca 鸿蒙社区版（orca-harmony）是基于 MIT 开源项目 stablyai/orca 构建的独立社区 HarmonyOS NEXT 伴侣客户端，用于连接并管理您自己电脑上运行的 Orca 桌面端工作区、智能体对话与远程终端。本应用不隶属于 Lovecast Inc. / Stably AI。')
+              Text('一、应用定位与独立开源声明\nOrcea是一款独立开发的开源 HarmonyOS 远程开发伴侣客户端，基于 MIT 开源协议项目适配构建，用于通过端到端加密通道连接并管理您自己电脑上的桌面端开发工作区、智能体对话与远程终端。本应用为独立社区项目，不隶属于任何第三方商业机构。')
                 .fontSize(13)
                 .lineHeight(19.5)
                 .fontColor(this.bodyText())
@@ -115,12 +115,12 @@ export struct PrivacyConsentDialog {
             .padding({ left: 20, right: 20, top: 14, bottom: 14 })
           } else {
             Column({ space: 10 }) {
-              Text('欢迎使用 Orca 鸿蒙社区版！为保障您的合法权益与数据安全，请在开始使用前阅读以下隐私摘要：')
+              Text('欢迎使用Orcea！为保障您的合法权益与数据安全，请在开始使用前阅读以下隐私摘要：')
                 .fontSize(13.5)
                 .lineHeight(20)
                 .fontColor(this.bodyText())
 
-              Text('1. 非官方社区客户端声明\n本应用为基于 MIT 开源项目 stablyai/orca 构建的独立社区鸿蒙伴侣客户端，用于连接并管理您自己电脑上运行的 Orca 桌面端。')
+              Text('1. 独立开源社区客户端声明\nOrcea为基于 MIT 开源协议项目独立适配构建的 HarmonyOS 远程开发伴侣客户端，用于连接并管理您个人电脑上的桌面端开发工作区。')
                 .fontSize(13)
                 .lineHeight(19.5)
                 .fontColor(this.mutedText())

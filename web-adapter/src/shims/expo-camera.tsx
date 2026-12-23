@@ -92,12 +92,20 @@ export function CameraView({ onBarcodeScanned, style, children }: CameraViewProp
       if (!result.canceled && result.data) {
         autoLaunchedRouteKey = null
         onBarcodeScanned({ type: 'qr', data: result.data })
+      } else if (result.reason === 'no-camera') {
+        setScanMessage('当前设备未检测到可用摄像头，请点击下方“粘贴配对码”或手动输入配对码')
+      } else if (result.reason === 'unsupported') {
+        setScanMessage('当前设备不支持系统扫码，请点击下方“粘贴配对码”或手动输入配对码')
+      } else if (result.reason === 'failed') {
+        setScanMessage(
+          `扫码启动失败：${result.errorMessage || '无法启动扫码相机'}，请点击下方“粘贴配对码”或手动输入配对码`
+        )
       } else {
         setScanMessage('已取消扫码，点击重新打开扫一扫')
       }
     } catch (error) {
       setScanMessage(
-        `扫码启动失败：${error instanceof Error ? error.message : String(error)}`
+        `扫码启动失败：${error instanceof Error ? error.message : String(error)}，请点击下方“粘贴配对码”或手动输入配对码`
       )
     } finally {
       scanningRef.current = false

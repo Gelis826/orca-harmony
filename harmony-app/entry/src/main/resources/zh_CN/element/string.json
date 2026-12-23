@@ -2,15 +2,15 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "Orca 鸿蒙客户端"
+      "value": "Orcea 鸿蒙远程开发工作台"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "连接并管理您的桌面端 Orca 工作区与智能体"
+      "value": "连接并管理您的桌面端 AI 开发工作区与智能体"
     },
     {
       "name": "EntryAbility_label",
-      "value": "Orca HM"
+      "value": "Orcea"
     },
     {
       "name": "perm_mic_reason",
