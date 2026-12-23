@@ -5,6 +5,46 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.81-hm.5
+
+### 中文更新说明
+- **平板与二合一设备（`tablet` / `2in1`）适配**：
+  - 在 `module.json5` 中启用 `2in1` 设备类型并设置最小窗口尺寸（`minWindowWidth: 360`、`minWindowHeight: 480`），适配大屏与自由窗口场景；
+  - 协同优化 `EntryAbility`、`Index`、`ImmersiveTabBar`（增加 `maxWidth: 520` 约束与毛玻璃悬浮底栏样式优化）、`PastePromptSheet`（增加 `maxWidth: 480` 约束）及 `SystemBridge` 的多端布局与系统事件处理。
+- **原创图标、独立品牌与合规更新**：
+  - 替换应用主图标、前/背景分层图标、深色背景图与启动图资源（`app_icon.png`、`foreground.png`、`background.png`、`startIcon.png`）；
+  - 更新隐私政策（`docs/PRIVACY_POLICY.md`）合规声明（先更新为“鲸航（CetDeck）”，随后随 `77a9e78` 应用资源、`PrivacyConsentDialog`、隐私政策与构建页 `<title>` 统一更新为 **Orcea**），同时将版本号同步至 `0.0.81.5`（`versionCode: 8105`）。
+- **原生桥接稳定性、分块流式文件传输与测试扩充**：
+  - `MediaBridge` 新增分块沙箱流式写入接口（`streamOpen` / `streamWrite` / `streamCommit` / `streamAbort`），并配合 `harmony-host-file-handoff` 避免大文件整包 base64 JSBridge 拷贝；同时加固相机采集可用性检测与无摄像头/取消/失败场景返回提示；
+  - `StorageBridge` 增强错误信息格式化、目录递归创建与已存在判断、安全 base64 解码及嵌套缓存路径读写稳定性；
+  - `NotificationBridge` 按资源标签动态解析应用名称作为通知默认标题；`ScanBridge` 新增摄像头与 ScanKit 支持性检测及更完整的取消/错误状态区分；
+  - `OrcaHarmonyBridge` / `EntryAbility` / `Index` / `SystemBridge` / `harmony-app-state` 新增后台恢复信号（`app-resume` 耗时与挂起延迟过期信息）、系统内存压力告警分级节流与缓存清理、渲染进程挂起终止恢复，以及 `expo-network` 切换唤醒去重；
+  - 同步优化 `expo-camera`、`expo-file-system`、`expo-image-picker`、`expo-notifications`、`harmony-document-opener`、`harmony-file-sharer`、`react-native-webview` 等适配层，新增 `web-adapter/src/__tests__/stability-and-streaming.test.ts` 并扩充 `shims.test.ts` 单元测试。
+- **文档、应用市场测试链接与捐赠渠道**：
+  - 将 `README.md` 切换为简体中文主文档，保留英文版 `README.en.md`，移除旧版 `README-HARMONY.md`；
+  - 更新 `README.md` 与 `README.en.md` 中的华为应用市场邀请测试链接至 `v0.0.81.5 (8105)`；
+  - 新增捐赠渠道与资助配置（`.github/FUNDING.yml` 与微信赞赏码 `docs/images/wechat-donate.png`）。
+
+### English What's Changed
+- **Tablet & 2-in-1 Device Adaptation**:
+  - Enabled the `2in1` device type in `module.json5` with minimum window bounds (`minWindowWidth: 360`, `minWindowHeight: 480`) for larger displays and resizable windows;
+  - Updated `EntryAbility`, `Index`, `ImmersiveTabBar` (including `maxWidth: 520` constraint and translucent blur floating bar styling), `PastePromptSheet` (`maxWidth: 480`), and `SystemBridge` for tablet/2-in-1 layout and lifecycle handling.
+- **Original Icons, Branding & Compliance Updates**:
+  - Replaced app icon, layered foreground/background icons (including dark background), and `startIcon` assets;
+  - Updated privacy policy compliance wording in `docs/PRIVACY_POLICY.md` (first updated to `鲸航（CetDeck）`, then aligned across app localized strings, `PrivacyConsentDialog`, `docs/PRIVACY_POLICY.md`, and web shell `<title>` to **Orcea** in `77a9e78`), and bumped version metadata to `0.0.81.5` (`versionCode: 8105`).
+- **Native Bridge Stability, Chunked Streaming & Expanded Tests**:
+  - Added chunked sandbox write-stream APIs (`streamOpen` / `streamWrite` / `streamCommit` / `streamAbort`) in `MediaBridge` wired through `harmony-host-file-handoff` to avoid whole-file base64 JSBridge copies, and hardened camera availability/cancellation/error reporting;
+  - Hardened `StorageBridge` with structured error formatting, recursive directory creation with existence checks, safe base64 decoding, and reliable nested cache-path file operations;
+  - Updated `NotificationBridge` to resolve the localized app label as the default notification title, and `ScanBridge` to check camera & ScanKit availability with clearer cancel/error states;
+  - Added background-resume revival signals (`backgroundDurationMs`, `suspendDelayExpired`), throttled system memory-pressure warnings with cache eviction, ArkWeb render-hang termination/recovery, and `expo-network` handover listener deduping across `OrcaHarmonyBridge`, `EntryAbility`, `Index`, `SystemBridge`, and `harmony-app-state`;
+  - Updated `expo-camera`, `expo-file-system`, `expo-image-picker`, `expo-notifications`, `harmony-document-opener`, `harmony-file-sharer`, and `react-native-webview` shims, added `web-adapter/src/__tests__/stability-and-streaming.test.ts`, and expanded `shims.test.ts`.
+- **Docs, AppGallery Invite-Test Link & Donation Channels**:
+  - Switched `README.md` to Simplified Chinese, preserved English documentation in `README.en.md`, and removed the stale `README-HARMONY.md`;
+  - Updated the Huawei AppGallery invite-test link in `README.md` and `README.en.md` for `v0.0.81.5 (8105)`;
+  - Added donation/funding configuration (`.github/FUNDING.yml` and `docs/images/wechat-donate.png`).
+
+---
+
 ## v0.0.81-hm.3
 
 ### 中文更新说明
