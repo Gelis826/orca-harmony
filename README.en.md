@@ -6,7 +6,7 @@ Unofficial community port of [`stablyai/orca`](https://github.com/stablyai/orca)
 
 > **Unofficial Notice**: This is an independent community project based on MIT-licensed [`stablyai/orca`](https://github.com/stablyai/orca) and is not affiliated with or endorsed by Lovecast Inc. / Stably AI.
 >
-> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=65c01f3ee5e88e3b457a1858d98836bd&invitationCode=8ZFImAiYaRh) — click the link to join the HarmonyOS AppGallery invite test directly and install (no manual account registration required).
+> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) — click the link to join the HarmonyOS AppGallery invite test directly and install (no manual account registration required).
 >
 > **Docs**: [Changelog (CHANGELOG.md)](./CHANGELOG.md) · [Privacy Policy (PRIVACY_POLICY.md)](./docs/PRIVACY_POLICY.md) · [License (LICENSE)](./LICENSE)
 
@@ -57,7 +57,7 @@ This runs:
 ### 3. Build, Release & Install `.hap`
 
 - **Option A — Huawei AppGallery Invite Test (Recommended, Zero Setup)**:
-  Click the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=65c01f3ee5e88e3b457a1858d98836bd&invitationCode=8ZFImAiYaRh) to join directly (no manual account registration required) and download/install straight from AppGallery.
+  Click the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=f6c436d9d222273086ad4c42c902641f&invitationCode=8ZFImAiYaRh) to join directly (no manual account registration required) and download/install straight from AppGallery.
 - **Option B — Prebuilt Unsigned `.hap` (GitHub Releases, no DevEco Studio required)**:
   1. Download `orca-harmony-v*-unsigned.hap` from **GitHub Releases**.
   2. Enable **Developer Options** + **USB / Wireless Debugging** on your HarmonyOS NEXT device.
