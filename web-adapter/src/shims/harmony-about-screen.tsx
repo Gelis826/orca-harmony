@@ -139,12 +139,14 @@ export default function AboutScreen({
           key="legal-privacy"
           title={zh ? '隐私政策' : 'Privacy Policy'}
           leading={<Shield size={18} color={colors.textSecondary} />}
+          navigates
           onPress={() => openLegal('privacy')}
         />
         <ListRow
           key="legal-terms"
           title={zh ? '用户协议' : 'User Agreement'}
           leading={<FileText size={18} color={colors.textSecondary} />}
+          navigates
           onPress={() => openLegal('terms')}
         />
         <ListRow
@@ -152,6 +154,7 @@ export default function AboutScreen({
           title={zh ? '开源许可与第三方声明' : 'Open-Source Licenses'}
           subtitle={ORCEA_BRAND.licenseName}
           leading={<Scale size={18} color={colors.textSecondary} />}
+          navigates
           onPress={() => openLegal('licenses')}
         />
         {icpFilingNo.length > 0 ? (

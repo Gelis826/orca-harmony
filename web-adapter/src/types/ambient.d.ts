@@ -361,6 +361,19 @@ declare module '*/build-harmony-web.mjs' {
   export const HARMONY_SOURCE_OVERRIDES: Map<string, string>
   export const HARMONY_UPSTREAM_SHARED_OVERRIDES: Map<string, string>
   export const HARMONY_TRANSPORT_PLATFORM_MODULES: Set<string>
+  export function collectCatalogKeyEvidence(
+    metafile: { inputs: Record<string, unknown> },
+    absWorkingDir: string
+  ): Promise<{ literals: Set<string>; dynamicPrefixes: Set<string> }>
+  export function buildCatalogKeyFilter(evidence: {
+    literals: Set<string>
+    dynamicPrefixes: Set<string>
+  }): (key: string) => boolean
+  export function scopeLocaleCatalog(
+    catalog: Record<string, unknown>,
+    keep: (key: string) => boolean,
+    prefix?: string
+  ): Record<string, unknown>
 }
 
 declare module '@rnw-modal-original' {

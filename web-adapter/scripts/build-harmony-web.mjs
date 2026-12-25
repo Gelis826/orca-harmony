@@ -93,9 +93,52 @@ const PLURAL_FAMILY_RE = /^(.*)_(?:zero|one|two|few|many|other)$/
 const SOURCE_INPUT_RE = /\.[cm]?[jt]sx?$/
 const VIRTUAL_INPUT_RE = /^[\w-]{2,}:/
 
-async function collectCatalogKeyEvidence(metafile, absWorkingDir) {
+function addCatalogEvidenceFromText(text, literals, dynamicPrefixes) {
+  for (const match of text.matchAll(KEY_LITERAL_RE)) {
+    literals.add(match[1])
+  }
+  for (const match of text.matchAll(DYNAMIC_KEY_HEAD_RE)) {
+    const head = match[1] ?? match[2]
+    if (head) dynamicPrefixes.add(head)
+  }
+}
+
+async function collectFilesRecursively(dir, out = []) {
+  if (!existsSync(dir)) return out
+  const entries = await readdir(dir, { withFileTypes: true })
+  for (const entry of entries) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === '__tests__' || entry.name === 'node_modules') continue
+      await collectFilesRecursively(full, out)
+    } else if (entry.isFile() && (SOURCE_INPUT_RE.test(entry.name) || entry.name.endsWith('.json'))) {
+      out.push(full)
+    }
+  }
+  return out
+}
+
+export async function collectCatalogKeyEvidence(metafile, absWorkingDir) {
   const literals = new Set()
   const dynamicPrefixes = new Set()
+  const scannedPaths = new Set()
+  const workingDirs = [absWorkingDir]
+  try {
+    const realWorkingDir = realpathSync(absWorkingDir)
+    if (realWorkingDir !== absWorkingDir) {
+      workingDirs.push(realWorkingDir)
+    }
+  } catch {
+    // Ignore realpath failures on non-existent dirs
+  }
+
+  const scanFile = async (absPath) => {
+    const norm = process.platform === 'win32' ? absPath.toLowerCase() : absPath
+    if (scannedPaths.has(norm) || !existsSync(absPath)) return
+    scannedPaths.add(norm)
+    addCatalogEvidenceFromText(await readFile(absPath, 'utf8'), literals, dynamicPrefixes)
+  }
+
   const sources = Object.keys(metafile.inputs).filter(
     (input) =>
       !input.includes('node_modules') &&
@@ -103,21 +146,35 @@ async function collectCatalogKeyEvidence(metafile, absWorkingDir) {
       SOURCE_INPUT_RE.test(input)
   )
   for (const input of sources) {
-    const absPath = resolve(absWorkingDir, input)
-    if (!existsSync(absPath)) continue
-    const text = await readFile(absPath, 'utf8')
-    for (const match of text.matchAll(KEY_LITERAL_RE)) {
-      literals.add(match[1])
+    let found = null
+    for (const baseDir of workingDirs) {
+      const candidate = resolve(baseDir, input)
+      if (existsSync(candidate)) {
+        found = candidate
+        break
+      }
     }
-    for (const match of text.matchAll(DYNAMIC_KEY_HEAD_RE)) {
-      const head = match[1] ?? match[2]
-      if (head) dynamicPrefixes.add(head)
+    if (found) {
+      await scanFile(found)
     }
   }
+
+  // Always scan web-adapter shims, brand files, and explicit override targets so localized keys
+  // used inside HarmonyOS overrides are never stripped even across junctioned worktrees.
+  const extraFiles = [
+    ...(await collectFilesRecursively(resolve(adapterDir, 'src/shims'))),
+    ...(await collectFilesRecursively(resolve(adapterDir, 'src/brand'))),
+    ...HARMONY_SOURCE_OVERRIDES.values(),
+    ...HARMONY_ROUTE_OVERRIDES.values()
+  ]
+  for (const absPath of extraFiles) {
+    await scanFile(absPath)
+  }
+
   return { literals, dynamicPrefixes }
 }
 
-function buildCatalogKeyFilter({ literals, dynamicPrefixes }) {
+export function buildCatalogKeyFilter({ literals, dynamicPrefixes }) {
   const prefixes = [...dynamicPrefixes]
   const familyOf = (key) => PLURAL_FAMILY_RE.exec(key)?.[1]
   const liveFamilies = new Set([...literals].map(familyOf).filter(Boolean))
@@ -128,7 +185,7 @@ function buildCatalogKeyFilter({ literals, dynamicPrefixes }) {
   }
 }
 
-function scopeLocaleCatalog(catalog, keep, prefix = '') {
+export function scopeLocaleCatalog(catalog, keep, prefix = '') {
   const scoped = {}
   for (const [key, value] of Object.entries(catalog)) {
     const path = prefix ? `${prefix}.${key}` : key

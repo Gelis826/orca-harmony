@@ -98,8 +98,11 @@ import { postMobileFeedback } from '../shims/harmony-mobile-feedback-post'
 import Constants from '../shims/expo-constants'
 import AboutScreen from '../shims/harmony-about-screen'
 import {
+  buildCatalogKeyFilter,
+  collectCatalogKeyEvidence,
   HARMONY_ROUTE_OVERRIDES,
-  HARMONY_SOURCE_OVERRIDES
+  HARMONY_SOURCE_OVERRIDES,
+  scopeLocaleCatalog
 } from '../../scripts/build-harmony-web.mjs'
 
 const projectRoot = resolve(import.meta.dirname, '../../..')
@@ -363,5 +366,33 @@ describe('Orcea branding, legal docs & AGC compliance', () => {
     expect(legalSrc).toContain('${SUPPORT_EMAIL}')
     expect(legalSrc).toContain('${ISSUES_URL}')
     expect(legalSrc).toContain('${REPO_URL}')
+  })
+
+  it('preserves Chinese settings.menuItems and settings.menuScreen translations during locale catalog scoping', async () => {
+    // Pass an empty metafile to simulate junctioned worktree paths missing from metafile lookup.
+    const evidence = await collectCatalogKeyEvidence(
+      { inputs: {} },
+      resolve(projectRoot, 'orca-upstream/mobile')
+    )
+    const keep = buildCatalogKeyFilter(evidence)
+    const zhCatalog = JSON.parse(
+      readFileSync(resolve(projectRoot, 'orca-upstream/mobile/src/i18n/locales/zh.json'), 'utf8')
+    ) as Record<string, unknown>
+    const scoped = scopeLocaleCatalog(zhCatalog, keep) as {
+      settings?: {
+        menuItems?: Record<string, string>
+        menuScreen?: Record<string, string>
+      }
+    }
+    expect(scoped.settings?.menuItems?.appearance).toBe('外观')
+    expect(scoped.settings?.menuItems?.notifications).toBe('通知')
+    expect(scoped.settings?.menuItems?.voice).toBe('语音')
+    expect(scoped.settings?.menuItems?.terminal).toBe('终端')
+    expect(scoped.settings?.menuItems?.chat).toBe('聊天')
+    expect(scoped.settings?.menuItems?.browser).toBe('浏览器')
+    expect(scoped.settings?.menuItems?.troubleshooting).toBe('故障排查')
+    expect(scoped.settings?.menuItems?.about).toBe('关于')
+    expect(scoped.settings?.menuScreen?.privacyPolicy).toBe('隐私政策')
+    expect(scoped.settings?.menuScreen?.support).toBe('支持')
   })
 })
