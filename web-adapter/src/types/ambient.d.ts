@@ -361,6 +361,12 @@ declare module '*/build-harmony-web.mjs' {
   export const HARMONY_SOURCE_OVERRIDES: Map<string, string>
   export const HARMONY_UPSTREAM_SHARED_OVERRIDES: Map<string, string>
   export const HARMONY_TRANSPORT_PLATFORM_MODULES: Set<string>
+  export const HARMONY_BOOT_THEME_STYLE: string
+  export const HARMONY_BOOT_THEME_SCRIPT: string
+  export function renderHarmonyIndexHtml(args: {
+    entryFileName: string
+    scrollbarStyle: string
+  }): string
   export function collectCatalogKeyEvidence(
     metafile: { inputs: Record<string, unknown> },
     absWorkingDir: string

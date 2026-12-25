@@ -69,10 +69,19 @@ export class SystemBridge {
   constructor(context: common.UIAbilityContext, emitEvent: BridgeEventEmitter) {
     this.context = context;
     this.emitEvent = emitEvent;
-    this.lastSystemColorScheme =
-      context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
-        ? 'light'
-        : 'dark';
+    const savedPref = AppStorage.get<string>('orcaAppearancePreference');
+    if (savedPref === 'light' || savedPref === 'dark' || savedPref === 'system') {
+      this.systemPreferenceOverride = savedPref;
+    }
+    const savedSystemScheme = AppStorage.get<string>('orcaSystemColorScheme');
+    if (savedSystemScheme === 'light' || savedSystemScheme === 'dark') {
+      this.lastSystemColorScheme = savedSystemScheme;
+    } else {
+      this.lastSystemColorScheme =
+        context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+          ? 'light'
+          : 'dark';
+    }
   }
 
   private lastHapticAtMs: number = 0;
@@ -245,6 +254,11 @@ export class SystemBridge {
     AppStorage.setOrCreate('orcaColorScheme', effectiveScheme);
     if (this.mainWindow) {
       const isLight = effectiveScheme === 'light';
+      try {
+        this.mainWindow.setWindowBackgroundColor(isLight ? '#F6F6F6' : '#0A0A0A');
+      } catch {
+        // Ignore window background errors on unsupported window states
+      }
       const sysBarProps: window.SystemBarProperties = {
         statusBarColor: '#00000000',
         navigationBarColor: '#00000000',

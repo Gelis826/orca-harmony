@@ -116,8 +116,9 @@ export struct PrivacyConsentDialog {
         Divider()
           .color(this.isLight() ? '#E6E8EC' : '#2C2C2E')
           .strokeWidth(0.5)
+          .flexShrink(0)
 
-        // Scrollable content area (flexShrink so footer buttons always stay visible)
+        // Scrollable content area (definite height + layoutWeight for full legal docs prevents bottom clipping)
         Scroll() {
           if (this.activeDoc.length > 0) {
             Column({ space: 10 }) {
@@ -147,7 +148,7 @@ export struct PrivacyConsentDialog {
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%')
-            .padding({ left: 16, right: 16, top: 14, bottom: 14 })
+            .padding({ left: 16, right: 16, top: 14, bottom: 28 })
           } else {
             Column({ space: 10 }) {
               Text(
@@ -233,10 +234,11 @@ export struct PrivacyConsentDialog {
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%')
-            .padding({ left: 20, right: 20, top: 14, bottom: 14 })
+            .padding({ left: 20, right: 20, top: 14, bottom: 20 })
           }
         }
         .width('100%')
+        .layoutWeight(this.activeDoc.length > 0 ? 1 : 0)
         .flexShrink(1)
         .scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.Spring)
@@ -244,6 +246,7 @@ export struct PrivacyConsentDialog {
         Divider()
           .color(this.isLight() ? '#E6E8EC' : '#2C2C2E')
           .strokeWidth(0.5)
+          .flexShrink(0)
 
         // Footer action buttons (fixed, never clipped)
         Row({ space: 12 }) {
@@ -275,6 +278,7 @@ export struct PrivacyConsentDialog {
         .padding({ left: 20, right: 20, top: 14, bottom: 18 })
       }
       .width('100%')
+      .height(this.activeDoc.length > 0 ? '88%' : undefined)
       .constraintSize({ maxWidth: 440, maxHeight: '88%' })
       .backgroundColor(this.isLight() ? '#FFFFFF' : '#1C1C1E')
       .borderRadius(22)
@@ -288,6 +292,7 @@ export struct PrivacyConsentDialog {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(this.isLight() ? '#F2F3F5' : '#0B0B0D')
     .padding({
       left: 20,
       right: 20,

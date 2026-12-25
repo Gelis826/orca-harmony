@@ -1,4 +1,5 @@
 import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
@@ -12,6 +13,10 @@ import {
 
 const TAG = 'OrcaEntryAbility';
 const DOMAIN = 0x0000;
+const KV_PREF_NAME = 'orca_harmony_kv_store';
+const APPEARANCE_PREF_KEY = 'orca:appearance';
+const DARK_BOOT_BG_COLOR = '#0A0A0A';
+const LIGHT_BOOT_BG_COLOR = '#F6F6F6';
 const WINDOW_INSET_RESYNC_DELAY_MS = 150;
 const MEMORY_WARNING_THROTTLE_MS = 5000;
 
@@ -51,6 +56,44 @@ export default class EntryAbility extends UIAbility {
     return Math.max(1.0, Math.min(1.3, raw));
   }
 
+  private readSavedAppearancePref(): string {
+    try {
+      const store = preferences.getPreferencesSync(this.context, { name: KV_PREF_NAME });
+      if (!store.hasSync(APPEARANCE_PREF_KEY)) {
+        return 'system';
+      }
+      const raw = store.getSync(APPEARANCE_PREF_KEY, 'system');
+      const value = typeof raw === 'string' ? raw : String(raw);
+      return value === 'light' || value === 'dark' ? value : 'system';
+    } catch {
+      return 'system';
+    }
+  }
+
+  private resolveInitialColorScheme(): void {
+    const colorMode = this.context.config.colorMode;
+    const systemScheme =
+      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
+    const pref = this.readSavedAppearancePref();
+    if (pref === 'light') {
+      try {
+        this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT);
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'Initial setColorMode(LIGHT) failed: %{public}s', JSON.stringify(err));
+      }
+    } else if (pref === 'dark') {
+      try {
+        this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_DARK);
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'Initial setColorMode(DARK) failed: %{public}s', JSON.stringify(err));
+      }
+    }
+    const effectiveScheme = pref === 'system' ? systemScheme : pref;
+    AppStorage.setOrCreate(STORAGE_KEY_APPEARANCE_PREF, pref);
+    AppStorage.setOrCreate(STORAGE_KEY_SYSTEM_COLOR_SCHEME, systemScheme);
+    AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, effectiveScheme);
+  }
+
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onCreate');
     this.configureArkWebEngine();
@@ -63,12 +106,7 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate(STORAGE_KEY_KEYBOARD_HEIGHT, 0);
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'active');
 
-    const colorMode = this.context.config.colorMode;
-    const scheme =
-      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
-    AppStorage.setOrCreate(STORAGE_KEY_APPEARANCE_PREF, 'system');
-    AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, scheme);
-    AppStorage.setOrCreate(STORAGE_KEY_SYSTEM_COLOR_SCHEME, scheme);
+    this.resolveInitialColorScheme();
     AppStorage.setOrCreate(STORAGE_KEY_LOCALE_TAG, this.context.config.language ?? '');
     AppStorage.setOrCreate(
       STORAGE_KEY_FONT_SIZE_SCALE,
@@ -116,6 +154,18 @@ export default class EntryAbility extends UIAbility {
     this.layoutFullScreenActive = false;
     this.lastKnownFullscreenTopVp = 0;
 
+    // Paint the native window background synchronously BEFORE loadContent to eliminate white cold-start flashes.
+    const initialScheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
+    try {
+      const syncWin = windowStage.getMainWindowSync();
+      this.mainWindow = syncWin;
+      AppStorage.setOrCreate(STORAGE_KEY_MAIN_WINDOW, syncWin);
+      this.applyWindowBackgroundColor(syncWin, initialScheme);
+      this.applySystemBarColors(initialScheme);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'getMainWindowSync skipped: %{public}s', JSON.stringify(err));
+    }
+
     windowStage.getMainWindow().then((win: window.Window) => {
       this.mainWindow = win;
       AppStorage.setOrCreate(STORAGE_KEY_MAIN_WINDOW, win);
@@ -123,6 +173,7 @@ export default class EntryAbility extends UIAbility {
       // Apply immersive full-screen on full/split windows and standard decor on floating windows.
       this.syncWindowStatus(win, true);
       const scheme = (AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark');
+      this.applyWindowBackgroundColor(win, scheme);
       this.applySystemBarColors(scheme);
 
       win.on('avoidAreaChange', () => {
@@ -392,10 +443,20 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  private applyWindowBackgroundColor(win: window.Window, scheme: string): void {
+    const bgColor = scheme === 'light' ? LIGHT_BOOT_BG_COLOR : DARK_BOOT_BG_COLOR;
+    try {
+      win.setWindowBackgroundColor(bgColor);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setWindowBackgroundColor failed: %{public}s', JSON.stringify(err));
+    }
+  }
+
   private applySystemBarColors(scheme: string): void {
     if (!this.mainWindow) {
       return;
     }
+    this.applyWindowBackgroundColor(this.mainWindow, scheme);
     const isLight = scheme === 'light';
     const sysBarProps: window.SystemBarProperties = {
       statusBarColor: '#00000000',

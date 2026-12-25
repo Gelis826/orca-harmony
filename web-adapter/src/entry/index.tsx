@@ -122,10 +122,12 @@ function applyKeyboardCssVar(height: number): void {
 
 function paintDocumentScheme(): void {
   const colors = getMobilePalette()
+  const scheme = getMobileColorScheme()
   rootDoc.style.setProperty('--muted-foreground', colors.textMuted)
   rootDoc.style.setProperty('--foreground', colors.textPrimary)
   rootDoc.style.backgroundColor = colors.bgBase
-  rootDoc.style.colorScheme = getMobileColorScheme()
+  rootDoc.style.colorScheme = scheme
+  rootDoc.dataset.theme = scheme
 }
 
 void startMobileAppearance()

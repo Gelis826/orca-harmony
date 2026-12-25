@@ -1555,6 +1555,52 @@ function stripRepeatedBanner(metafile, outputFiles) {
   })
 }
 
+export const HARMONY_BOOT_THEME_STYLE =
+  '<style id="orca-boot-theme">' +
+  ':root,html,body,#root{color-scheme:dark light;background-color:#0a0a0a;color:#fafafa}' +
+  '@media (prefers-color-scheme: light){:root,html,body,#root{background-color:#ffffff;color:#0a0a0a}}' +
+  'html[data-theme="dark"],html[data-theme="dark"] body,html[data-theme="dark"] #root{color-scheme:dark;background-color:#0a0a0a;color:#fafafa}' +
+  'html[data-theme="light"],html[data-theme="light"] body,html[data-theme="light"] #root{color-scheme:light;background-color:#ffffff;color:#0a0a0a}' +
+  '</style>'
+
+// Zero-side-effect inline head script: reads saved `orca:appearance` via `kvGetSync` (never calls
+// `getInitialStateJson()`, which consumes initial deep links) and falls back to `prefers-color-scheme`.
+export const HARMONY_BOOT_THEME_SCRIPT =
+  '<script id="orca-boot-theme-init">(function(){try{' +
+  'var b=window.OrcaHarmonyBridge,p=null,s=null;' +
+  "if(b&&typeof b.kvGetSync==='function'){p=b.kvGetSync('orca:appearance')}" +
+  "else if(window.localStorage){p=localStorage.getItem('orca_kv::orca:appearance')}" +
+  "if(p==='dark'||p==='light'){s=p}" +
+  "else if(window.matchMedia){s=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}" +
+  "var dark=s!=='light',bg=dark?'#0a0a0a':'#ffffff',fg=dark?'#fafafa':'#0a0a0a',d=document.documentElement;" +
+  "d.dataset.theme=dark?'dark':'light';d.style.colorScheme=dark?'dark':'light';d.style.backgroundColor=bg;d.style.color=fg" +
+  '}catch(e){}})();</script>'
+
+export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
+  return (
+    '<!doctype html>\n' +
+    '<html lang="zh-CN" data-orca-scrollbars="sleek">\n' +
+    '<head>\n' +
+    '<meta charset="utf-8" />\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n' +
+    '<meta name="color-scheme" content="dark light" />\n' +
+    '<link rel="icon" href="data:," />\n' +
+    '<title>Orcea</title>\n' +
+    `${HARMONY_BOOT_THEME_STYLE}\n` +
+    `${HARMONY_BOOT_THEME_SCRIPT}\n` +
+    `${MOBILE_WEB_APP_ROOT_RESET}\n` +
+    `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
+    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}</style>\n' +
+    `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
+    '</head>\n' +
+    '<body>\n' +
+    '<div id="root"></div>\n' +
+    `<script type="module" src="/assets/${entryFileName}"></script>\n` +
+    '</body>\n' +
+    '</html>\n'
+  )
+}
+
 async function main() {
   assertUpstreamMappingIntegrity()
   const routes = await collectAllRoutes()
@@ -1640,24 +1686,7 @@ async function main() {
   }
 
   const scrollbarStyle = await readMobileWebScrollbarStyle(upstreamRoot)
-  const html =
-    '<!doctype html>\n' +
-    '<html lang="zh-CN" data-orca-scrollbars="sleek">\n' +
-    '<head>\n' +
-    '<meta charset="utf-8" />\n' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n' +
-    '<link rel="icon" href="data:," />\n' +
-    '<title>Orcea</title>\n' +
-    `${MOBILE_WEB_APP_ROOT_RESET}\n` +
-    `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
-    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}</style>\n' +
-    `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
-    '</head>\n' +
-    '<body>\n' +
-    '<div id="root"></div>\n' +
-    `<script type="module" src="/assets/${entryFileName}"></script>\n` +
-    '</body>\n' +
-    '</html>\n'
+  const html = renderHarmonyIndexHtml({ entryFileName, scrollbarStyle })
 
   await writeFile(join(outDir, 'index.html'), html, 'utf8')
 

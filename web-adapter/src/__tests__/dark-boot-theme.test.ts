@@ -1,0 +1,140 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  HARMONY_BOOT_THEME_SCRIPT,
+  HARMONY_BOOT_THEME_STYLE,
+  renderHarmonyIndexHtml
+} from '../../scripts/build-harmony-web.mjs'
+
+const projectRoot = resolve(import.meta.dirname, '../../..')
+
+function runBootScript(options: {
+  kvAppearance?: string | null
+  localStorageAppearance?: string | null
+  prefersLight?: boolean
+}) {
+  const match = /<script id="orca-boot-theme-init">([\s\S]*?)<\/script>/.exec(
+    HARMONY_BOOT_THEME_SCRIPT
+  )
+  expect(match?.[1]).toBeTruthy()
+  const code = match![1]
+
+  let getInitialStateCalled = false
+  const style: Record<string, string> = {}
+  const dataset: Record<string, string> = {}
+  const fakeDoc = {
+    documentElement: { style, dataset }
+  }
+  const fakeWindow: Record<string, unknown> = {
+    OrcaHarmonyBridge:
+      options.kvAppearance !== undefined
+        ? {
+            kvGetSync: (key: string) => (key === 'orca:appearance' ? options.kvAppearance : null),
+            getInitialStateJson: () => {
+              getInitialStateCalled = true
+              return '{}'
+            }
+          }
+        : undefined,
+    localStorage:
+      options.localStorageAppearance !== undefined
+        ? {
+            getItem: (key: string) =>
+              key === 'orca_kv::orca:appearance' ? options.localStorageAppearance : null
+          }
+        : undefined,
+    matchMedia:
+      options.prefersLight !== undefined
+        ? (q: string) => ({
+            matches: q.includes('light') ? Boolean(options.prefersLight) : !options.prefersLight
+          })
+        : undefined
+  }
+
+  const fn = new Function('window', 'document', 'localStorage', code)
+  fn(fakeWindow, fakeDoc, fakeWindow.localStorage)
+  return { style, dataset, getInitialStateCalled }
+}
+
+describe('dark-mode cold-start white-flash protection', () => {
+  it('renders color-scheme meta, dark-default boot CSS, and inline head init script in index.html', () => {
+    const html = renderHarmonyIndexHtml({
+      entryFileName: 'entry.js',
+      scrollbarStyle: '::-webkit-scrollbar{width:0}'
+    })
+
+    expect(html).toContain('<meta name="color-scheme" content="dark light" />')
+    expect(html).toContain(HARMONY_BOOT_THEME_STYLE)
+    expect(html).toContain(HARMONY_BOOT_THEME_SCRIPT)
+    expect(html).toContain('background-color:#0a0a0a')
+    expect(html).toContain('@media (prefers-color-scheme: light)')
+    expect(html).toContain('html[data-theme="dark"]')
+    expect(html).toContain('html[data-theme="light"]')
+    // Boot theme style & script must appear before the module script in <head>
+    const headEnd = html.indexOf('</head>')
+    const modulePos = html.indexOf('<script type="module"')
+    expect(html.indexOf('id="orca-boot-theme"')).toBeLessThan(headEnd)
+    expect(html.indexOf('id="orca-boot-theme-init"')).toBeLessThan(headEnd)
+    expect(headEnd).toBeLessThan(modulePos)
+  })
+
+  it('inline boot script honors saved appearance without calling destructive getInitialStateJson()', () => {
+    const savedDarkInLightSystem = runBootScript({ kvAppearance: 'dark', prefersLight: true })
+    expect(savedDarkInLightSystem.dataset.theme).toBe('dark')
+    expect(savedDarkInLightSystem.style.backgroundColor).toBe('#0a0a0a')
+    expect(savedDarkInLightSystem.getInitialStateCalled).toBe(false)
+
+    const savedLightInDarkSystem = runBootScript({ kvAppearance: 'light', prefersLight: false })
+    expect(savedLightInDarkSystem.dataset.theme).toBe('light')
+    expect(savedLightInDarkSystem.style.backgroundColor).toBe('#ffffff')
+    expect(savedLightInDarkSystem.getInitialStateCalled).toBe(false)
+
+    const systemDark = runBootScript({ kvAppearance: 'system', prefersLight: false })
+    expect(systemDark.dataset.theme).toBe('dark')
+    expect(systemDark.style.backgroundColor).toBe('#0a0a0a')
+    expect(systemDark.getInitialStateCalled).toBe(false)
+
+    const defaultFallbackDark = runBootScript({ kvAppearance: null })
+    expect(defaultFallbackDark.dataset.theme).toBe('dark')
+    expect(defaultFallbackDark.style.backgroundColor).toBe('#0a0a0a')
+  })
+
+  it('keeps dark start_window_background in both base and dark resources', () => {
+    const baseColor = JSON.parse(
+      readFileSync(
+        resolve(projectRoot, 'harmony-app/entry/src/main/resources/base/element/color.json'),
+        'utf8'
+      )
+    ) as { color: Array<{ name: string; value: string }> }
+    const darkColor = JSON.parse(
+      readFileSync(
+        resolve(projectRoot, 'harmony-app/entry/src/main/resources/dark/element/color.json'),
+        'utf8'
+      )
+    ) as { color: Array<{ name: string; value: string }> }
+
+    expect(baseColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#0A0A0A')
+    expect(darkColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#0A0A0A')
+  })
+
+  it('uses definite height + layoutWeight(1) in LegalDocumentSheet to avoid bottom scroll clipping', () => {
+    const sheet = readFileSync(
+      resolve(projectRoot, 'harmony-app/entry/src/main/ets/components/LegalDocumentSheet.ets'),
+      'utf8'
+    )
+    expect(sheet).toContain('.layoutWeight(1)')
+    expect(sheet).toContain(".height('86%')")
+    expect(sheet).toContain('padding({ bottom: Math.max(this.safeBottomVp, 8) })')
+    expect(sheet).toContain('bottom: 32')
+    expect(sheet).toContain('EdgeEffect.Spring')
+
+    const dialog = readFileSync(
+      resolve(projectRoot, 'harmony-app/entry/src/main/ets/components/PrivacyConsentDialog.ets'),
+      'utf8'
+    )
+    expect(dialog).toContain('.layoutWeight(this.activeDoc.length > 0 ? 1 : 0)')
+    expect(dialog).toContain(".height(this.activeDoc.length > 0 ? '88%' : undefined)")
+    expect(dialog).toContain('EdgeEffect.Spring')
+  })
+})

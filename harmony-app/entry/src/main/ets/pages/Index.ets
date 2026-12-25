@@ -136,7 +136,7 @@ struct Index {
     '{"visible":false,"kind":"text"}';
   @StorageProp(STORAGE_KEY_LEGAL_DOC) @Watch('onLegalDocChanged') legalDocJson: string =
     '{"visible":false,"docType":"privacy"}';
-  @StorageProp(STORAGE_KEY_SPLASH_VISIBLE) splashVisible: boolean = true;
+  @StorageProp(STORAGE_KEY_SPLASH_VISIBLE) @Watch('onSplashVisibleChanged') splashVisible: boolean = true;
   @StorageProp(STORAGE_KEY_FONT_SIZE_SCALE) fontSizeScale: number = 1.0;
   @State safeTopVp: number = 0;
   @State safeBottomVp: number = 0;
@@ -158,11 +158,21 @@ struct Index {
   @State renderFailureTitle: string = '页面渲染异常已暂停';
   @State renderFailureMessage: string = '渲染进程连续重启多次，请点击下方按钮重新加载 Orcea。';
 
-  private startSplashSafetyTimer(): void {
+  private clearSplashSafetyTimer(): void {
     if (this.splashSafetyTimer !== -1) {
       clearTimeout(this.splashSafetyTimer);
       this.splashSafetyTimer = -1;
     }
+  }
+
+  private onSplashVisibleChanged(): void {
+    if (!this.splashVisible) {
+      this.clearSplashSafetyTimer();
+    }
+  }
+
+  private startSplashSafetyTimer(): void {
+    this.clearSplashSafetyTimer();
     this.splashSafetyTimer = setTimeout(() => {
       this.splashSafetyTimer = -1;
       AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, false);
@@ -1159,6 +1169,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#111111')
+    .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
   }
 }
