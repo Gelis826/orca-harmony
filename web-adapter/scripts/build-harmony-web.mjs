@@ -43,11 +43,46 @@ const {
   ROUTE_ENTRY_NAMESPACE,
   entryStaticClosure,
   isScriptOutput,
-  lazyModulesToAnchor,
   sharedModulesToMerge
 } = await import(
   '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-chunk-grouping.mjs'
 )
+
+// Retained locally for esbuild chunk anchoring after upstream v0.0.83 migrated its helper
+// to rolldown's `chunksToAbsorb`.
+function lazyModulesToAnchor(metafile, entryOutputPath) {
+  const { outputs } = metafile
+  const boot = entryStaticClosure(metafile, entryOutputPath)
+  const bootLoadsLazily = new Set(
+    [...boot].flatMap((path) =>
+      outputs[path].imports
+        .filter(({ kind }) => kind === 'dynamic-import')
+        .map(({ path: imported }) => imported)
+    )
+  )
+  const sharesBootModules = ({ imports }) =>
+    imports.some(
+      ({ kind, path }) =>
+        kind === 'import-statement' &&
+        boot.has(path) &&
+        Object.keys(outputs[path].inputs).length > 0
+    )
+  return new Map(
+    Object.entries(outputs)
+      .filter(
+        ([path, output]) =>
+          output.entryPoint &&
+          !boot.has(path) &&
+          !bootLoadsLazily.has(path) &&
+          sharesBootModules(output)
+      )
+      .map(([, output]) => {
+        const direct = resolve(mobileDir, output.entryPoint)
+        const target = existsSync(direct) ? direct : resolve(mobileRealDir, output.entryPoint)
+        return [realpathSync(target), output.exports]
+      })
+  )
+}
 
 // Inline locale-catalog scoping (mirrors upstream mobile-web-locale-catalog-scope.mjs without
 // pulling root `typescript-api` from orca-upstream/node_modules).
@@ -288,7 +323,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/worktree/execution-hosts/direct-pairing-installations-read',
   'src/query/orca-query-provider',
   'src/bots/shared-agents/use-shared-agent-views',
-  'src/bots/kept-server-bot-store',
+  'src/bots/hosts/kept-server-bot-store',
   'src/browser/screencast/browser-screencast-request',
   'src/browser/screencast/use-browser-binary-screencast-grant',
   'src/files/preview/documents/use-html-preview-link-grant',
@@ -1085,6 +1120,7 @@ function createBuildOptions(
       'expo-splash-screen': resolve(adapterDir, 'src/shims/expo-splash-screen.ts'),
       'expo-status-bar': resolve(adapterDir, 'src/shims/expo-status-bar.tsx'),
       'expo-task-manager': resolve(adapterDir, 'src/shims/expo-task-manager.ts'),
+      'expo-web-browser': resolve(adapterDir, 'src/shims/expo-web-browser.ts'),
       '@orca/expo-two-way-audio': resolve(adapterDir, 'src/shims/expo-two-way-audio.ts'),
       'react-native-webview': resolve(adapterDir, 'src/shims/react-native-webview.tsx'),
       '@orca-upstream-bottom-search-bar': resolve(

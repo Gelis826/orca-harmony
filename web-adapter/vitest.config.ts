@@ -161,10 +161,15 @@ export default defineConfig({
       'expo-file-system': resolve(adapterDir, 'src/shims/expo-file-system.ts'),
       'expo-image-picker': resolve(adapterDir, 'src/shims/expo-image-picker.ts'),
       'expo-document-picker': resolve(adapterDir, 'src/shims/expo-document-picker.ts'),
+      'expo-web-browser': resolve(adapterDir, 'src/shims/expo-web-browser.ts'),
       '@orca/expo-two-way-audio': resolve(adapterDir, 'src/shims/expo-two-way-audio.ts'),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
+      ),
+      '@orca-upstream-host-stack-route-match': resolve(
+        mobileDir,
+        'src/navigation/host-stack-route-match.ts'
       ),
       '@orca-upstream-host-client-hooks': resolve(
         mobileDir,

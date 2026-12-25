@@ -12,6 +12,9 @@ export type SoftKeyboardState = { readonly height: number; readonly visible: boo
 
 const CLOSED: SoftKeyboardState = { height: 0, visible: false }
 
+/** No-op on HarmonyOS ArkWeb: interactive iOS keyboard drag suppression does not apply. */
+export function setInteractiveKeyboardDragActive(_active: boolean): void {}
+
 export function useSoftKeyboard(): SoftKeyboardState {
   const [keyboard, setKeyboard] = useState<SoftKeyboardState>(() => {
     const h = currentSoftKeyboardHeight()

@@ -84,6 +84,21 @@ declare module '@orca-upstream-host-stack-navigation' {
   ): PendingHostStackNavigation
 }
 
+declare module '@orca-upstream-host-stack-route-match' {
+  import type {
+    HostStackNavigationRoute,
+    HostStackRouteTarget
+  } from '@orca-upstream-host-stack-navigation'
+  export function isSameScreen(
+    focused: HostStackNavigationRoute,
+    target: HostStackRouteTarget
+  ): boolean
+  export function inPlaceParams(
+    focused: HostStackNavigationRoute,
+    target: HostStackRouteTarget
+  ): Record<string, string>
+}
+
 declare module '@orca-upstream-page-device-store' {
   export type PageDeviceStoreTable = 'cache' | 'draft'
   export type PageDeviceStoreWriteOp = { key: string; value: string | null }

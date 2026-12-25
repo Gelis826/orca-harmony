@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dev.orca.hm",
     "vendor": "stably",
-    "versionCode": 8202,
-    "versionName": "0.0.82.2",
+    "versionCode": 8301,
+    "versionName": "0.0.83.1",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
