@@ -5,6 +5,50 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.83-hm.1 (2026-12-25)
+
+### 中文更新说明
+- **全新应用图标**：
+  - 上线全天候「曜黑冰晶」100% 原创 HarmonyOS 7 液态玻璃双虎鲸应用图标（覆盖 `layered_image` 浅色/深色分层图标、`startIcon` 启动图标及 `docs/assets/icon-1024x1024.png`，共 13 项 PNG 资源）。
+- **上游同步（`v0.0.83` / `532b29253e`）**：
+  - 版本号升至 `0.0.83.1`（`versionCode: 8301` / `b8301`），`oh-package.json5` 同步至 `0.0.83-hm.1`；
+  - 新增 `expo-web-browser` 鸿蒙适配 shim，在 `harmony-keyboard-occlusion` 中补充 `setInteractiveKeyboardDragActive` 空操作实现；
+  - 更新 `FORCE_NATIVE_OVER_WEB` 中 `kept-server-bot-store` 路径至 `src/bots/hosts/kept-server-bot-store`；
+  - 在上游迁移至 rolldown `chunksToAbsorb` 后，于 `build-harmony-web.mjs` 本地保留 esbuild `lazyModulesToAnchor` 辅助函数。
+- **Orcea 品牌与上架合规改造（零修改 `orca-upstream/`）**：
+  - 将 `app.json5` 的 `vendor` 更新为 `gelis`，新增集中品牌与合规配置 `AppBrandConfig.ets`（含 `APP_ICP_FILING_NO` 备案号预留位，留空自动隐藏）；
+  - 重构「关于」页面并保留 `Lovecast Inc.` MIT 协议署名，新增双语原生法律文档弹窗 `LegalDocumentSheet` 并升级首启合规弹窗 `PrivacyConsentDialog`；
+  - 完成 Settings、Onboarding、Notifications、ProtocolBlockScreen 的品牌文案、本地化与链接更新；
+  - 切断移动端诊断反馈向 `orca.dev/v1/feedback` 的 POST 上报；
+  - 新增 `docs/agc-release/` 静态合规网页（`privacy-policy.html`、`user-agreement.html`）。
+- **界面与夜间体验修复**：
+  - 完成 5 层深色冷启动防白闪改造（在 StartWindow / MainWindow / `Index.ets` / ArkWeb / `index.html` 全链路统一 `#0A0A0A` 深色默认底色与同步主题初始化）；
+  - 修复 `LegalDocumentSheet` 与 `PrivacyConsentDialog` 法律文档弹窗底部滚动遮挡问题（固定弹窗高度、`layoutWeight(1)` 滚动容器及底部安全区外置留白）；
+  - 修复 Settings 中文文案作用域裁剪遗漏问题（将 `web-adapter/src/shims` 纳入 locale catalog 扫描范围）；
+  - 为「关于」页法律条款行补充右侧指示箭头（chevron）。
+
+### English What's Changed
+- **New App Icon**:
+  - Shipped the all-weather "Obsidian Ice Crystal" (曜黑冰晶) 100% original HarmonyOS 7 liquid-glass double-orca icon (13 PNG assets covering base/dark `layered_image`, `startIcon`, and `docs/assets/icon-1024x1024.png`).
+- **Upstream Sync (`v0.0.83` / `532b29253e`)**:
+  - Bumped app version to `0.0.83.1` (`versionCode: 8301` / `b8301`) and `oh-package.json5` to `0.0.83-hm.1`;
+  - Added `expo-web-browser` shim and `setInteractiveKeyboardDragActive` no-op in `harmony-keyboard-occlusion`;
+  - Updated `kept-server-bot-store` path in `FORCE_NATIVE_OVER_WEB` to `src/bots/hosts/kept-server-bot-store`;
+  - Retained the local esbuild `lazyModulesToAnchor` helper in `build-harmony-web.mjs` after upstream migrated to rolldown's `chunksToAbsorb`.
+- **Orcea Branding & AGC Compliance (zero edits to `orca-upstream/`)**:
+  - Set `app.json5` `vendor` to `gelis` and introduced centralized `AppBrandConfig.ets` with an `APP_ICP_FILING_NO` placeholder (hidden while empty);
+  - Redesigned the About screen with `Lovecast Inc.` MIT attribution, added bilingual native `LegalDocumentSheet`, and upgraded `PrivacyConsentDialog`;
+  - Updated localization and links across Settings, Onboarding, Notifications, and ProtocolBlockScreen;
+  - Disconnected diagnostic feedback POST requests from `orca.dev/v1/feedback`;
+  - Added static legal HTML pages under `docs/agc-release/` (`privacy-policy.html`, `user-agreement.html`).
+- **UI & Night Experience Fixes**:
+  - Eliminated dark-mode cold-start white flash across all 5 layers (`#0A0A0A` across StartWindow, MainWindow, `Index.ets`, ArkWeb, and `index.html` with synchronous theme init);
+  - Fixed bottom scroll occlusion in `LegalDocumentSheet` and `PrivacyConsentDialog` (definite sheet height, `layoutWeight(1)` `Scroll`, and outer safe-bottom padding);
+  - Fixed Settings Chinese locale scoping by scanning `web-adapter/src/shims` in the locale catalog scope pass;
+  - Added trailing chevrons to legal document rows on the About screen.
+
+---
+
 ## v0.0.82-hm.2
 
 ### 中文更新说明
