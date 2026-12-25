@@ -11,12 +11,16 @@ import {
   ErrorPayload,
   InitialStatePayload,
   KeyboardHeightPayload,
+  LegalDocumentSheetStatePayload,
   LocaleChangePayload,
   MemoryWarningPayload,
   NetworkStatePayload,
+  OkPayload,
   SafeAreaInsetsPayload,
   SandboxMediaEntry
 } from './BridgeTypes';
+import { APP_ICP_FILING_NO } from '../constants/AppBrandConfig';
+import { normalizeLegalDocumentKind } from '../model/LegalDocuments';
 import { MediaBridge } from './MediaBridge';
 import { NotificationBridge } from './NotificationBridge';
 import { ScanBridge } from './ScanBridge';
@@ -32,6 +36,7 @@ const FALLBACK_APP_VERSION = '0.0.83.1';
 const FALLBACK_BUILD_NUMBER = '8301';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
 export const STORAGE_KEY_SPLASH_VISIBLE = 'orca_splash_visible';
+export const STORAGE_KEY_LEGAL_DOC = 'orca_legal_doc_sheet_json';
 
 interface WriteTextParams {
   text?: string;
@@ -100,6 +105,10 @@ interface AudioRecordingParams {
 
 interface OpenUrlParams {
   url?: string;
+}
+
+interface OpenLegalDocumentParams {
+  docType?: string;
 }
 
 interface RelayResolveParams {
@@ -472,7 +481,8 @@ export class OrcaHarmonyBridge {
       networkState: initialNet,
       filesDir: this.storageBridge.getFilesDirUri(),
       cacheDir: this.storageBridge.getCacheDirUri(),
-      nativeBottomInset: this.nativeBottomInset
+      nativeBottomInset: this.nativeBottomInset,
+      icpFilingNo: APP_ICP_FILING_NO
     };
     return JSON.stringify(state);
   }
@@ -779,6 +789,17 @@ export class OrcaHarmonyBridge {
     }
     if (method === 'system.moveToBackground') {
       return JSON.stringify(await this.systemBridge.moveToBackground());
+    }
+    if (method === 'system.openLegalDocument') {
+      const p = JSON.parse(paramsJson || '{}') as OpenLegalDocumentParams;
+      const docType = normalizeLegalDocumentKind(p.docType ?? 'privacy');
+      const payload: LegalDocumentSheetStatePayload = {
+        visible: true,
+        docType: docType
+      };
+      AppStorage.setOrCreate(STORAGE_KEY_LEGAL_DOC, JSON.stringify(payload));
+      const res: OkPayload = { ok: true };
+      return JSON.stringify(res);
     }
     if (method === 'network.getState') {
       return JSON.stringify(await this.systemBridge.getNetworkState());

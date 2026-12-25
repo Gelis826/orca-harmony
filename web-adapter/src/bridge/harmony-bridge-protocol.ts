@@ -54,6 +54,7 @@ export interface HarmonyInitialState {
   filesDir: string
   cacheDir: string
   nativeBottomInset?: number
+  icpFilingNo?: string
 }
 
 export type HarmonyHapticKind =
@@ -226,6 +227,10 @@ export interface HarmonyAsyncMethodMap {
   }
   'system.moveToBackground': {
     params: Record<string, never>
+    result: { ok: boolean }
+  }
+  'system.openLegalDocument': {
+    params: { docType: 'privacy' | 'terms' | 'licenses' }
     result: { ok: boolean }
   }
   'network.getState': {

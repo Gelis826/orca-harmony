@@ -881,15 +881,14 @@ export class SystemBridge {
       throw new Error('Rejected disallowed cloudFetch URL');
     }
     const hostLower = parsed.hostname.toLowerCase();
-    const isOrcaFeedback =
-      hostLower === 'orca.dev' &&
-      parsed.pathname === '/v1/feedback' &&
-      parsed.search.length === 0;
+    // Note: orca.dev/v1/feedback is intentionally excluded so HarmonyOS diagnostics/crash reports
+    // are never silently forwarded to upstream Stably AI servers.
     const isSharedAgentMessages =
+      hostLower.length > 0 &&
       parsed.pathname.includes('/shares/') &&
       parsed.pathname.endsWith('/messages') &&
       parsed.search.length === 0;
-    if (!isOrcaFeedback && !isSharedAgentMessages) {
+    if (!isSharedAgentMessages) {
       throw new Error('Rejected cloudFetch URL outside allowlisted endpoints');
     }
     return parsed.href;

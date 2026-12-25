@@ -208,6 +208,15 @@ export default defineConfig({
         'src/shared/connector-share-contract.ts'
       ),
       '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
+      'lucide-react-native': resolve(mobileDir, 'node_modules/lucide-react-native'),
+      'react-native-svg': resolve(
+        mobileDir,
+        'node_modules/react-native-svg/lib/module/elements.web.js'
+      ),
+      'react-native-safe-area-context': resolve(
+        mobileDir,
+        'node_modules/react-native-safe-area-context'
+      ),
       zod: resolve(mobileDir, 'node_modules/zod'),
       tweetnacl: resolve(mobileDir, 'node_modules/tweetnacl'),
       fflate: resolve(mobileDir, 'node_modules/fflate'),

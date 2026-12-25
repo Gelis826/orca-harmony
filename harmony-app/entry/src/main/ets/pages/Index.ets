@@ -8,6 +8,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   AppResumeSignalPayload,
   BottomTabBarStatePayload,
+  LegalDocumentSheetStatePayload,
   MemoryWarningSignalPayload,
   PastePromptStatePayload,
   SafeAreaInsetsPayload
@@ -16,11 +17,14 @@ import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
 import {
   OrcaHarmonyBridge,
   STORAGE_KEY_BOTTOM_TAB_BAR,
+  STORAGE_KEY_LEGAL_DOC,
   STORAGE_KEY_SPLASH_VISIBLE
 } from '../bridge/OrcaHarmonyBridge';
 import { ImmersiveTabBar } from '../components/ImmersiveTabBar';
+import { LegalDocumentSheet } from '../components/LegalDocumentSheet';
 import { PastePromptSheet } from '../components/PastePromptSheet';
 import { PrivacyConsentDialog } from '../components/PrivacyConsentDialog';
+import { LegalDocumentKind, normalizeLegalDocumentKind } from '../model/LegalDocuments';
 import {
   STORAGE_KEY_APP_STATE,
   STORAGE_KEY_COLOR_SCHEME,
@@ -41,6 +45,7 @@ const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
 const RAWFILE_WEB_PREFIX = 'web/';
 const ENTRY_JS_PATH = 'assets/entry.js';
 const SANDBOX_MEDIA_PREFIX = '__sandbox-media/';
+const ORCEA_ICON_PATH = '__orcea-icon.png';
 const CHAT_VISUAL_FRAME_PATH = 'chat-visual-frame';
 const CHAT_VISUAL_FRAME_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline' data: blob:; font-src data: blob:; img-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; media-src 'none'; manifest-src 'none'; form-action 'none'; base-uri about:";
@@ -129,6 +134,8 @@ struct Index {
     '{"visible":false,"colorScheme":"dark","tabs":[]}';
   @StorageProp(STORAGE_KEY_PASTE_PROMPT) @Watch('onPastePromptChanged') pastePromptJson: string =
     '{"visible":false,"kind":"text"}';
+  @StorageProp(STORAGE_KEY_LEGAL_DOC) @Watch('onLegalDocChanged') legalDocJson: string =
+    '{"visible":false,"docType":"privacy"}';
   @StorageProp(STORAGE_KEY_SPLASH_VISIBLE) splashVisible: boolean = true;
   @StorageProp(STORAGE_KEY_FONT_SIZE_SCALE) fontSizeScale: number = 1.0;
   @State safeTopVp: number = 0;
@@ -143,6 +150,8 @@ struct Index {
     visible: false,
     kind: 'text'
   };
+  @State legalDocVisible: boolean = false;
+  @State legalDocKind: LegalDocumentKind = 'privacy';
   @State privacyAccepted: boolean = false;
   @State storageReady: boolean = false;
   @State renderRecoveryFailed: boolean = false;
@@ -672,6 +681,26 @@ struct Index {
     }
   }
 
+  onLegalDocChanged(): void {
+    try {
+      const parsed = JSON.parse(this.legalDocJson) as LegalDocumentSheetStatePayload;
+      if (parsed) {
+        this.legalDocVisible = Boolean(parsed.visible);
+        this.legalDocKind = normalizeLegalDocumentKind(parsed.docType ?? 'privacy');
+      }
+    } catch {
+      // Ignore malformed legal doc state JSON
+    }
+  }
+
+  private closeLegalDocSheet(): void {
+    this.legalDocVisible = false;
+    AppStorage.setOrCreate(
+      STORAGE_KEY_LEGAL_DOC,
+      JSON.stringify({ visible: false, docType: this.legalDocKind } as LegalDocumentSheetStatePayload)
+    );
+  }
+
   private isAtRootRoute(): boolean {
     try {
       const currentUrl = this.webController.getUrl();
@@ -697,6 +726,10 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.legalDocVisible) {
+      this.closeLegalDocSheet();
+      return true;
+    }
     if (this.pastePrompt.visible) {
       this.bridge?.resolvePasteAuthorization(false);
       return true;
@@ -802,6 +835,28 @@ struct Index {
       }
     }
 
+    // Serve the native 「曜黑冰晶」 icon directly from app.media.startIcon (zero duplication).
+    if (pathPart === ORCEA_ICON_PATH) {
+      try {
+        const iconBytes: Uint8Array = this.abilityContext.resourceManager.getMediaContentSync(
+          $r('app.media.startIcon').id
+        );
+        const iconResp = new WebResourceResponse();
+        iconResp.setResponseHeader([
+          { headerKey: 'Cache-Control', headerValue: 'public, max-age=31536000, immutable' },
+          { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }
+        ]);
+        iconResp.setResponseData(iconBytes.buffer);
+        iconResp.setResponseMimeType('image/png');
+        iconResp.setResponseCode(200);
+        iconResp.setReasonMessage('OK');
+        iconResp.setResponseIsReady(true);
+        return iconResp;
+      } catch (iconErr) {
+        hilog.warn(DOMAIN, TAG, 'Failed serving Orcea icon: %{public}s', JSON.stringify(iconErr));
+      }
+    }
+
     // Serve interactive `::orca-visual` subframe host document behind strict opaque-origin CSP.
     if (pathPart === CHAT_VISUAL_FRAME_PATH) {
       try {
@@ -884,6 +939,7 @@ struct Index {
       if (!this.privacyAccepted) {
         PrivacyConsentDialog({
           colorScheme: this.colorScheme,
+          localeTag: this.localeTag,
           safeTopVp: this.safeTopVp,
           safeBottomVp: this.safeBottomVp,
           onAccept: () => {
@@ -1083,6 +1139,19 @@ struct Index {
             },
             onCancel: () => {
               this.bridge?.resolvePasteAuthorization(false);
+            }
+          })
+        }
+
+        if (this.legalDocVisible) {
+          LegalDocumentSheet({
+            docKind: this.legalDocKind,
+            colorScheme: this.colorScheme,
+            localeTag: this.localeTag,
+            safeTopVp: this.safeTopVp,
+            safeBottomVp: this.safeBottomVp,
+            onClose: () => {
+              this.closeLegalDocSheet();
             }
           })
         }

@@ -142,17 +142,48 @@ function scopeLocaleCatalog(catalog, keep, prefix = '') {
   return scoped
 }
 
+const HARMONY_I18N_OVERRIDES_PATH = resolve(adapterDir, 'src/brand/harmony-i18n-overrides.json')
+const HARMONY_I18N_OVERRIDES = existsSync(HARMONY_I18N_OVERRIDES_PATH)
+  ? JSON.parse(readFileSync(HARMONY_I18N_OVERRIDES_PATH, 'utf8'))
+  : {}
+
+function deepMergeCatalog(target, overlay) {
+  if (!overlay || typeof overlay !== 'object') {
+    return target
+  }
+  const out = { ...target }
+  for (const [key, value] of Object.entries(overlay)) {
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      const existing = out[key]
+      out[key] = deepMergeCatalog(
+        typeof existing === 'object' && existing !== null && !Array.isArray(existing)
+          ? existing
+          : {},
+        value
+      )
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
 function localeCatalogScopePlugin(catalogDir, keep) {
   return {
     name: 'orca-locale-catalog-scope',
     setup(build) {
       const dirs = new Set([catalogDir, realpathSync(catalogDir)])
       build.onLoad({ filter: /[\\/]locales[\\/][^\\/]+\.json$/ }, async ({ path }) => {
-        if (!dirs.has(dirname(path)) || basename(path) === 'en.json') {
+        const fileName = basename(path)
+        if (!dirs.has(dirname(path)) || fileName === 'en.json') {
           return undefined
         }
+        const localeKey = fileName.replace(/\.json$/, '')
         const catalog = JSON.parse(await readFile(path, 'utf8'))
-        return { contents: JSON.stringify(scopeLocaleCatalog(catalog, keep)), loader: 'json' }
+        const scoped = scopeLocaleCatalog(catalog, keep)
+        const overlay = HARMONY_I18N_OVERRIDES[localeKey]
+        const merged = overlay ? deepMergeCatalog(scoped, overlay) : scoped
+        return { contents: JSON.stringify(merged), loader: 'json' }
       })
     }
   }
@@ -241,9 +272,10 @@ async function collectAllRoutes() {
           .map((ext) => `${stem}${ext}`)
           .find((candidate) => fileSet.has(candidate))
         const selected =
-          webCandidate && shouldUseWebRouteSibling(rel)
+          HARMONY_ROUTE_OVERRIDES.get(`./${rel}`) ??
+          (webCandidate && shouldUseWebRouteSibling(rel)
             ? join(dir, webCandidate)
-            : fullPath
+            : fullPath)
         routes.push({
           key: `./${rel}`,
           module: selected,
@@ -349,8 +381,32 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/app-update/use-wall-app-update'
 ])
 
+// Route-level files replaced directly inside the generated route manifest.
+export const HARMONY_ROUTE_OVERRIDES = new Map([
+  [
+    './mobile-onboarding.tsx',
+    resolve(adapterDir, 'src/shims/harmony-mobile-onboarding-route.tsx')
+  ]
+])
+
 // Specific upstream source modules replaced by our HarmonyOS bridge shims
 export const HARMONY_SOURCE_OVERRIDES = new Map([
+  [
+    'src/settings/about-screen',
+    resolve(adapterDir, 'src/shims/harmony-about-screen.tsx')
+  ],
+  [
+    'src/settings/mobile-settings-menu-items',
+    resolve(adapterDir, 'src/shims/harmony-settings-menu-items.ts')
+  ],
+  [
+    'src/onboarding/NotificationOnboardingPreview',
+    resolve(adapterDir, 'src/shims/harmony-notification-onboarding-preview.tsx')
+  ],
+  [
+    'src/components/host-connection/ProtocolBlockScreen',
+    resolve(adapterDir, 'src/shims/harmony-protocol-block-screen.tsx')
+  ],
   [
     'src/navigation/use-open-host-stack-route',
     resolve(adapterDir, 'src/shims/harmony-open-host-stack-route.ts')
@@ -565,6 +621,15 @@ function assertUpstreamMappingIntegrity() {
   for (const stem of FORCE_NATIVE_OVER_WEB) {
     if (!resolveNativeFileNoWeb(resolve(mobileDir, stem))) {
       missing.push(`FORCE_NATIVE_OVER_WEB missing native file: orca-upstream/mobile/${stem}.ts(x)`)
+    }
+  }
+  for (const [routeKey, shimPath] of HARMONY_ROUTE_OVERRIDES.entries()) {
+    const upstreamTarget = resolve(mobileAppDir, routeKey.replace(/^\.\//, ''))
+    if (!existsSync(upstreamTarget)) {
+      missing.push(`HARMONY_ROUTE_OVERRIDES missing upstream route: orca-upstream/mobile/app/${routeKey}`)
+    }
+    if (!existsSync(shimPath)) {
+      missing.push(`HARMONY_ROUTE_OVERRIDES missing local shim: ${shimPath}`)
     }
   }
   for (const [stem, shimPath] of HARMONY_SOURCE_OVERRIDES.entries()) {
@@ -1175,6 +1240,30 @@ function createBuildOptions(
         upstreamRoot,
         'src/shared/connector-share-contract.ts'
       ),
+      '@orca-upstream-host-update-notice': resolve(
+        mobileDir,
+        'src/host-update-notice/HostUpdateNotice.tsx'
+      ),
+      '@orca-upstream-host-route-exit': resolve(
+        mobileDir,
+        'src/host-route-exit.ts'
+      ),
+      '@orca-upstream-route-handoff': resolve(
+        mobileDir,
+        'src/navigation/route-handoff.ts'
+      ),
+      '@orca-upstream-push-registration': resolve(
+        mobileDir,
+        'src/notifications/push-registration.ts'
+      ),
+      '@orca-upstream-notification-permissions': resolve(
+        mobileDir,
+        'src/notifications/delivery-policy/notification-permissions.ts'
+      ),
+      '@orca-upstream-session-view-preferences': resolve(
+        mobileDir,
+        'src/storage/session-view-preferences.ts'
+      ),
       '@rnw-modal-original': resolve(
         mobileNodeModules,
         'react-native-web/dist/exports/Modal/index.js'
@@ -1309,6 +1398,11 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-keyboard-close-blur.ts',
     'web-adapter/src/shims/harmony-mobile-feedback-post.ts',
     'web-adapter/src/shims/harmony-phone-shared-agent-cloud.ts',
+    'web-adapter/src/shims/harmony-about-screen.tsx',
+    'web-adapter/src/shims/harmony-settings-menu-items.ts',
+    'web-adapter/src/shims/harmony-notification-onboarding-preview.tsx',
+    'web-adapter/src/shims/harmony-mobile-onboarding-route.tsx',
+    'web-adapter/src/shims/harmony-protocol-block-screen.tsx',
     'web-adapter/src/shims/harmony-side-safe-area.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
@@ -1329,6 +1423,11 @@ function assertCoreShimInjection(metafile) {
     'src/platform/text-selection/inline-text-selection.ts',
     'src/platform/keyboard/keyboard-close-blur.ts',
     'src/session/native-chat/visual/use-mobile-native-chat-visual-frame-grant.ts',
+    'src/settings/about-screen.tsx',
+    'src/settings/mobile-settings-menu-items.ts',
+    'src/onboarding/NotificationOnboardingPreview.tsx',
+    'src/components/host-connection/ProtocolBlockScreen.tsx',
+    'app/mobile-onboarding.tsx',
     'react-native-web/dist/exports/Linking/index.js',
     'react-native-web/dist/exports/Alert/index.js',
     'react-native-web/dist/exports/KeyboardAvoidingView/index.js',

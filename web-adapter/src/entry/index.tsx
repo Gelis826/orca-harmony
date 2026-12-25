@@ -16,7 +16,11 @@ import {
 } from '../../../orca-upstream/mobile/src/theme/mobile-theme'
 import { startMobileAppearance } from '../shims/harmony-mobile-appearance'
 import { startHarmonyAppStateBridge } from '../shims/harmony-app-state'
-import { subscribeMobileUiLanguage } from '../../../orca-upstream/mobile/src/i18n/mobile-i18n'
+import {
+  mobileI18n,
+  subscribeMobileUiLanguage
+} from '../../../orca-upstream/mobile/src/i18n/mobile-i18n'
+import harmonyI18nOverrides from '../brand/harmony-i18n-overrides.json'
 import { getUiIntlLocale } from '../../../orca-upstream/mobile/src/i18n/ui-intl-locale'
 import { startBlurringOnKeyboardClose } from '../shims/harmony-keyboard-close-blur'
 import { startHarmonyFallbackKeyboardAvoidance } from '../shims/harmony-fallback-keyboard-avoidance'
@@ -40,6 +44,9 @@ import routeContext from './route-manifest'
 
 // 1. Register wire-compatible E2EE (XSalsa20-Poly1305 / Curve25519) + gzip/UTF-8 codec bindings.
 providePairedE2EENativeBindings(loadHarmonyPairedE2EEBindings)
+
+// Apply HarmonyOS-specific English copy overrides (beats upstream inline fallbacks).
+mobileI18n.addResourceBundle('en', 'translation', harmonyI18nOverrides.en, true, true)
 
 // Disable xterm WebGL2 renderer on HarmonyOS ArkWeb (matching upstream Android WebView blacklist)
 // to prevent mobile GPU glyph-atlas clipping, elevated RSS, and multi-tab WebGL context exhaustion.

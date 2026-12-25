@@ -238,8 +238,126 @@ declare module '@orca-upstream-connector-share-contract' {
   export function sharePath(shareId: string, tail: 'accept' | 'decline' | 'messages'): string
 }
 
+declare module 'lucide-react-native' {
+  import type { ComponentType } from 'react'
+  export type LucideIcon = ComponentType<{
+    size?: number
+    color?: string
+    strokeWidth?: number
+    fill?: string
+  }>
+  export const ArrowUpRight: LucideIcon
+  export const Bell: LucideIcon
+  export const Bug: LucideIcon
+  export const Check: LucideIcon
+  export const ChevronDown: LucideIcon
+  export const ChevronLeft: LucideIcon
+  export const ChevronRight: LucideIcon
+  export const ChevronsUpDown: LucideIcon
+  export const ExternalLink: LucideIcon
+  export const FileText: LucideIcon
+  export const Files: LucideIcon
+  export const Globe: LucideIcon
+  export const Info: LucideIcon
+  export const LifeBuoy: LucideIcon
+  export const ListTodo: LucideIcon
+  export const Mail: LucideIcon
+  export const MessageSquare: LucideIcon
+  export const Mic: LucideIcon
+  export const MonitorSmartphone: LucideIcon
+  export const Scale: LucideIcon
+  export const Shield: LucideIcon
+  export const ShieldCheck: LucideIcon
+  export const SunMoon: LucideIcon
+  export const Terminal: LucideIcon
+  export const Wrench: LucideIcon
+  export const Zap: LucideIcon
+}
+
+declare module 'react-native-svg' {
+  import type { ComponentType, ReactNode } from 'react'
+  const Svg: ComponentType<{
+    width?: number
+    height?: number
+    viewBox?: string
+    fill?: string
+    children?: ReactNode
+  }>
+  export const Path: ComponentType<{
+    d: string
+    fill?: string
+    fillRule?: string
+    stroke?: string
+    strokeWidth?: number
+  }>
+  export const G: ComponentType<{ transform?: string; children?: ReactNode }>
+  export const Defs: ComponentType<{ children?: ReactNode }>
+  export const Circle: ComponentType<{
+    cx?: number | string
+    cy?: number | string
+    r?: number | string
+    fill?: string
+    stroke?: string
+    strokeWidth?: number
+  }>
+  export default Svg
+}
+
+declare module '*/terminal-font-face-css.mjs' {
+  export const TERMINAL_BUNDLED_FONTS: Record<
+    'jetbrains-mono' | 'fira-code' | 'geist-mono',
+    { readonly family: string }
+  >
+}
+
+declare module 'node:fs' {
+  export function readFileSync(path: string, encoding: 'utf8'): string
+}
+
+declare module 'node:path' {
+  export function resolve(...paths: string[]): string
+}
+
+interface ImportMeta {
+  dirname: string
+}
+
+declare module '@orca-upstream-host-update-notice' {
+  import type { ComponentType } from 'react'
+  export const HostUpdateNotice: ComponentType<{
+    variant?: 'screen' | 'row'
+    hostId?: string
+    computer?: boolean
+    feature: string
+    recheck?: { label: string; onPress: () => void }
+    unreachable?: { label: string; onPress: () => void }
+  }>
+}
+
+declare module '@orca-upstream-host-route-exit' {
+  export function leaveHostRoute(router: unknown): void
+}
+
+declare module '@orca-upstream-route-handoff' {
+  export function useRouteHandoff(): unknown
+}
+
+declare module '@orca-upstream-push-registration' {
+  export function setRemotePushEnabled(enabled: boolean): Promise<void>
+}
+
+declare module '@orca-upstream-notification-permissions' {
+  export function ensureNotificationPermissions(): Promise<boolean>
+}
+
+declare module '@orca-upstream-session-view-preferences' {
+  export type MobileSessionView = 'chat' | 'terminal'
+  export function saveDefaultSessionView(view: MobileSessionView): Promise<void>
+}
+
 declare module '*/build-harmony-web.mjs' {
   export const FORCE_NATIVE_OVER_WEB: Set<string>
+  export const HARMONY_ROUTE_OVERRIDES: Map<string, string>
   export const HARMONY_SOURCE_OVERRIDES: Map<string, string>
   export const HARMONY_UPSTREAM_SHARED_OVERRIDES: Map<string, string>
   export const HARMONY_TRANSPORT_PLATFORM_MODULES: Set<string>

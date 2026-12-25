@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orcea 用户协议 / User Agreement</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f1f3f5;
+      --surface: #ffffff;
+      --text: #182431;
+      --text-secondary: #5a6774;
+      --text-tertiary: #8492a0;
+      --primary: #0a59f7;
+      --border: rgba(24, 36, 49, 0.08);
+      --badge-bg: rgba(10, 89, 247, 0.09);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --surface: #14171c;
+        --text: #f3f6fa;
+        --text-secondary: #b0bac5;
+        --text-tertiary: #7f8a96;
+        --primary: #5b9bff;
+        --border: rgba(255, 255, 255, 0.1);
+        --badge-bg: rgba(91, 155, 255, 0.16);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 32px 16px 64px;
+    }
+    .container { max-width: 780px; margin: 0 auto; }
+    header { margin-bottom: 24px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--badge-bg);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .meta { margin: 0; font-size: 13px; color: var(--text-tertiary); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    h2 { margin: 0 0 10px; font-size: 17px; color: var(--text); }
+    p, li { margin: 0 0 8px; font-size: 14px; color: var(--text-secondary); }
+    ol, ul { margin: 6px 0 0; padding-left: 20px; }
+    p:last-child, li:last-child { margin-bottom: 0; }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-tertiary);
+      margin-top: 28px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <span class="badge">Orcea · HarmonyOS NEXT</span>
+      <h1>Orcea 用户协议</h1>
+      <p class="meta">应用包名：dev.orca.hm · 开发者：Gelis.xu · 版本 v1.0 · 生效日期：2026-12-25</p>
+    </header>
+
+    <section class="card">
+      <h2>一、服务定位与非官方声明</h2>
+      <p><strong>Orcea</strong>（包名：dev.orca.hm，开发者：Gelis.xu）是一款基于 MIT 开源项目 <a href="https://github.com/stablyai/orca">stablyai/orca</a> 适配构建的独立第三方 HarmonyOS 客户端，与 Lovecast Inc. / Stably AI 无隶属、合作或商标授权关系。本应用仅提供连接并操控您自有或获授权访问的桌面端 Orca 主机的移动端工具能力，不提供公共云端托管、账号注册或算力订阅服务。</p>
+    </section>
+
+    <section class="card">
+      <h2>二、使用前提与用户责任</h2>
+      <ol>
+        <li>您需自行准备并维护运行兼容版本桌面端 Orca 的个人电脑或授权服务器。</li>
+        <li>请妥善保管您的设备锁屏密码、配对二维码及配对密钥；因设备遗失、密钥泄露、向不可信主机配对或误操作远程终端造成的损失，由用户自行承担。</li>
+        <li>您承诺仅将本应用用于合法合规的软件研发与协作用途，不得从事危害网络安全或侵犯他人合法权益的活动。</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>三、知识产权与开源许可</h2>
+      <p>Orcea 基于 MIT License 开源发布（源码仓库：<a href="https://github.com/Gelis826/orca-harmony">github.com/Gelis826/orca-harmony</a>）。上游 Orca 项目著作权归 Lovecast Inc. 所有（Copyright (c) 2026 Lovecast Inc.，MIT License），本应用涉及的“Orca”名称仅用于说明与桌面端 Orca 的协议兼容性，相关商标与权利归原权利人所有。</p>
+    </section>
+
+    <section class="card">
+      <h2>四、免责声明</h2>
+      <p>本应用按“现状”提供，开发者尽力保障客户端稳定性与安全性，但不对第三方桌面主机、外部中继网络、AI 模型服务可用性或远程指令执行结果作出担保。在适用法律允许的最大范围内，因不可抗力、系统变更、上游协议变动或数据未备份导致的直接或间接损失，开发者不承担赔偿责任。</p>
+    </section>
+
+    <section class="card">
+      <h2>五、协议生效、适用法律与联系</h2>
+      <p>您在首次启动时点击“同意并继续”即表示已阅读并接受本协议及《Orcea 隐私政策》。如不同意，可点击“不同意并退出”。本协议适用中华人民共和国法律法规。如有疑问或反馈，请联系：<a href="mailto:806938079@qq.com">806938079@qq.com</a> 或访问 <a href="https://github.com/Gelis826/orca-harmony/issues">github.com/Gelis826/orca-harmony/issues</a>。</p>
+    </section>
+
+    <footer>
+      <p>Orcea（dev.orca.hm）· MIT License · 上游 Orca Copyright (c) 2026 Lovecast Inc.</p>
+    </footer>
+  </main>
+</body>
+</html>

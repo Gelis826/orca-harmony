@@ -1,7 +1,7 @@
 {
   "app": {
     "bundleName": "dev.orca.hm",
-    "vendor": "stably",
+    "vendor": "gelis",
     "versionCode": 8301,
     "versionName": "0.0.83.1",
     "icon": "$media:layered_image",

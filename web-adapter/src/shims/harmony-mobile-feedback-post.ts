@@ -1,11 +1,16 @@
-import {
-  postMobileFeedback as upstreamPostMobileFeedback,
-  type MobileFeedbackPost,
-  type MobileFeedbackPostResult
-} from '../../../orca-upstream/mobile/src/diagnostics/mobile-feedback-post'
 import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
+import { setStringAsync } from './expo-clipboard'
 
-export type { MobileFeedbackPost, MobileFeedbackPostResult }
+export type MobileFeedbackPost = {
+  feedback: string
+  submissionType: 'connection_diagnostics' | 'crash'
+  appVersion: string
+  platform: string
+  osRelease?: string
+  arch?: string
+}
+
+export type MobileFeedbackPostResult = { ok: true } | { ok: false; error: string }
 
 const DEFAULT_CLOUD_FETCH_TIMEOUT_MS = 10_000
 const BRIDGE_TIMEOUT_PADDING_MS = 2_000
@@ -47,9 +52,9 @@ function normalizeRequestHeaders(raw: HeadersInit | undefined): Record<string, s
 }
 
 /**
- * Builds a `fetch`-compatible adapter backed by HarmonyOS `@kit.NetworkKit` (`network.cloudFetch`)
- * so allowlisted HTTPS requests (diagnostics feedback, shared-agent cloud handoff) bypass ArkWeb
- * CORS preflight checks from `https://orca.harmony.local`.
+ * Builds a `fetch`-compatible adapter backed by HarmonyOS `@kit.NetworkKit` / RCP (`network.cloudFetch`)
+ * so allowlisted HTTPS requests (shared-agent cloud handoff) bypass ArkWeb CORS preflight checks.
+ * Note: `orca.dev/v1/feedback` is intentionally NOT allowlisted or called from HarmonyOS.
  */
 export function createHarmonyCloudFetch(
   timeoutMs = DEFAULT_CLOUD_FETCH_TIMEOUT_MS
@@ -88,11 +93,7 @@ export function createHarmonyCloudFetch(
             return
           }
           settled = true
-          if (
-            !Number.isInteger(result.status) ||
-            result.status < 200 ||
-            result.status > 599
-          ) {
+          if (!Number.isInteger(result.status) || result.status < 200 || result.status > 599) {
             reject(new Error(`Invalid HTTP status from HarmonyOS cloudFetch: ${result.status}`))
             return
           }
@@ -112,12 +113,37 @@ export function createHarmonyCloudFetch(
   }
 }
 
+function formatLocalReportText(post: MobileFeedbackPost): string {
+  return [
+    `[Orcea ${post.submissionType}]`,
+    `App: Orcea ${post.appVersion} (mobile-${post.platform})`,
+    `OS: ${post.osRelease ?? 'unknown'} · Arch: ${post.arch ?? 'unknown'}`,
+    '',
+    post.feedback,
+    '',
+    'Submit manually at: https://github.com/Gelis826/orca-harmony/issues or 806938079@qq.com'
+  ].join('\n')
+}
+
+/**
+ * Disconnected from upstream `https://orca.dev/v1/feedback`: Orcea never sends community-port
+ * crash or diagnostic reports to Stably AI servers. Instead, copies the sanitized report locally
+ * so the user can review it and submit manually to `Gelis826/orca-harmony/issues` or email.
+ */
 export async function postMobileFeedback(
   post: MobileFeedbackPost,
-  fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
+  _fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
 ): Promise<MobileFeedbackPostResult> {
-  if (fetchImpl || !isRunningInHarmonyOS()) {
-    return upstreamPostMobileFeedback(post, fetchImpl)
+  const reportText = formatLocalReportText(post)
+  try {
+    const copied = await setStringAsync(reportText)
+    return copied ? { ok: true } : { ok: false, error: 'clipboard unavailable' }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'failed to copy report'
+    }
   }
-  return upstreamPostMobileFeedback(post, createHarmonyCloudFetch(DEFAULT_CLOUD_FETCH_TIMEOUT_MS))
 }
+
+export { isRunningInHarmonyOS }

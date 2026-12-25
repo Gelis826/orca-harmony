@@ -487,12 +487,12 @@ describe('Round 3 Red-Team Fixes (R3-C1, R3-H1..H5, R3-M1..M4, R3-L1..L3)', () =
   })
 
   describe('[R3-M4] Native cloudFetch proxy for diagnostics feedback and shared-agent cloud', () => {
-    it('routes postMobileFeedback through network.cloudFetch in HarmonyOS mode', async () => {
+    it('copies diagnostic feedback locally instead of posting to orca.dev/v1/feedback', async () => {
       const { asyncCalls } = installMockBridge({
         invokeAsync: (callId, method, paramsJson) => {
           asyncCalls.push({ callId, method, params: JSON.parse(paramsJson) })
           queueMicrotask(() => {
-            window.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ status: 200, body: '{}' }))
+            window.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
           })
         }
       })
@@ -500,15 +500,15 @@ describe('Round 3 Red-Team Fixes (R3-C1, R3-H1..H5, R3-M1..M4, R3-L1..L3)', () =
       const result = await postMobileFeedback({
         feedback: 'diag report',
         submissionType: 'connection_diagnostics',
-        appVersion: '0.0.81.2',
+        appVersion: '0.0.83.1',
         platform: 'harmony'
       })
 
       expect(result).toEqual({ ok: true })
       expect(asyncCalls).toHaveLength(1)
-      expect(asyncCalls[0]!.method).toBe('network.cloudFetch')
-      expect(asyncCalls[0]!.params.url).toBe('https://orca.dev/v1/feedback')
-      expect(asyncCalls[0]!.params.method).toBe('POST')
+      expect(asyncCalls[0]!.method).toBe('clipboard.writeText')
+      expect(String(asyncCalls[0]!.params.text)).toContain('https://github.com/Gelis826/orca-harmony/issues')
+      expect(asyncCalls.some((c) => c.method === 'network.cloudFetch')).toBe(false)
     })
 
     it('routes phoneSharedAgentCloud GET/POST through network.cloudFetch in HarmonyOS mode', async () => {

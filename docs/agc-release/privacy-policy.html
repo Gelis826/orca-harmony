@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Orcea 隐私政策 / Privacy Policy</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f1f3f5;
+      --surface: #ffffff;
+      --text: #182431;
+      --text-secondary: #5a6774;
+      --text-tertiary: #8492a0;
+      --primary: #0a59f7;
+      --border: rgba(24, 36, 49, 0.08);
+      --badge-bg: rgba(10, 89, 247, 0.09);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --surface: #14171c;
+        --text: #f3f6fa;
+        --text-secondary: #b0bac5;
+        --text-tertiary: #7f8a96;
+        --primary: #5b9bff;
+        --border: rgba(255, 255, 255, 0.1);
+        --badge-bg: rgba(91, 155, 255, 0.16);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      padding: 32px 16px 64px;
+    }
+    .container { max-width: 780px; margin: 0 auto; }
+    header { margin-bottom: 24px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--badge-bg);
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .meta { margin: 0; font-size: 13px; color: var(--text-tertiary); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    h2 { margin: 0 0 10px; font-size: 17px; color: var(--text); }
+    p, li { margin: 0 0 8px; font-size: 14px; color: var(--text-secondary); }
+    ul { margin: 6px 0 0; padding-left: 20px; }
+    p:last-child, li:last-child { margin-bottom: 0; }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+    }
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-tertiary);
+      margin-top: 28px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <span class="badge">Orcea · HarmonyOS NEXT</span>
+      <h1>Orcea 隐私政策</h1>
+      <p class="meta">应用包名：dev.orca.hm · 开发者：Gelis.xu · 版本 v1.0 · 生效日期：2026-12-25</p>
+    </header>
+
+    <section class="card">
+      <h2>一、应用定位与独立开源声明</h2>
+      <p><strong>Orcea</strong> 是一款基于 MIT 开源协议项目 <a href="https://github.com/stablyai/orca">stablyai/orca</a> 独立适配构建的 HarmonyOS 远程开发协作客户端，用于连接并管理您自己电脑上的桌面端 Orca 工作区、智能体对话与远程终端。本应用为独立第三方社区作品，与 Lovecast Inc. / Stably AI 无隶属、合作或商标授权关系。</p>
+    </section>
+
+    <section class="card">
+      <h2>二、我们如何处理您的信息</h2>
+      <p>本应用采用端到端加密（E2EE）桌面端伴侣架构，不运营开发者账号服务器，不接入任何第三方广告、商业分析或行为追踪 SDK，也不会静默向任何第三方（包括上游反馈服务器 <code>orca.dev</code>）上传诊断或崩溃日志：</p>
+      <ul>
+        <li><strong>配对凭证与密钥</strong>：您扫描或粘贴的桌面端配对密钥仅加密保存在本机 HarmonyOS 系统安全存储（<code>@kit.AssetStoreKit</code>）与应用沙箱内，用于建立 Curve25519 / XSalsa20-Poly1305 / AES-256-GCM 端到端加密通道。</li>
+        <li><strong>会话、终端与文件数据</strong>：所有对话消息、终端输出、代码 Diff 与附件仅在您的手机与已配对电脑之间传输（局域网直连或端到端加密中继），本应用开发者无法访问、收集或留存任何业务内容。</li>
+        <li><strong>语音听写音频</strong>：仅在您主动点击语音输入时通过系统麦克风采集 PCM 音频，并直接经加密通道发送至您的已配对电脑进行转写。</li>
+        <li><strong>诊断与崩溃报告</strong>：鸿蒙版不会自动或直接向 <code>orca.dev/v1/feedback</code> 发送报告。如需反馈问题，系统仅将脱敏后的文本复制到剪贴板，由您自行审阅后决定是否提交至开源仓库 Issues 或发送邮件给维护者。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>三、最小化系统权限与系统安全控件</h2>
+      <p>本应用仅声明 4 项常规运行权限，零受限 ACL 权限：</p>
+      <ul>
+        <li><code>ohos.permission.INTERNET</code> / <code>GET_NETWORK_INFO</code>：建立局域网或中继 WebSocket 连接、感知网络切换自动重连。</li>
+        <li><code>ohos.permission.VIBRATE</code>：按钮点击与交互触感反馈。</li>
+        <li><code>ohos.permission.MICROPHONE</code>（可选）：仅在您主动触发语音输入时动态弹窗申请，拒绝不影响其余功能。</li>
+        <li><strong>系统扫一扫（<code>@kit.ScanKit</code>）</strong>：通过华为系统扫码界面扫描配对二维码，不申请后台相机权限。</li>
+        <li><strong>系统安全粘贴控件（<code>PasteButton</code>）</strong>：由您点击系统安全按钮临时单次授权读取剪贴板，不申请后台剪贴板权限。</li>
+        <li><strong>系统媒体与文件选择器</strong>（<code>PhotoViewPicker</code> / <code>DocumentViewPicker</code> / <code>showAssetsCreationDialog</code>）：仅在您主动选图、选文件或保存图片时由系统弹窗授权，不申请整库相册读写权限。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>四、数据存储、控制与删除</h2>
+      <p>所有本地配置、缓存和配对凭证均存储在您的设备沙箱与系统安全资产存储中。您可随时在应用内移除已配对主机，或通过 HarmonyOS 系统设置清除应用数据或卸载本应用，所有本地数据将被彻底删除。</p>
+    </section>
+
+    <section class="card">
+      <h2>五、未成年人保护与政策更新</h2>
+      <p>本应用为通用开发者协作工具，不针对未满 14 周岁的未成年人定向收集个人信息。若隐私政策发生重大变更，我们将通过更新版本与生效日期并在应用内提示征得同意。</p>
+    </section>
+
+    <section class="card">
+      <h2>六、联系方式</h2>
+      <ul>
+        <li>开发者：Gelis.xu</li>
+        <li>联系邮箱：<a href="mailto:806938079@qq.com">806938079@qq.com</a></li>
+        <li>开源仓库与问题反馈：<a href="https://github.com/Gelis826/orca-harmony/issues">github.com/Gelis826/orca-harmony/issues</a></li>
+      </ul>
+    </section>
+
+    <footer>
+      <p>Orcea（dev.orca.hm）· MIT License · 上游 Orca Copyright (c) 2026 Lovecast Inc.</p>
+    </footer>
+  </main>
+</body>
+</html>

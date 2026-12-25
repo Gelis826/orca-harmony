@@ -1,0 +1,98 @@
+{
+  "en": {
+    "app": {
+      "notifications": {
+        "description": "Receive agent reminders on HarmonyOS. Orcea currently delivers local and foreground alerts; offline push requires Push Kit setup."
+      }
+    },
+    "onboarding": {
+      "onboardingPage": {
+        "notificationsLine": "Orcea alerts this phone when an agent finishes or needs your input while the app is active. You can change this anytime in Settings."
+      }
+    },
+    "components": {
+      "protocolBlockScreen": {
+        "updateMobileTitle": "Update Orcea",
+        "mobileTooOldAppStore": "This host needs a newer version of Orcea. Download the latest release from GitHub Releases, then try again.",
+        "mobileTooOldGooglePlay": "This host needs a newer version of Orcea. Download the latest release from GitHub Releases, then try again.",
+        "mobileTooOldGitHubReleases": "This host needs a newer version of Orcea. Update Orcea from GitHub Releases, then try this host again.",
+        "workspaceNeedsUpdateAppStore": "This host's mobile workspace needs a newer version of Orcea. Download the latest release from GitHub Releases, then try again.",
+        "workspaceNeedsUpdateGooglePlay": "This host's mobile workspace needs a newer version of Orcea. Download the latest release from GitHub Releases, then try again.",
+        "workspaceNeedsUpdateGitHubReleases": "This host's mobile workspace needs a newer version of Orcea. Update Orcea from GitHub Releases, then try this host again.",
+        "getVersion": "Get Orcea {{version}}"
+      }
+    },
+    "crashReport": {
+      "uiErrorTitle": "Orcea hit a recoverable UI error",
+      "closedTitle": "Orcea closed unexpectedly",
+      "uiErrorDescription": "Copy a privacy-safe diagnostic report locally to share with the Orcea maintainer on GitHub Issues.",
+      "closedSummary": "Copy a privacy-safe report locally so you can share it with the maintainer.",
+      "sendReport": "Copy report",
+      "notSent": "Could not copy the report. Please try again."
+    }
+  },
+  "zh": {
+    "app": {
+      "notifications": {
+        "description": "在鸿蒙设备上接收智能体提醒。Orcea 当前支持本地与前台提醒，离线推送需在 AGC 开通 Push Kit。"
+      }
+    },
+    "onboarding": {
+      "onboardingPage": {
+        "notificationsLine": "应用运行期间，智能体完成或需要你处理时，Orcea 会在这部手机上发出提醒。你可随时在“设置”中调整。"
+      }
+    },
+    "components": {
+      "protocolBlockScreen": {
+        "updateMobileTitle": "更新 Orcea",
+        "mobileTooOldAppStore": "此主机需要更新版本的 Orcea。请从 GitHub Releases 获取最新版本后重试。",
+        "mobileTooOldGooglePlay": "此主机需要更新版本的 Orcea。请从 GitHub Releases 获取最新版本后重试。",
+        "mobileTooOldGitHubReleases": "此主机需要更新版本的 Orcea。请从 GitHub Releases 更新 Orcea，然后重新连接此主机。",
+        "workspaceNeedsUpdateAppStore": "此主机的移动端工作区需要更新版本的 Orcea。请从 GitHub Releases 获取最新版本后重试。",
+        "workspaceNeedsUpdateGooglePlay": "此主机的移动端工作区需要更新版本的 Orcea。请从 GitHub Releases 获取最新版本后重试。",
+        "workspaceNeedsUpdateGitHubReleases": "此主机的移动端工作区需要更新版本的 Orcea。请从 GitHub Releases 更新 Orcea，然后重新连接此主机。",
+        "getVersion": "获取 Orcea {{version}}"
+      }
+    },
+    "crashReport": {
+      "uiErrorTitle": "Orcea 遇到了可恢复的界面错误",
+      "closedTitle": "Orcea 意外关闭",
+      "uiErrorDescription": "在本地复制一份已脱敏的诊断报告，以便您自行审阅并提交至 Orcea 开源仓库 Issues。",
+      "closedSummary": "在本地复制脱敏报告，以便您反馈给鸿蒙版维护者。",
+      "sendReport": "复制报告",
+      "notSent": "无法复制报告，请重试。"
+    }
+  },
+  "zh-Hant": {
+    "app": {
+      "notifications": {
+        "description": "在鴻蒙裝置上接收智慧體提醒。Orcea 目前支援本機與前景提醒，離線推播需在 AGC 開通 Push Kit。"
+      }
+    },
+    "onboarding": {
+      "onboardingPage": {
+        "notificationsLine": "應用程式執行期間，智慧體完成或需要你處理時，Orcea 會在這部手機上發出提醒。你可隨時在「設定」中調整。"
+      }
+    },
+    "components": {
+      "protocolBlockScreen": {
+        "updateMobileTitle": "更新 Orcea",
+        "mobileTooOldAppStore": "此主機需要較新版本的 Orcea。請從 GitHub Releases 取得最新版本後重試。",
+        "mobileTooOldGooglePlay": "此主機需要較新版本的 Orcea。請從 GitHub Releases 取得最新版本後重試。",
+        "mobileTooOldGitHubReleases": "此主機需要較新版本的 Orcea。請從 GitHub Releases 更新 Orcea，然後重新連線此主機。",
+        "workspaceNeedsUpdateAppStore": "此主機的行動端工作區需要較新版本的 Orcea。請從 GitHub Releases 取得最新版本後重試。",
+        "workspaceNeedsUpdateGooglePlay": "此主機的行動端工作區需要較新版本的 Orcea。請從 GitHub Releases 取得最新版本後重試。",
+        "workspaceNeedsUpdateGitHubReleases": "此主機的行動端工作區需要較新版本的 Orcea。請從 GitHub Releases 更新 Orcea，然後重新連線此主機。",
+        "getVersion": "取得 Orcea {{version}}"
+      }
+    },
+    "crashReport": {
+      "uiErrorTitle": "Orcea 遇到了可恢復的介面錯誤",
+      "closedTitle": "Orcea 意外關閉",
+      "uiErrorDescription": "在本機複製一份已去敏的診斷報告，以便您自行審閱並提交至 Orcea 開源倉庫 Issues。",
+      "closedSummary": "在本機複製去敏報告，以便您回報給鴻蒙版維護者。",
+      "sendReport": "複製報告",
+      "notSent": "無法複製報告，請重試。"
+    }
+  }
+}

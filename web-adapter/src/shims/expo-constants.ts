@@ -1,19 +1,21 @@
 import { getHarmonyInitialState } from '../bridge/harmony-bridge-client'
+import { ORCEA_BRAND } from '../brand/harmony-brand-config'
 
 const Constants = {
   get expoConfig() {
     const state = getHarmonyInitialState()
     return {
-      name: 'Orcea',
-      slug: 'orca-mobile',
+      name: ORCEA_BRAND.appName,
+      slug: 'orca-harmony',
       version: state.appVersion,
       scheme: 'orca',
+      // `app/about.tsx` reads `android.versionCode` on non-iOS platforms to format `vX (build)`.
       android: {
-        package: 'dev.orca.app',
-        versionCode: Number(state.buildNumber) || 45
+        package: ORCEA_BRAND.bundleName,
+        versionCode: Number(state.buildNumber) || 8301
       },
       ios: {
-        bundleIdentifier: 'com.stably.orca.mobile',
+        bundleIdentifier: ORCEA_BRAND.bundleName,
         buildNumber: state.buildNumber
       }
     }

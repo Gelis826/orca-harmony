@@ -246,7 +246,8 @@ export function getHarmonyInitialState(): HarmonyInitialState {
         nativeBottomInset:
           typeof parsed.nativeBottomInset === 'number'
             ? parsed.nativeBottomInset
-            : parsed.safeAreaInsets?.nativeBottom ?? 0
+            : parsed.safeAreaInsets?.nativeBottom ?? 0,
+        icpFilingNo: typeof parsed.icpFilingNo === 'string' ? parsed.icpFilingNo : ''
       }
       return cachedInitialState
     } catch (error) {
@@ -291,9 +292,19 @@ export function getHarmonyInitialState(): HarmonyInitialState {
       type: typeof navigator !== 'undefined' && navigator.onLine === false ? 'NONE' : 'WIFI'
     },
     filesDir: 'file:///web-sandbox/files',
-    cacheDir: 'file:///web-sandbox/cache'
+    cacheDir: 'file:///web-sandbox/cache',
+    icpFilingNo: ''
   }
   return cachedInitialState
+}
+
+export function openHarmonyLegalDocument(
+  docType: 'privacy' | 'terms' | 'licenses'
+): Promise<{ ok: boolean }> {
+  if (!isRunningInHarmonyOS()) {
+    return Promise.resolve({ ok: false })
+  }
+  return invokeHarmonyAsync('system.openLegalDocument', { docType })
 }
 
 /** Test-only helper to reset cached bridge state between test cases. */

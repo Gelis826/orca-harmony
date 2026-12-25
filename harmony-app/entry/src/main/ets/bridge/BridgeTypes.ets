@@ -40,6 +40,12 @@ export interface InitialStatePayload {
   filesDir: string;
   cacheDir: string;
   nativeBottomInset?: number;
+  icpFilingNo?: string;
+}
+
+export interface LegalDocumentSheetStatePayload {
+  visible: boolean;
+  docType: string;
 }
 
 export interface SandboxMediaEntry {
