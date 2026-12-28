@@ -72,6 +72,7 @@ export class MediaBridge {
   private sandboxMediaRegistry: Map<string, SandboxMediaEntry> = new Map();
   private activeWriteStreams: Map<string, ActiveWriteStream> = new Map();
   private sandboxFileSeq: number = 1;
+  private cacheCleanupRunning: boolean = false;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -269,11 +270,15 @@ export class MediaBridge {
     }
   }
 
-  cleanupStaleCacheFiles(): void {
+  async cleanupStaleCacheFiles(): Promise<void> {
+    if (this.cacheCleanupRunning) {
+      return;
+    }
+    this.cacheCleanupRunning = true;
     try {
-      const cacheDir = this.context.cacheDir;
-      const nowMs = Date.now();
-      const names = fileIo.listFileSync(cacheDir);
+      const cacheDir: string = this.context.cacheDir;
+      const nowMs: number = Date.now();
+      const names: string[] = await fileIo.listFile(cacheDir);
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         if (
@@ -285,9 +290,9 @@ export class MediaBridge {
         }
         const fullPath = `${cacheDir}/${name}`;
         try {
-          const stat = fileIo.statSync(fullPath);
+          const stat: fileIo.Stat = await fileIo.stat(fullPath);
           if (!stat.isDirectory() && nowMs - stat.mtime * 1000 > STALE_CACHE_MAX_AGE_MS) {
-            fileIo.unlinkSync(fullPath);
+            await fileIo.unlink(fullPath);
           }
         } catch {
           // Skip transient entry
@@ -295,6 +300,8 @@ export class MediaBridge {
       }
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'cleanupStaleCacheFiles skipped: %{public}s', JSON.stringify(err));
+    } finally {
+      this.cacheCleanupRunning = false;
     }
   }
 
