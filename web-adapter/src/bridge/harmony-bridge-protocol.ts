@@ -97,6 +97,7 @@ export type HarmonyStreamCommitAction =
   | 'openDocument'
   | 'shareFile'
   | 'saveImageToGallery'
+  | 'saveVideoToGallery'
 
 export type HarmonyConnectionRevivalReason =
   | 'app-resume'

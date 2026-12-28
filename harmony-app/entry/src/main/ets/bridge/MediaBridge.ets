@@ -596,6 +596,9 @@ export class MediaBridge {
     if (action === 'saveImageToGallery') {
       return await this.saveImageFileToGallery(stream.path, stream.mimeType, stream.fileName, true);
     }
+    if (action === 'saveVideoToGallery') {
+      return await this.saveVideoFileToGallery(stream.path, stream.mimeType, stream.fileName, true);
+    }
     try {
       fileIo.unlinkSync(stream.path);
     } catch {
@@ -681,6 +684,15 @@ export class MediaBridge {
     }
     if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
       return 'image/heif';
+    }
+    if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) {
+      return 'video/mp4';
+    }
+    if (lower.endsWith('.mov')) {
+      return 'video/quicktime';
+    }
+    if (lower.endsWith('.webm')) {
+      return 'video/webm';
     }
     if (lower.endsWith('.pdf')) {
       return 'application/pdf';
@@ -1103,24 +1115,57 @@ export class MediaBridge {
     }
   }
 
-  // ---- Save Image to Gallery (zero restricted ACL via showAssetsCreationDialog) ----
+  // ---- Save Image / Video to Gallery (zero restricted ACL via showAssetsCreationDialog) ----
 
-  private async saveImageFileToGallery(
+  private sanitizeGalleryTitle(fileName: string, fallbackPrefix: string): string {
+    const withoutExt = fileName.replace(/\.[^.]+$/, '');
+    const cleaned = withoutExt
+      .replace(/[\\/:*?"'`<>|{}\[\]\x00-\x1f]/g, '_')
+      .trim();
+    const base = cleaned.length > 0 ? cleaned : `${fallbackPrefix}_${Date.now()}`;
+    return base.length > 200 ? base.substring(0, 200) : base;
+  }
+
+  private inferVideoExtension(fileName: string, mimeType: string): string {
+    const lowerName = fileName.toLowerCase();
+    if (lowerName.endsWith('.mov')) {
+      return 'mov';
+    }
+    if (lowerName.endsWith('.webm')) {
+      return 'webm';
+    }
+    if (lowerName.endsWith('.m4v')) {
+      return 'm4v';
+    }
+    if (lowerName.endsWith('.mp4')) {
+      return 'mp4';
+    }
+    const lowerMime = mimeType.toLowerCase();
+    if (lowerMime.includes('quicktime')) {
+      return 'mov';
+    }
+    if (lowerMime.includes('webm')) {
+      return 'webm';
+    }
+    return 'mp4';
+  }
+
+  private async saveMediaFileToGallery(
     tempPath: string,
-    mimeType: string,
+    photoType: photoAccessHelper.PhotoType,
+    ext: string,
     fileName: string,
     unlinkAfter: boolean
   ): Promise<OkPayload> {
     try {
-      const ext = mimeType.includes('jpeg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : 'png';
       const safeName = fileName && fileName.length > 0 ? fileName : `orca_${Date.now()}.${ext}`;
       const phAccessHelper = photoAccessHelper.getPhotoAccessHelper(this.context);
       const srcUri = fileUri.getUriFromPath(tempPath);
       const creationConfigs: Array<photoAccessHelper.PhotoCreationConfig> = [
         {
-          title: safeName.replace(/\.[^.]+$/, ''),
+          title: this.sanitizeGalleryTitle(safeName, 'orca'),
           fileNameExtension: ext,
-          photoType: photoAccessHelper.PhotoType.IMAGE,
+          photoType: photoType,
           subtype: photoAccessHelper.PhotoSubtype.DEFAULT
         }
       ];
@@ -1153,7 +1198,7 @@ export class MediaBridge {
       }
       return { ok: true };
     } catch (err) {
-      hilog.error(DOMAIN, TAG, 'saveImageFileToGallery failed: %{public}s', JSON.stringify(err));
+      hilog.error(DOMAIN, TAG, 'saveMediaFileToGallery failed: %{public}s', JSON.stringify(err));
       return { ok: false, reason: 'failed' };
     } finally {
       if (unlinkAfter && tempPath.length > 0) {
@@ -1164,6 +1209,38 @@ export class MediaBridge {
         }
       }
     }
+  }
+
+  private async saveImageFileToGallery(
+    tempPath: string,
+    mimeType: string,
+    fileName: string,
+    unlinkAfter: boolean
+  ): Promise<OkPayload> {
+    const ext = mimeType.includes('jpeg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : 'png';
+    return await this.saveMediaFileToGallery(
+      tempPath,
+      photoAccessHelper.PhotoType.IMAGE,
+      ext,
+      fileName,
+      unlinkAfter
+    );
+  }
+
+  private async saveVideoFileToGallery(
+    tempPath: string,
+    mimeType: string,
+    fileName: string,
+    unlinkAfter: boolean
+  ): Promise<OkPayload> {
+    const ext = this.inferVideoExtension(fileName, mimeType);
+    return await this.saveMediaFileToGallery(
+      tempPath,
+      photoAccessHelper.PhotoType.VIDEO,
+      ext,
+      fileName,
+      unlinkAfter
+    );
   }
 
   async saveImageToGallery(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
@@ -1230,6 +1307,9 @@ export class MediaBridge {
     }
     if (lower.startsWith('image/')) {
       return uniformTypeDescriptor.UniformDataType.IMAGE;
+    }
+    if (lower.startsWith('video/')) {
+      return uniformTypeDescriptor.UniformDataType.VIDEO;
     }
     if (lower.startsWith('text/')) {
       return uniformTypeDescriptor.UniformDataType.PLAIN_TEXT;

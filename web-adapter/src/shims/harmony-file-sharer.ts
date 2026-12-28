@@ -16,6 +16,9 @@ import {
 export { FileShareRefusedError }
 export type { FileSharer }
 
+// Held app-wide until a gallery video save settles so two writes never overlap.
+let savingVideo = false
+
 export function useFileSharer(): FileSharer | null {
   const params = useGlobalSearchParams<{ hostId?: string | string[] }>()
   const hostId = Array.isArray(params.hostId) ? params.hostId[0] : params.hostId
@@ -26,12 +29,15 @@ export function useFileSharer(): FileSharer | null {
   clientRef.current = client
   const executionHostRef = useRef(executionHost)
   executionHostRef.current = executionHost
-  const abortRef = useRef<AbortController | null>(null)
+  const shareAbortRef = useRef<AbortController | null>(null)
+  const videoAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     return () => {
-      abortRef.current?.abort()
-      abortRef.current = null
+      shareAbortRef.current?.abort()
+      shareAbortRef.current = null
+      videoAbortRef.current?.abort()
+      videoAbortRef.current = null
     }
   }, [])
 
@@ -47,9 +53,9 @@ export function useFileSharer(): FileSharer | null {
         if (!currentClient) {
           throw new Error('No desktop connection to download this file from')
         }
-        abortRef.current?.abort()
+        shareAbortRef.current?.abort()
         const controller = new AbortController()
-        abortRef.current = controller
+        shareAbortRef.current = controller
         try {
           const result = await downloadAndHandoffHostFile({
             client: currentClient,
@@ -82,14 +88,71 @@ export function useFileSharer(): FileSharer | null {
           }
           throw error instanceof Error ? error : new Error('Unable to share this file')
         } finally {
-          if (abortRef.current === controller) {
-            abortRef.current = null
+          if (shareAbortRef.current === controller) {
+            shareAbortRef.current = null
           }
         }
       },
       cancel: () => {
-        abortRef.current?.abort()
-        abortRef.current = null
+        shareAbortRef.current?.abort()
+        shareAbortRef.current = null
+      },
+      saveVideo: async ({ worktreeId, relativePath }) => {
+        const currentClient = clientRef.current
+        if (!currentClient) {
+          throw new Error('No desktop connection to download this video from')
+        }
+        if (savingVideo) {
+          throw new Error('Another video is still being saved')
+        }
+        savingVideo = true
+        videoAbortRef.current?.abort()
+        const controller = new AbortController()
+        videoAbortRef.current = controller
+        try {
+          const result = await downloadAndHandoffHostFile({
+            client: currentClient,
+            executionHost: executionHostRef.current,
+            target: { worktreeId, relativePath },
+            action: 'saveVideoToGallery',
+            signal: controller.signal,
+            allowEmpty: false
+          })
+          if (controller.signal.aborted) {
+            throw new Error('Video save cancelled')
+          }
+          if (!result.ok) {
+            if (result.reason === 'photos-access-denied') {
+              throw new FileShareRefusedError('Allow photo library access to save videos')
+            }
+            throw new Error('Unable to save this video on HarmonyOS')
+          }
+        } catch (error) {
+          if (controller.signal.aborted) {
+            throw new Error('Video save cancelled')
+          }
+          if (error instanceof HarmonyHandoffHostOutdatedError) {
+            throw new FileShareRefusedError(
+              'Update Orca where this workspace runs to save videos'
+            )
+          }
+          if (error instanceof HarmonyHandoffTooLargeError) {
+            throw new FileShareRefusedError(error.message)
+          }
+          if (error instanceof FileShareRefusedError) {
+            throw error
+          }
+          throw error instanceof Error ? error : new Error('Unable to save this video')
+        } finally {
+          savingVideo = false
+          if (videoAbortRef.current === controller) {
+            videoAbortRef.current = null
+          }
+        }
+      },
+      cancelVideoSave: () => {
+        videoAbortRef.current?.abort()
+        videoAbortRef.current = null
       }
     }
   }, [enabled])
