@@ -5,6 +5,30 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.85-hm.1 (2026-12-28)
+
+### 中文更新说明
+- **上游同步（`v0.0.85` / `d264157f3b`）与视频保存到相册**：
+  - 零侵入同步官方 `stablyai/orca` 至 `v0.0.85`，版本号升级至 `0.0.85.1`（`versionCode: 8501` / `b8501`），`oh-package.json5` 同步至 `0.0.85-hm.1`；
+  - 完整适配上游新增的 `FileSharer.saveVideo` 与 `cancelVideoSave` 接口：在 `harmony-bridge-protocol` 扩展 `saveVideoToGallery` 流式提交动作，在 `harmony-host-file-handoff` 与 `MediaBridge` 补充 `.mp4`/`.m4v`/`.mov`/`.webm` 视频 MIME 与 UTD 推断，并通过 `photoAccessHelper.PhotoType.VIDEO` + `showAssetsCreationDialog` 零受限 ACL 权限将工作区视频流式保存至系统相册（含独立取消控制、全局并发写保护及相册标题合规清洗）；
+  - 补充 `upstream-v085-compat.test.ts` 单测，覆盖视频 MIME 推断与 `FileSharer` 契约。
+- **浅/深双态 Orcea 应用图标升级**：
+  - 上线浅色拉丝银与深色拉丝钛金双态 Orcea 应用图标（覆盖 `AppScope` 与 `entry` 下的 `base`/`dark` 分层图标 `foreground`/`background`、`app_icon`、`icon`、`startIcon` 及 `docs/assets` 共 16 项图标资源）。
+- **冷启动浅/深自适应防闪黑修复（4 层全链路对齐）**：
+  - 将 `StartWindow`（`color.json`）、`EntryAbility` / `SystemBridge` 窗口底色、`Index.ets` 容器与 ArkWeb 背景及 `build-harmony-web.mjs` 首屏 HTML 全链路对齐为自适应浅色（`#FFFFFF`）与深色（`#0A0A0A`），消除浅色模式下冷启动闪黑及深色模式下闪白问题，并同步更新 `dark-boot-theme.test.ts` 验证用例。
+
+### English What's Changed
+- **Upstream Sync (`v0.0.85` / `d264157f3b`) & Save Video to Gallery**:
+  - Zero-invasively synced official `stablyai/orca` to `v0.0.85`, bumping `versionName` to `0.0.85.1` (`versionCode: 8501` / `b8501`) and `oh-package.json5` to `0.0.85-hm.1`;
+  - Implemented upstream's new `FileSharer.saveVideo` and `cancelVideoSave` contract end-to-end: added `saveVideoToGallery` stream commit action in `harmony-bridge-protocol`, added `.mp4`/`.m4v`/`.mov`/`.webm` MIME and UTD inference in `harmony-host-file-handoff` and `MediaBridge`, and saved workspace videos into HarmonyOS Gallery via `photoAccessHelper.PhotoType.VIDEO` + `showAssetsCreationDialog` with zero restricted ACL permissions (including independent cancellation, concurrency guard, and gallery title sanitization);
+  - Added `upstream-v085-compat.test.ts` covering video MIME inference and `FileSharer` contract compliance.
+- **Light & Dark Dual-Theme Orcea App Icons**:
+  - Shipped light silver and dark brushed-titanium Orcea app icons (16 assets across `AppScope` and `entry` `base`/`dark` layered foreground/background, `app_icon`, `icon`, `startIcon`, and `docs/assets`).
+- **Adaptive Cold-Start Anti-Flash Fix (4 Layers)**:
+  - Aligned all 4 cold-start layers (`color.json`, `EntryAbility` / `SystemBridge`, `Index.ets` / ArkWeb, and `build-harmony-web.mjs` boot HTML) to adaptive light (`#FFFFFF`) and dark (`#0A0A0A`) backgrounds, eliminating black flash in light mode and white flash in dark mode, with updated tests in `dark-boot-theme.test.ts`.
+
+---
+
 ## v0.0.83-hm.1 (2026-12-25)
 
 ### 中文更新说明
