@@ -16,7 +16,7 @@ const DOMAIN = 0x0000;
 const KV_PREF_NAME = 'orca_harmony_kv_store';
 const APPEARANCE_PREF_KEY = 'orca:appearance';
 const DARK_BOOT_BG_COLOR = '#0A0A0A';
-const LIGHT_BOOT_BG_COLOR = '#F6F6F6';
+const LIGHT_BOOT_BG_COLOR = '#FFFFFF';
 const WINDOW_INSET_RESYNC_DELAY_MS = 150;
 const MEMORY_WARNING_THROTTLE_MS = 5000;
 
@@ -73,7 +73,7 @@ export default class EntryAbility extends UIAbility {
   private resolveInitialColorScheme(): void {
     const colorMode = this.context.config.colorMode;
     const systemScheme =
-      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
+      colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ? 'dark' : 'light';
     const pref = this.readSavedAppearancePref();
     if (pref === 'light') {
       try {
@@ -127,7 +127,7 @@ export default class EntryAbility extends UIAbility {
     if (newConfig.colorMode !== undefined) {
       const pref = AppStorage.get<string>(STORAGE_KEY_APPEARANCE_PREF) ?? 'system';
       const scheme =
-        newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT ? 'light' : 'dark';
+        newConfig.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK ? 'dark' : 'light';
       if (pref === 'system') {
         AppStorage.setOrCreate(STORAGE_KEY_SYSTEM_COLOR_SCHEME, scheme);
         AppStorage.setOrCreate(STORAGE_KEY_COLOR_SCHEME, scheme);

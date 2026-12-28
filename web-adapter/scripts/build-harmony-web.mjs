@@ -1557,8 +1557,8 @@ function stripRepeatedBanner(metafile, outputFiles) {
 
 export const HARMONY_BOOT_THEME_STYLE =
   '<style id="orca-boot-theme">' +
-  ':root,html,body,#root{color-scheme:dark light;background-color:#0a0a0a;color:#fafafa}' +
-  '@media (prefers-color-scheme: light){:root,html,body,#root{background-color:#ffffff;color:#0a0a0a}}' +
+  ':root,html,body,#root{color-scheme:light dark;background-color:#ffffff;color:#0a0a0a}' +
+  '@media (prefers-color-scheme: dark){:root,html,body,#root{background-color:#0a0a0a;color:#fafafa}}' +
   'html[data-theme="dark"],html[data-theme="dark"] body,html[data-theme="dark"] #root{color-scheme:dark;background-color:#0a0a0a;color:#fafafa}' +
   'html[data-theme="light"],html[data-theme="light"] body,html[data-theme="light"] #root{color-scheme:light;background-color:#ffffff;color:#0a0a0a}' +
   '</style>'
@@ -1571,8 +1571,8 @@ export const HARMONY_BOOT_THEME_SCRIPT =
   "if(b&&typeof b.kvGetSync==='function'){p=b.kvGetSync('orca:appearance')}" +
   "else if(window.localStorage){p=localStorage.getItem('orca_kv::orca:appearance')}" +
   "if(p==='dark'||p==='light'){s=p}" +
-  "else if(window.matchMedia){s=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}" +
-  "var dark=s!=='light',bg=dark?'#0a0a0a':'#ffffff',fg=dark?'#fafafa':'#0a0a0a',d=document.documentElement;" +
+  "else if(window.matchMedia){s=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}" +
+  "var dark=s==='dark',bg=dark?'#0a0a0a':'#ffffff',fg=dark?'#fafafa':'#0a0a0a',d=document.documentElement;" +
   "d.dataset.theme=dark?'dark':'light';d.style.colorScheme=dark?'dark':'light';d.style.backgroundColor=bg;d.style.color=fg" +
   '}catch(e){}})();</script>'
 
@@ -1583,7 +1583,7 @@ export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
     '<head>\n' +
     '<meta charset="utf-8" />\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n' +
-    '<meta name="color-scheme" content="dark light" />\n' +
+    '<meta name="color-scheme" content="light dark" />\n' +
     '<link rel="icon" href="data:," />\n' +
     '<title>Orcea</title>\n' +
     `${HARMONY_BOOT_THEME_STYLE}\n` +

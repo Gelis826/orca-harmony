@@ -78,9 +78,9 @@ export class SystemBridge {
       this.lastSystemColorScheme = savedSystemScheme;
     } else {
       this.lastSystemColorScheme =
-        context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
-          ? 'light'
-          : 'dark';
+        context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK
+          ? 'dark'
+          : 'light';
     }
   }
 
@@ -255,7 +255,7 @@ export class SystemBridge {
     if (this.mainWindow) {
       const isLight = effectiveScheme === 'light';
       try {
-        this.mainWindow.setWindowBackgroundColor(isLight ? '#F6F6F6' : '#0A0A0A');
+        this.mainWindow.setWindowBackgroundColor(isLight ? '#FFFFFF' : '#0A0A0A');
       } catch {
         // Ignore window background errors on unsupported window states
       }

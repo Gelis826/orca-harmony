@@ -969,7 +969,7 @@ struct Index {
             })
               .width('100%')
               .height('100%')
-              .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+              .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
               .javaScriptAccess(true)
               .domStorageAccess(true)
               .fileAccess(true)
@@ -1075,7 +1075,7 @@ struct Index {
               ? 0
               : this.safeBottomVp
         })
-        .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+        .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
 
         if (this.nativeTabBar.visible && this.nativeTabBar.tabs.length > 0) {
           ImmersiveTabBar({
@@ -1106,7 +1106,7 @@ struct Index {
           .height('100%')
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
-          .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+          .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
           .hitTestBehavior(HitTestMode.Block)
           .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut }))
         }
@@ -1136,7 +1136,7 @@ struct Index {
           .padding({ left: 28, right: 28, top: this.safeTopVp, bottom: this.safeBottomVp })
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
-          .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+          .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
         }
 
         if (this.pastePrompt.visible) {
@@ -1169,6 +1169,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.colorScheme === 'light' ? '#F6F6F6' : '#0A0A0A')
+    .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
   }
 }

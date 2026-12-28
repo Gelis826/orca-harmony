@@ -57,18 +57,19 @@ function runBootScript(options: {
   return { style, dataset, getInitialStateCalled }
 }
 
-describe('dark-mode cold-start white-flash protection', () => {
-  it('renders color-scheme meta, dark-default boot CSS, and inline head init script in index.html', () => {
+describe('adaptive light/dark cold-start flash protection', () => {
+  it('renders color-scheme meta, adaptive boot CSS, and inline head init script in index.html', () => {
     const html = renderHarmonyIndexHtml({
       entryFileName: 'entry.js',
       scrollbarStyle: '::-webkit-scrollbar{width:0}'
     })
 
-    expect(html).toContain('<meta name="color-scheme" content="dark light" />')
+    expect(html).toContain('<meta name="color-scheme" content="light dark" />')
     expect(html).toContain(HARMONY_BOOT_THEME_STYLE)
     expect(html).toContain(HARMONY_BOOT_THEME_SCRIPT)
+    expect(html).toContain('background-color:#ffffff')
+    expect(html).toContain('@media (prefers-color-scheme: dark)')
     expect(html).toContain('background-color:#0a0a0a')
-    expect(html).toContain('@media (prefers-color-scheme: light)')
     expect(html).toContain('html[data-theme="dark"]')
     expect(html).toContain('html[data-theme="light"]')
     // Boot theme style & script must appear before the module script in <head>
@@ -79,7 +80,7 @@ describe('dark-mode cold-start white-flash protection', () => {
     expect(headEnd).toBeLessThan(modulePos)
   })
 
-  it('inline boot script honors saved appearance without calling destructive getInitialStateJson()', () => {
+  it('inline boot script honors saved appearance and system scheme without calling destructive getInitialStateJson()', () => {
     const savedDarkInLightSystem = runBootScript({ kvAppearance: 'dark', prefersLight: true })
     expect(savedDarkInLightSystem.dataset.theme).toBe('dark')
     expect(savedDarkInLightSystem.style.backgroundColor).toBe('#0a0a0a')
@@ -95,12 +96,17 @@ describe('dark-mode cold-start white-flash protection', () => {
     expect(systemDark.style.backgroundColor).toBe('#0a0a0a')
     expect(systemDark.getInitialStateCalled).toBe(false)
 
-    const defaultFallbackDark = runBootScript({ kvAppearance: null })
-    expect(defaultFallbackDark.dataset.theme).toBe('dark')
-    expect(defaultFallbackDark.style.backgroundColor).toBe('#0a0a0a')
+    const systemLight = runBootScript({ kvAppearance: 'system', prefersLight: true })
+    expect(systemLight.dataset.theme).toBe('light')
+    expect(systemLight.style.backgroundColor).toBe('#ffffff')
+    expect(systemLight.getInitialStateCalled).toBe(false)
+
+    const defaultFallbackLight = runBootScript({ kvAppearance: null })
+    expect(defaultFallbackLight.dataset.theme).toBe('light')
+    expect(defaultFallbackLight.style.backgroundColor).toBe('#ffffff')
   })
 
-  it('keeps dark start_window_background in both base and dark resources', () => {
+  it('matches start_window_background to light (#FFFFFF) in base and dark (#0A0A0A) in dark resources', () => {
     const baseColor = JSON.parse(
       readFileSync(
         resolve(projectRoot, 'harmony-app/entry/src/main/resources/base/element/color.json'),
@@ -114,7 +120,7 @@ describe('dark-mode cold-start white-flash protection', () => {
       )
     ) as { color: Array<{ name: string; value: string }> }
 
-    expect(baseColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#0A0A0A')
+    expect(baseColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#FFFFFF')
     expect(darkColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#0A0A0A')
   })
 
