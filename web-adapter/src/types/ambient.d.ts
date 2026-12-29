@@ -30,6 +30,24 @@ declare module '@orca-upstream-bottom-search-bar' {
   >
 }
 
+declare module '@orca-upstream-mobile-session-tab-swipe' {
+  import type { LayoutChangeEvent } from 'react-native'
+  export type MobileSessionTabSwipe = {
+    gesture: unknown
+    dragging: boolean
+    previous: unknown
+    next: unknown
+    layerStyles: unknown[]
+    onTrackLayout: (event: LayoutChangeEvent) => void
+    tapIsDragEnd: () => boolean
+  }
+  export function useMobileSessionTabSwipe(
+    tabs: readonly unknown[],
+    activeTabId: string | null,
+    switchSessionTab: (...args: unknown[]) => void
+  ): MobileSessionTabSwipe
+}
+
 declare module '@orca-upstream-host-stack-navigation' {
   export type HostStackNavigationState = Readonly<{
     key?: string
@@ -308,6 +326,14 @@ declare module '*/terminal-font-face-css.mjs' {
     'jetbrains-mono' | 'fira-code' | 'geist-mono',
     { readonly family: string }
   >
+}
+
+declare module '*/createAnimatedComponent/utils.js' {
+  export function flattenArray<T>(array: T | T[]): unknown[]
+  export function filterStyles(styles: unknown[]): {
+    animatedStyles: unknown[]
+    cssStyle: Record<string, unknown> | null
+  }
 }
 
 declare module 'node:fs' {

@@ -621,6 +621,10 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
   ],
   [
+    'src/session/tabs/use-mobile-session-tab-swipe',
+    resolve(adapterDir, 'src/shims/harmony-mobile-session-tab-swipe.ts')
+  ],
+  [
     'src/diagnostics/mobile-feedback-post',
     resolve(adapterDir, 'src/shims/harmony-mobile-feedback-post.ts')
   ],
@@ -1313,6 +1317,10 @@ function createBuildOptions(
         mobileDir,
         'src/components/nav-bar/BottomSearchBar.tsx'
       ),
+      '@orca-upstream-mobile-session-tab-swipe': resolve(
+        mobileDir,
+        'src/session/tabs/use-mobile-session-tab-swipe.ts'
+      ),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
@@ -1528,7 +1536,8 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
-    'web-adapter/src/shims/harmony-generation-store-file-system.ts'
+    'web-adapter/src/shims/harmony-generation-store-file-system.ts',
+    'web-adapter/src/shims/harmony-mobile-session-tab-swipe.ts'
   ]
   for (const suffix of requiredShims) {
     if (!allInputKeys.some((k) => k.endsWith(suffix))) {

@@ -18,6 +18,9 @@
       "react-native-safe-area-context": [
         "../orca-upstream/mobile/node_modules/react-native-safe-area-context"
       ],
+      "react-native-reanimated": [
+        "../orca-upstream/mobile/node_modules/react-native-reanimated"
+      ],
       "expo-router": ["../orca-upstream/mobile/node_modules/expo-router"],
       "expo-router/*": ["../orca-upstream/mobile/node_modules/expo-router/*"],
       "i18next": ["../orca-upstream/mobile/node_modules/i18next"],
