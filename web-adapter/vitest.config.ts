@@ -224,6 +224,11 @@ export default defineConfig({
     }
   },
   test: {
+    server: {
+      deps: {
+        inline: ['expo-router', 'react-native-safe-area-context', 'lucide-react-native', 'react-native-svg']
+      }
+    },
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx']
   }

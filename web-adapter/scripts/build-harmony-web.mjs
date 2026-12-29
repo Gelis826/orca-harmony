@@ -39,14 +39,78 @@ const { PAGE_GLOBALS_BANNER } = await import(
 const { reactNativeSvgWebPlugin } = await import(
   '../../orca-upstream/config/scripts/build/mobile-web-app/react-native-svg-web-plugin.mjs'
 )
-const {
-  ROUTE_ENTRY_NAMESPACE,
-  entryStaticClosure,
-  isScriptOutput,
-  sharedModulesToMerge
-} = await import(
-  '../../orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-chunk-grouping.mjs'
-)
+// Retained locally for esbuild chunk grouping & anchoring so build-harmony-web.mjs never
+// transitively imports `esbuild` from root `orca-upstream/node_modules` (which is not installed
+// in standalone mobile/CI builds after upstream mobile-web-app-chunk-grouping.mjs began importing
+// mobile-web-app-route-manifest.mjs).
+export const ROUTE_ENTRY_NAMESPACE = 'orca-route-entry'
+
+export const isScriptOutput = (path) => path.endsWith('.js')
+
+export function entryStaticClosure(metafile, entryOutputPath) {
+  const reached = new Set([entryOutputPath])
+  for (const current of reached) {
+    for (const imported of metafile.outputs[current]?.imports ?? []) {
+      if (imported.kind !== 'import-statement' || reached.has(imported.path)) {
+        continue
+      }
+      reached.add(imported.path)
+    }
+  }
+  return reached
+}
+
+const MERGED_SHARED_CHUNK_MAX_BYTES = 18 * 1024
+const MERGED_WIDELY_SHARED_UNUSED_MAX_BYTES = 4 * 1024
+
+export function sharedModulesToMerge(metafile, entryOutputPath) {
+  const { inputs, outputs } = metafile
+  const boot = entryStaticClosure(metafile, entryOutputPath)
+  const routeEntries = Object.entries(outputs).filter(([, output]) =>
+    output.entryPoint?.startsWith(`${ROUTE_ENTRY_NAMESPACE}:`)
+  )
+  const routeReach = new Map()
+  for (const [routePath] of routeEntries) {
+    for (const path of entryStaticClosure(metafile, routePath)) {
+      routeReach.set(path, (routeReach.get(path) ?? 0) + 1)
+    }
+  }
+  const costsLittleMerged = (path, bytes) =>
+    bytes <= MERGED_SHARED_CHUNK_MAX_BYTES ||
+    (bytes * (routeEntries.length - routeReach.get(path))) / routeEntries.length <=
+      MERGED_WIDELY_SHARED_UNUSED_MAX_BYTES
+  const merged = new Set(
+    Object.entries(outputs)
+      .filter(
+        ([path, output]) =>
+          isScriptOutput(path) &&
+          !output.entryPoint &&
+          !boot.has(path) &&
+          routeReach.has(path) &&
+          costsLittleMerged(path, output.bytes) &&
+          Object.keys(output.inputs).every((input) => inputs[input]?.format === 'esm')
+      )
+      .map(([path]) => path)
+  )
+  const importsUnmerged = (path) =>
+    outputs[path].imports.some(
+      ({ kind, path: imported }) =>
+        kind === 'import-statement' && !boot.has(imported) && !merged.has(imported)
+    )
+  for (let dropped = true; dropped; ) {
+    dropped = false
+    for (const path of merged) {
+      if (importsUnmerged(path)) {
+        merged.delete(path)
+        dropped = true
+      }
+    }
+  }
+  return [...merged]
+    .flatMap((path) => Object.keys(outputs[path].inputs))
+    .sort()
+    .map((input) => resolve(mobileDir, input))
+}
 
 // Retained locally for esbuild chunk anchoring after upstream v0.0.83 migrated its helper
 // to rolldown's `chunksToAbsorb`.

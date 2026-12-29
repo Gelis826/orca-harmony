@@ -4,6 +4,9 @@ import { IsFocusedContext } from 'expo-router/build/react-navigation/core/useIsF
 // False while the page's stack hides this screen under another one; screens outside that stack are always shown.
 export const RouteShownContext = createContext(true)
 
+// True while a panel in this screen covers most of what it still draws.
+export const ScreenCoveredContext = createContext(false)
+
 // The stack screen a Back claim belongs to; null outside the page's stack.
 export const BackClaimScopeContext = createContext<string | null>(null)
 

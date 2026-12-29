@@ -135,7 +135,7 @@ This runs `build` (46 routes / 45 code-split into `harmony-app/entry/src/main/re
 
 ### 3. Versioning Policy
 
-Version source of truth is [`harmony-version.json`](./harmony-version.json) (currently tracking upstream `0.0.85`, `harmonyRevision: 1` → `versionName: 0.0.85.1`, `versionCode: 8501`, `oh-package.json5: 0.0.85-hm.1`), synced via `scripts/sync-version.mjs`:
+Version source of truth is [`harmony-version.json`](./harmony-version.json) (currently tracking upstream `0.0.86`, `harmonyRevision: 1` → `versionName: 0.0.86.1`, `versionCode: 8601`, `oh-package.json5: 0.0.86-hm.1`), synced via `scripts/sync-version.mjs`:
 
 ```bash
 node scripts/sync-version.mjs          # Sync manifests after upstream update

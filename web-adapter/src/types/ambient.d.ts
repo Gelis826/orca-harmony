@@ -356,6 +356,16 @@ declare module '@orca-upstream-session-view-preferences' {
 }
 
 declare module '*/build-harmony-web.mjs' {
+  export const ROUTE_ENTRY_NAMESPACE: string
+  export function isScriptOutput(path: string): boolean
+  export function entryStaticClosure(
+    metafile: { outputs: Record<string, { imports?: Array<{ kind: string; path: string }> }> },
+    entryOutputPath: string
+  ): Set<string>
+  export function sharedModulesToMerge(
+    metafile: Record<string, unknown>,
+    entryOutputPath: string
+  ): string[]
   export const FORCE_NATIVE_OVER_WEB: Set<string>
   export const HARMONY_ROUTE_OVERRIDES: Map<string, string>
   export const HARMONY_SOURCE_OVERRIDES: Map<string, string>

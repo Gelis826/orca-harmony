@@ -229,7 +229,7 @@ pnpm -C web-adapter run verify
 
 ### 3. 版本号规范
 
-项目版本唯一真相源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.85`，`harmonyRevision: 1`，派生应用版本 `0.0.85.1` / `versionCode: 8501`，`oh-package.json5` 为 `0.0.85-hm.1`），通过 `scripts/sync-version.mjs` 统一维护：
+项目版本唯一真相源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.86`，`harmonyRevision: 1`，派生应用版本 `0.0.86.1` / `versionCode: 8601`，`oh-package.json5` 为 `0.0.86-hm.1`），通过 `scripts/sync-version.mjs` 统一维护：
 
 ```bash
 node scripts/sync-version.mjs          # 同步上游版本号后更新派生文件

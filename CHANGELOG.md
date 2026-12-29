@@ -5,6 +5,38 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.86-hm.1 (2026-12-29)
+
+### 中文更新说明
+- **修复 GitHub Actions CI `ERR_MODULE_NOT_FOUND: esbuild` 构建报错**：
+  - 上游 `orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-chunk-grouping.mjs` 新增了对 `mobile-web-app-route-manifest.mjs`（顶层静态引入 `esbuild`）的依赖，导致仅安装 `orca-upstream/mobile` 依赖的 CI/独立构建环境因缺少上游根 `orca-upstream/node_modules` 而报错；
+  - 将 `ROUTE_ENTRY_NAMESPACE`、`isScriptOutput`、`entryStaticClosure` 与 `sharedModulesToMerge` 4 个纯函数内联保留在 `web-adapter/scripts/build-harmony-web.mjs` 中，彻底解耦上游根 `node_modules` 依赖，并新增 `upstream-v086-compat.test.ts` 防回归单测；
+  - 在 `web-adapter/vitest.config.ts` 中补充 `server.deps.inline` 配置（`expo-router`、`react-native-safe-area-context`、`lucide-react-native`、`react-native-svg`），适配上游升级至 Vitest 5.1.2 / Expo SDK 58 后的模块解析与 `vi.mock` 拦截（19/19 测试套件、160/160 用例全部通过）。
+- **上游同步（`v0.0.86` / `4a3a438e9a`）与鸿蒙零侵入适配**：
+  - 零侵入同步官方 `stablyai/orca` 至 `v0.0.86`（46 个移动端路由，45 个按需代码分割，启用 React Compiler 记忆化编译 3,619 个文件 / 1,470 个自动记忆化文件），版本号升至 `0.0.86.1`（`versionCode: 8601` / `b8601`），`oh-package.json5` 同步至 `0.0.86-hm.1`；
+  - 在 `harmony-route-shown.ts` 补齐上游新增的 `ScreenCoveredContext` 导出，适配会话侧栏/覆盖层注意力阅读状态判断；
+  - 在 `harmony-mobile-home-tab-bar.tsx` 对齐上游 `home.tabs.sessions` 回退文案为 `Threads`，验证 `warmUpWebShell` 空操作桩与全量核心 Shim 注入完整性；
+  - 自动继承上游 v0.0.86 移动端全部功能与修复（宽屏 More 弹窗全宽底栏、发送到 Bot 面板、Bot 评论图片比例与选中附件操作、中文本地化修正、实时聊天缩放与键盘收起滚动位置保持、Relay 建连竞速与 Web Bundle 分包获取等）。
+- **全新浅/深双态萌宠图标与启动性能优化**：
+  - 包含全新浅/深双态干净分层背景 Orcea 应用图标（`58fbbd9`）；
+  - 包含 PR #2（`334b51a`）异步清理过期媒体缓存优化，避免冷启动阻塞。
+
+### English What's Changed
+- **Fixed GitHub Actions CI `ERR_MODULE_NOT_FOUND: esbuild` Build Failure**:
+  - Upstream `orca-upstream/config/scripts/build/mobile-web-app/mobile-web-app-chunk-grouping.mjs` began statically importing `mobile-web-app-route-manifest.mjs` (which imports bare `'esbuild'`), breaking standalone mobile/CI builds that only install `orca-upstream/mobile/node_modules` without root `orca-upstream/node_modules`;
+  - Inlined the 4 pure chunk-grouping helpers (`ROUTE_ENTRY_NAMESPACE`, `isScriptOutput`, `entryStaticClosure`, `sharedModulesToMerge`) locally inside `web-adapter/scripts/build-harmony-web.mjs`, eliminating the transitive root `node_modules` dependency, with regression coverage in `upstream-v086-compat.test.ts`;
+  - Added `server.deps.inline` (`expo-router`, `react-native-safe-area-context`, `lucide-react-native`, `react-native-svg`) to `web-adapter/vitest.config.ts` for upstream's Vitest 5.1.2 / Expo SDK 58 upgrade (19/19 test files, 160/160 tests passing).
+- **Upstream Sync (`v0.0.86` / `4a3a438e9a`) & Zero-Invasive HarmonyOS Adaptation**:
+  - Synced official `stablyai/orca` to `v0.0.86` (46 routes, 45 code-split, React Compiler transforming 3,619 files with 1,470 memoized), bumping `versionName` to `0.0.86.1` (`versionCode: 8601` / `b8601`) and `oh-package.json5` to `0.0.86-hm.1`;
+  - Added upstream's new `ScreenCoveredContext` export in `harmony-route-shown.ts` for session sidebar/overlay attention-read tracking;
+  - Aligned the `home.tabs.sessions` fallback label in `harmony-mobile-home-tab-bar.tsx` to `Threads` and verified the `warmUpWebShell` stub and all core shim injections;
+  - Automatically inherited all upstream v0.0.86 mobile features and fixes (full-width More sheet tab bar on wide screens, Send-to-Bot sheet, Bot item comment image aspect ratio & selected attachment actions, Simplified Chinese i18n fixes, live chat resize/keyboard scroll preservation, relay opening hedge, and mobile web bundle pack fetch).
+- **Dual-Theme Orcea App Icons & Startup Optimization**:
+  - Includes the new dual-theme Orcea app icons with clean layered backgrounds (`58fbbd9`);
+  - Includes PR #2 (`334b51a`) asynchronous cleanup of expired media cache to avoid cold-start blocking.
+
+---
+
 ## v0.0.85-hm.1 (2026-12-28)
 
 ### 中文更新说明
