@@ -10,8 +10,87 @@ const harmonyRoot = resolve(projectRoot, 'harmony-app')
 const mobileDir = resolve(projectRoot, 'orca-upstream/mobile')
 const adapterProtocolPath = resolve(adapterDir, 'src/bridge/harmony-bridge-protocol.ts')
 
-const requireFromMobile = createRequire(join(mobileDir, 'package.json'))
-const ts = requireFromMobile('typescript-api')
+function loadArkTsSyntaxChecker() {
+  const pkgPaths = [
+    join(mobileDir, 'package.json'),
+    join(adapterDir, 'package.json')
+  ].filter((p) => existsSync(p))
+  const requireCandidates = pkgPaths.map((p) => createRequire(p))
+
+  // 1. Prefer TypeScript JS Compiler API when available (TS <=6 `typescript` or `typescript-api` alias)
+  for (const req of requireCandidates) {
+    for (const pkgName of ['typescript', 'typescript-api']) {
+      try {
+        const mod = req(pkgName)
+        if (
+          mod &&
+          typeof mod.createSourceFile === 'function' &&
+          mod.ScriptTarget &&
+          mod.ScriptKind
+        ) {
+          return {
+            engine: `${pkgName}@${mod.version ?? 'unknown'}`,
+            checkSyntax(filePath, src) {
+              const sf = mod.createSourceFile(
+                filePath,
+                src,
+                mod.ScriptTarget.ES2022,
+                true,
+                mod.ScriptKind.TS
+              )
+              return (sf.parseDiagnostics ?? []).map((d) =>
+                typeof d.messageText === 'string'
+                  ? d.messageText
+                  : (d.messageText?.messageText ?? String(d.messageText))
+              )
+            }
+          }
+        }
+      } catch {
+        // Not installed or incompatible from this root; try next candidate
+      }
+    }
+  }
+
+  // 2. Fallback to esbuild's TypeScript parser (e.g. TypeScript 7.x native CLI package
+  //    without JS Compiler API when upstream no longer ships `typescript-api`)
+  for (const req of requireCandidates) {
+    try {
+      const esbuild = req('esbuild')
+      if (esbuild && typeof esbuild.transformSync === 'function') {
+        return {
+          engine: `esbuild@${esbuild.version ?? 'unknown'}`,
+          checkSyntax(filePath, src) {
+            try {
+              esbuild.transformSync(src, {
+                loader: 'ts',
+                sourcefile: filePath,
+                target: 'es2022'
+              })
+              return []
+            } catch (err) {
+              if (Array.isArray(err?.errors) && err.errors.length > 0) {
+                return err.errors.map((e) => {
+                  const loc = e.location ? `:${e.location.line}:${e.location.column}` : ''
+                  return `${e.text}${loc}`
+                })
+              }
+              return [err?.message ?? String(err)]
+            }
+          }
+        }
+      }
+    } catch {
+      // esbuild not available from this root; try next candidate
+    }
+  }
+
+  throw new Error(
+    'Unable to load an ArkTS/TypeScript syntax checker (tried typescript, typescript-api, and esbuild from orca-upstream/mobile and web-adapter).'
+  )
+}
+
+const syntaxChecker = loadArkTsSyntaxChecker()
 
 let failures = 0
 function fail(msg) {
@@ -179,15 +258,15 @@ for (const locale of ['base', 'zh_CN', 'en_US']) {
 }
 
 // 3. Parse & audit all .ets files
+ok(`ArkTS syntax checker engine: ${syntaxChecker.engine}`)
 const etsFiles = walk(harmonyRoot, (n) => /\.ets$/.test(n))
 for (const f of etsFiles) {
   const src = readFileSync(f, 'utf8')
   const rel = relative(harmonyRoot, f).replace(/\\/g, '/')
-  const sf = ts.createSourceFile(f, src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS)
-  const parseDiags = sf.parseDiagnostics ?? []
   const isArkUiDeclarativeFile = rel.endsWith('pages/Index.ets') || rel.includes('ets/components/')
-  if (parseDiags.length > 0 && !isArkUiDeclarativeFile) {
-    fail(`Syntax errors in ${rel}: ${parseDiags.map((d) => d.messageText).join('; ')}`)
+  const parseErrors = isArkUiDeclarativeFile ? [] : syntaxChecker.checkSyntax(f, src)
+  if (parseErrors.length > 0) {
+    fail(`Syntax errors in ${rel}: ${parseErrors.join('; ')}`)
   } else {
     ok(`ArkTS syntax valid: ${rel}`)
   }
