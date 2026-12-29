@@ -1,11 +1,10 @@
 // Extends upstream's lightweight web-entry/reanimated-page.mjs with layout animations used on root
-// Home tabs AND automatic SharedValue dependency tracking for web builds without the Babel plugin.
+// Home tabs AND zero-overhead pass-through when explicit dependency arrays are provided.
 import { useLayoutEffect, useRef } from 'react'
 import {
   useAnimatedReaction as origUseAnimatedReaction,
   useAnimatedStyle as origUseAnimatedStyle,
   useDerivedValue as origUseDerivedValue,
-  useSharedValue as origUseSharedValue,
   withTiming as origWithTiming
 } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
 import {
@@ -30,6 +29,7 @@ export {
   useEvent,
   useFrameCallback,
   useReducedMotion,
+  useSharedValue,
   interpolateColor,
   interpolate,
   isSharedValue,
@@ -102,11 +102,14 @@ export function withTiming(toValue, userConfig, callback) {
   return anim
 }
 
-export function useSharedValue(initialValue) {
-  return instrumentSharedValue(origUseSharedValue(initialValue))
+export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProps = false) {
+  if (Array.isArray(dependencies)) {
+    return origUseAnimatedStyle(updater, dependencies, adapters, isAnimatedProps)
+  }
+  return useAutoTrackedAnimatedStyle(updater, dependencies, adapters, isAnimatedProps)
 }
 
-export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProps = false) {
+function useAutoTrackedAnimatedStyle(updater, dependencies, adapters, isAnimatedProps = false) {
   const latestUpdaterRef = useRef(updater)
   latestUpdaterRef.current = updater
 
@@ -184,6 +187,13 @@ export function useAnimatedStyle(updater, dependencies, adapters, isAnimatedProp
 }
 
 export function useDerivedValue(updater, dependencies) {
+  if (Array.isArray(dependencies)) {
+    return origUseDerivedValue(updater, dependencies)
+  }
+  return useAutoTrackedDerivedValue(updater, dependencies)
+}
+
+function useAutoTrackedDerivedValue(updater, dependencies) {
   const latestUpdaterRef = useRef(updater)
   latestUpdaterRef.current = updater
 
@@ -202,12 +212,17 @@ export function useDerivedValue(updater, dependencies) {
     }
     resolvedDeps = trackedRef.current
   }
-  return instrumentSharedValue(
-    origUseDerivedValue(autoTrack ? stableWrapperRef.current : updater, resolvedDeps)
-  )
+  return origUseDerivedValue(autoTrack ? stableWrapperRef.current : updater, resolvedDeps)
 }
 
 export function useAnimatedReaction(prepare, react, dependencies) {
+  if (Array.isArray(dependencies)) {
+    return origUseAnimatedReaction(prepare, react, dependencies)
+  }
+  return useAutoTrackedAnimatedReaction(prepare, react, dependencies)
+}
+
+function useAutoTrackedAnimatedReaction(prepare, react, dependencies) {
   const latestPrepareRef = useRef(prepare)
   latestPrepareRef.current = prepare
   const latestReactRef = useRef(react)

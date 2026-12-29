@@ -4,7 +4,8 @@ import {
   getHarmonyInitialState,
   invokeHarmonyAsync,
   isRunningInHarmonyOS,
-  subscribeHarmonyEvent
+  subscribeHarmonyEvent,
+  subscribeHarmonyWsBinaryFrame
 } from '../bridge/harmony-bridge-client'
 import type { HarmonyWsEventPayload } from '../bridge/harmony-bridge-protocol'
 import {
@@ -21,25 +22,40 @@ const WS_CLOSED = 3
 let nextSocketSeq = 1
 let nativeWsUnavailable = false
 let wsEventUnsub: (() => void) | null = null
+let wsBinaryUnsub: (() => void) | null = null
 const activeNativeSockets = new Map<string, HarmonyNativeRelayWebSocket>()
 
 function ensureWsEventDispatcher(): void {
-  if (wsEventUnsub) {
-    return
+  if (!wsEventUnsub) {
+    wsEventUnsub = subscribeHarmonyEvent('wsEvent', (payload: HarmonyWsEventPayload) => {
+      const socket = activeNativeSockets.get(payload.socketId)
+      if (!socket) {
+        return
+      }
+      socket.handleNativeEvent(payload)
+    })
   }
-  wsEventUnsub = subscribeHarmonyEvent('wsEvent', (payload: HarmonyWsEventPayload) => {
-    const socket = activeNativeSockets.get(payload.socketId)
-    if (!socket) {
-      return
-    }
-    socket.handleNativeEvent(payload)
-  })
+  if (!wsBinaryUnsub) {
+    wsBinaryUnsub = subscribeHarmonyWsBinaryFrame((socketId: string, data: ArrayBuffer) => {
+      const socket = activeNativeSockets.get(socketId)
+      if (!socket) {
+        return
+      }
+      socket.handleNativeBinaryFrame(data)
+    })
+  }
 }
 
 function maybeReleaseWsEventDispatcher(): void {
-  if (activeNativeSockets.size === 0 && wsEventUnsub) {
-    wsEventUnsub()
-    wsEventUnsub = null
+  if (activeNativeSockets.size === 0) {
+    if (wsEventUnsub) {
+      wsEventUnsub()
+      wsEventUnsub = null
+    }
+    if (wsBinaryUnsub) {
+      wsBinaryUnsub()
+      wsBinaryUnsub = null
+    }
   }
 }
 
@@ -105,6 +121,7 @@ class HarmonyNativeRelayWebSocket {
   private fallbackSocket: WebSocket | null = null
   private closedByCaller = false
   private closeEmitted = false
+  private pendingInboundBeforeOpen: Array<string | ArrayBuffer> = []
   private readonly upgradeHeaders: Record<string, string> | undefined
 
   constructor(url: string, headers?: Record<string, string>) {
@@ -159,6 +176,7 @@ class HarmonyNativeRelayWebSocket {
 
   private switchToBrowserFallback(): void {
     nativeWsUnavailable = true
+    this.pendingInboundBeforeOpen = []
     activeNativeSockets.delete(this.socketId)
     maybeReleaseWsEventDispatcher()
     if (this.closedByCaller) {
@@ -185,6 +203,24 @@ class HarmonyNativeRelayWebSocket {
     }
   }
 
+  private deliverOrQueueInboundMessage(data: string | ArrayBuffer): void {
+    if (this.closedByCaller || this.closeEmitted) {
+      return
+    }
+    if (this.readyState === WS_CONNECTING) {
+      this.pendingInboundBeforeOpen.push(data)
+      return
+    }
+    this.onmessage?.({ data } as MessageEvent)
+  }
+
+  handleNativeBinaryFrame(data: ArrayBuffer): void {
+    if (this.fallbackSocket) {
+      return
+    }
+    this.deliverOrQueueInboundMessage(data)
+  }
+
   handleNativeEvent(payload: HarmonyWsEventPayload): void {
     if (this.fallbackSocket) {
       return
@@ -195,6 +231,16 @@ class HarmonyNativeRelayWebSocket {
       }
       this.readyState = WS_OPEN
       this.onopen?.({ type: 'open' } as Event)
+      if (this.pendingInboundBeforeOpen.length > 0) {
+        const queued = this.pendingInboundBeforeOpen
+        this.pendingInboundBeforeOpen = []
+        for (const item of queued) {
+          if (this.closedByCaller || this.closeEmitted) {
+            break
+          }
+          this.onmessage?.({ data: item } as MessageEvent)
+        }
+      }
       return
     }
     if (payload.type === 'message') {
@@ -202,11 +248,11 @@ class HarmonyNativeRelayWebSocket {
         return
       }
       if (typeof payload.text === 'string') {
-        this.onmessage?.({ data: payload.text } as MessageEvent)
+        this.deliverOrQueueInboundMessage(payload.text)
       } else if (typeof payload.binaryBase64 === 'string') {
         try {
           const buf = decodeCanonicalBase64ToArrayBuffer(payload.binaryBase64)
-          this.onmessage?.({ data: buf } as MessageEvent)
+          this.deliverOrQueueInboundMessage(buf)
         } catch {
           this.emitError('Failed to decode native WebSocket binary frame')
         }
@@ -297,6 +343,7 @@ class HarmonyNativeRelayWebSocket {
     this.closeEmitted = true
     this.readyState = WS_CLOSED
     this.bufferedAmount = 0
+    this.pendingInboundBeforeOpen = []
     activeNativeSockets.delete(this.socketId)
     maybeReleaseWsEventDispatcher()
     this.onclose?.({ code, reason, wasClean: code === 1000 } as CloseEvent)

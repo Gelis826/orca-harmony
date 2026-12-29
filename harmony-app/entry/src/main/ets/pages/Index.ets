@@ -55,10 +55,21 @@ const BLANKLESS_MIN_SIMILARITY = 0.33;
 const MAX_RENDER_RECOVERIES_PER_MINUTE = 3;
 const RENDER_HANG_CONFIRM_DELAY_MS = 6000;
 const SPLASH_SAFETY_TIMEOUT_MS = 3500;
+const IDLE_PRECOMPILE_DELAY_MS = 1800;
+const IDLE_PRECOMPILE_STEP_MS = 250;
+const IDLE_PRECOMPILE_MAX_COUNT = 4;
+const WARM_RAWFILE_CACHE_MAX_BYTES = 4 * 1024 * 1024;
+
+interface WebManifestAssetMeta {
+  path?: string;
+  bytes?: number;
+}
 
 interface WebManifestMeta {
   builtAt?: string;
   entryStaticPaths?: string[];
+  idlePrecompilePaths?: string[];
+  assets?: WebManifestAssetMeta[];
 }
 
 function mimeTypeForPath(filePath: string): string {
@@ -110,7 +121,13 @@ struct Index {
   private abilityContext: common.UIAbilityContext | null = null;
   private bundleEtag: string = 'orca-v1';
   private precompilePaths: Array<string> = [ENTRY_JS_PATH];
+  private idlePrecompilePaths: Array<string> = [];
+  private idlePrecompiledDone: Set<string> = new Set<string>();
+  private idlePrecompileTimer: number = -1;
+  private idlePrecompileRunId: number = 0;
   private bootRawfileCache: Map<string, Uint8Array> = new Map<string, Uint8Array>();
+  private warmRawfileCache: Map<string, Uint8Array> = new Map<string, Uint8Array>();
+  private warmRawfileCacheBytes: number = 0;
   private lastBottomTabBarJson: string = '';
   private blanklessKey: string = '';
   private blanklessShouldStart: boolean = false;
@@ -227,7 +244,9 @@ struct Index {
 
   aboutToDisappear(): void {
     this.clearRenderHangTimer();
+    this.cancelIdlePrecompileTimer();
     this.bootRawfileCache.clear();
+    this.clearWarmRawfileCache();
     if (this.splashSafetyTimer !== -1) {
       clearTimeout(this.splashSafetyTimer);
       this.splashSafetyTimer = -1;
@@ -236,9 +255,60 @@ struct Index {
     this.bridge = null;
   }
 
+  private cancelIdlePrecompileTimer(): void {
+    this.idlePrecompileRunId += 1;
+    if (this.idlePrecompileTimer !== -1) {
+      clearTimeout(this.idlePrecompileTimer);
+      this.idlePrecompileTimer = -1;
+    }
+  }
+
+  private clearWarmRawfileCache(): void {
+    this.warmRawfileCache.clear();
+    this.warmRawfileCacheBytes = 0;
+  }
+
+  private putWarmRawfileCache(scriptPath: string, bytes: Uint8Array): void {
+    if (bytes.byteLength <= 0 || bytes.byteLength > WARM_RAWFILE_CACHE_MAX_BYTES) {
+      return;
+    }
+    const existing = this.warmRawfileCache.get(scriptPath);
+    if (existing !== undefined) {
+      this.warmRawfileCacheBytes = Math.max(0, this.warmRawfileCacheBytes - existing.byteLength);
+      this.warmRawfileCache.delete(scriptPath);
+    }
+    while (
+      this.warmRawfileCache.size > 0 &&
+      this.warmRawfileCacheBytes + bytes.byteLength > WARM_RAWFILE_CACHE_MAX_BYTES
+    ) {
+      const oldestKey = this.warmRawfileCache.keys().next().value as string | undefined;
+      if (!oldestKey) {
+        break;
+      }
+      const oldest = this.warmRawfileCache.get(oldestKey);
+      this.warmRawfileCache.delete(oldestKey);
+      if (oldest !== undefined) {
+        this.warmRawfileCacheBytes = Math.max(0, this.warmRawfileCacheBytes - oldest.byteLength);
+      }
+    }
+    this.warmRawfileCache.set(scriptPath, bytes);
+    this.warmRawfileCacheBytes += bytes.byteLength;
+  }
+
+  private takeWarmRawfileCache(scriptPath: string): Uint8Array | undefined {
+    const cached = this.warmRawfileCache.get(scriptPath);
+    if (cached !== undefined) {
+      this.warmRawfileCache.delete(scriptPath);
+      this.warmRawfileCacheBytes = Math.max(0, this.warmRawfileCacheBytes - cached.byteLength);
+    }
+    return cached;
+  }
+
   private loadBundleManifestMeta(ctx: common.UIAbilityContext): void {
     this.bundleEtag = '"orca-v1"';
     this.precompilePaths = [ENTRY_JS_PATH];
+    this.idlePrecompilePaths = [];
+    this.idlePrecompiledDone.clear();
     try {
       const bytes = ctx.resourceManager.getRawFileContentSync(`${RAWFILE_WEB_PREFIX}harmony-web-manifest.json`);
       const text = util.TextDecoder.create('utf-8').decodeToString(bytes);
@@ -258,9 +328,154 @@ struct Index {
           this.precompilePaths = nextPaths;
         }
       }
+      const nextIdle: Array<string> = [];
+      if (parsed && Array.isArray(parsed.idlePrecompilePaths) && parsed.idlePrecompilePaths.length > 0) {
+        for (let i = 0; i < parsed.idlePrecompilePaths.length && nextIdle.length < IDLE_PRECOMPILE_MAX_COUNT; i++) {
+          const item = parsed.idlePrecompilePaths[i];
+          if (
+            typeof item === 'string' &&
+            item.startsWith('assets/') &&
+            item.endsWith('.js') &&
+            !this.precompilePaths.includes(item) &&
+            !nextIdle.includes(item)
+          ) {
+            nextIdle.push(item);
+          }
+        }
+      } else if (parsed && Array.isArray(parsed.assets) && parsed.assets.length > 0) {
+        const candidates: Array<WebManifestAssetMeta> = [];
+        for (let i = 0; i < parsed.assets.length; i++) {
+          const asset = parsed.assets[i];
+          const p = asset ? asset.path : undefined;
+          if (
+            typeof p === 'string' &&
+            p.startsWith('assets/chunk-') &&
+            p.endsWith('.js') &&
+            !this.precompilePaths.includes(p)
+          ) {
+            candidates.push(asset);
+          }
+        }
+        candidates.sort((a: WebManifestAssetMeta, b: WebManifestAssetMeta) => (b.bytes ?? 0) - (a.bytes ?? 0));
+        for (let i = 0; i < candidates.length && nextIdle.length < IDLE_PRECOMPILE_MAX_COUNT; i++) {
+          const p = candidates[i].path;
+          if (typeof p === 'string' && !nextIdle.includes(p)) {
+            nextIdle.push(p);
+          }
+        }
+      }
+      this.idlePrecompilePaths = nextIdle;
     } catch {
       // Fall back to default ETag and entry.js when manifest cannot be read
     }
+  }
+
+  private scheduleIdleScriptPrecompile(): void {
+    this.cancelIdlePrecompileTimer();
+    if (!this.abilityContext || this.idlePrecompilePaths.length === 0) {
+      return;
+    }
+    let hasPending = false;
+    for (let i = 0; i < this.idlePrecompilePaths.length; i++) {
+      if (!this.idlePrecompiledDone.has(this.idlePrecompilePaths[i])) {
+        hasPending = true;
+        break;
+      }
+    }
+    if (!hasPending) {
+      return;
+    }
+    const runId = this.idlePrecompileRunId;
+    this.idlePrecompileTimer = setTimeout(() => {
+      this.idlePrecompileTimer = -1;
+      this.runNextIdlePrecompile(runId, 0);
+    }, IDLE_PRECOMPILE_DELAY_MS);
+  }
+
+  private runNextIdlePrecompile(runId: number, startIndex: number): void {
+    if (runId !== this.idlePrecompileRunId || !this.abilityContext || this.appState !== 'active') {
+      return;
+    }
+    let nextIndex = startIndex;
+    while (
+      nextIndex < this.idlePrecompilePaths.length &&
+      this.idlePrecompiledDone.has(this.idlePrecompilePaths[nextIndex])
+    ) {
+      nextIndex += 1;
+    }
+    if (nextIndex >= this.idlePrecompilePaths.length) {
+      hilog.info(
+        DOMAIN,
+        TAG,
+        'Idle JS precompile completed (%{public}d core lazy chunks)',
+        this.idlePrecompiledDone.size
+      );
+      return;
+    }
+    const scriptPath = this.idlePrecompilePaths[nextIndex];
+    const cacheOptions: webview.CacheOptions = {
+      responseHeaders: [
+        {
+          headerKey: 'E-Tag',
+          headerValue: this.bundleEtag
+        }
+      ]
+    };
+    this.abilityContext.resourceManager
+      .getRawFileContent(`${RAWFILE_WEB_PREFIX}${scriptPath}`)
+      .then((scriptBytes: Uint8Array) => {
+        if (runId !== this.idlePrecompileRunId) {
+          return;
+        }
+        this.putWarmRawfileCache(scriptPath, scriptBytes);
+        return this.webController
+          .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
+          .then((code: number) => {
+            this.idlePrecompiledDone.add(scriptPath);
+            hilog.info(
+              DOMAIN,
+              TAG,
+              'Idle JS precompile %{public}s (%{public}d B) result=%{public}d',
+              scriptPath,
+              scriptBytes.byteLength,
+              code
+            );
+          })
+          .catch((err: Object) => {
+            this.idlePrecompiledDone.add(scriptPath);
+            hilog.warn(
+              DOMAIN,
+              TAG,
+              'Idle JS precompile %{public}s skipped: %{public}s',
+              scriptPath,
+              JSON.stringify(err)
+            );
+          });
+      })
+      .catch((err: Object) => {
+        hilog.warn(
+          DOMAIN,
+          TAG,
+          'Idle JS precompile async read failed for %{public}s: %{public}s',
+          scriptPath,
+          JSON.stringify(err)
+        );
+      })
+      .finally(() => {
+        if (runId === this.idlePrecompileRunId && nextIndex + 1 < this.idlePrecompilePaths.length) {
+          this.idlePrecompileTimer = setTimeout(() => {
+            this.idlePrecompileTimer = -1;
+            this.runNextIdlePrecompile(runId, nextIndex + 1);
+          }, IDLE_PRECOMPILE_STEP_MS);
+        } else if (runId === this.idlePrecompileRunId) {
+          hilog.info(
+            DOMAIN,
+            TAG,
+            'Idle JS precompile completed (%{public}d core lazy chunks)',
+            this.idlePrecompiledDone.size
+          );
+        }
+      });
   }
 
   private precompileBootScript(): void {
@@ -358,6 +573,7 @@ struct Index {
       reasonCode
     );
     this.renderNotRespondingActive = false;
+    this.cancelIdlePrecompileTimer();
     this.bridge?.setPageReady(false);
     this.bridge?.resetAfterRenderCrash();
     const now = Date.now();
@@ -395,6 +611,7 @@ struct Index {
 
   private handleRenderExited(reasonCode: number): void {
     this.clearRenderHangTimer();
+    this.cancelIdlePrecompileTimer();
     this.renderNotRespondingActive = false;
     hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
     this.bridge?.setPageReady(false);
@@ -610,6 +827,7 @@ struct Index {
   }
 
   onMemoryWarningChanged(): void {
+    this.clearWarmRawfileCache();
     if (!this.memoryWarningJson || this.memoryWarningJson.length === 0) {
       return;
     }
@@ -894,6 +1112,8 @@ struct Index {
     const isAsset = pathPart.startsWith('assets/') || pathPart.endsWith('.json') || pathPart.endsWith('.html');
     const isImmutableHashedAsset =
       pathPart.startsWith('assets/chunk-') || pathPart.startsWith('assets/asset-');
+    const isBundledScriptAsset =
+      pathPart.startsWith('assets/') && pathPart.endsWith('.js');
     const rawfilePath =
       pathPart.length === 0 || !isAsset
         ? `${RAWFILE_WEB_PREFIX}index.html`
@@ -906,6 +1126,8 @@ struct Index {
         if (cached !== undefined) {
           content = cached;
           this.bootRawfileCache.delete(pathPart);
+        } else {
+          content = this.takeWarmRawfileCache(pathPart);
         }
       }
       if (content === undefined) {
@@ -918,7 +1140,7 @@ struct Index {
           headerValue: isImmutableHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache'
         }
       ];
-      if (pathPart === ENTRY_JS_PATH || this.precompilePaths.includes(pathPart)) {
+      if (isBundledScriptAsset) {
         headers.push({
           headerKey: 'E-Tag',
           headerValue: this.bundleEtag
@@ -997,6 +1219,8 @@ struct Index {
               })
               .onPageBegin((event) => {
                 this.handleRenderProcessResponding();
+                this.cancelIdlePrecompileTimer();
+                this.bridge?.teardownWsMessagePort();
                 if (
                   this.blanklessShouldStart &&
                   event &&
@@ -1027,8 +1251,10 @@ struct Index {
                 const mainWin = AppStorage.get<window.Window>(STORAGE_KEY_MAIN_WINDOW) ?? null;
                 this.bridge?.setMainWindow(mainWin);
                 this.bridge?.setPageReady(true);
+                this.bridge?.setupWsMessagePort();
                 this.measureSafeAreaFromWindow(mainWin);
                 this.onKeyboardChanged();
+                this.scheduleIdleScriptPrecompile();
               })
               .onRenderExited((event) => {
                 this.handleRenderExited(event ? event.renderExitReason : -1);

@@ -336,6 +336,29 @@ declare module '*/createAnimatedComponent/utils.js' {
   }
 }
 
+declare module '*/reanimated-harmony.mjs' {
+  export function useSharedValue<T>(initialValue: T): { value: T }
+  export function useAnimatedStyle(
+    updater: () => Record<string, unknown>,
+    dependencies?: readonly unknown[],
+    adapters?: unknown,
+    isAnimatedProps?: boolean
+  ): { initial?: { value?: Record<string, unknown>; updater?: unknown } }
+  export function useDerivedValue<T>(updater: () => T, dependencies?: readonly unknown[]): {
+    value: T
+  }
+  export function useAnimatedReaction<T>(
+    prepare: () => T,
+    react: (prepared: T, previous: T | null) => void,
+    dependencies?: readonly unknown[]
+  ): void
+  export function withTiming(
+    toValue: number,
+    userConfig?: { duration?: number; easing?: (t: number) => number },
+    callback?: (finished?: boolean) => void
+  ): Record<string, unknown>
+}
+
 declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string
 }

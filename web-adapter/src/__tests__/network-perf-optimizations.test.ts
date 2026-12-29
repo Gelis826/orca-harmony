@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gzipSync } from 'fflate'
-import { __resetHarmonyBridgeForTests } from '../bridge/harmony-bridge-client'
+import {
+  __resetHarmonyBridgeForTests,
+  decodeHarmonyWsBinaryFrame,
+  encodeHarmonyWsBinaryFrame,
+  HARMONY_WS_PORT_INIT_MESSAGE,
+  HARMONY_WS_PORT_READY_ACK
+} from '../bridge/harmony-bridge-client'
 import type { NativeOrcaHarmonyBridge } from '../bridge/harmony-bridge-protocol'
 import { receiveBinaryAsBase64 } from '../shims/harmony-websocket-payload-bytes'
 import {
@@ -608,5 +614,133 @@ describe('HarmonyOS Network & Bridge Performance Optimizations', () => {
       expect(createdBrowser).toHaveLength(1)
     })
     expect(createdBrowser[0]?.binaryType).toBe('arraybuffer')
+  })
+
+  it('delivers binary ArrayBuffer and control frames in order over WebMessagePort and buffers pre-open frames', () => {
+    // Round-trip binary framing check (including 0-byte payload and malformed headers)
+    const sample = new Uint8Array([0x7a, 0x10, 0x20, 0x30, 0xff])
+    const framed = encodeHarmonyWsBinaryFrame('ws_m1_1', sample)
+    const decoded = decodeHarmonyWsBinaryFrame(framed)
+    expect(decoded?.socketId).toBe('ws_m1_1')
+    expect(decoded?.data).toBeInstanceOf(ArrayBuffer)
+    expect(new Uint8Array(decoded!.data)).toEqual(sample)
+
+    const emptyDecoded = decodeHarmonyWsBinaryFrame(
+      encodeHarmonyWsBinaryFrame('ws_empty', new Uint8Array(0))
+    )
+    expect(emptyDecoded?.socketId).toBe('ws_empty')
+    expect(emptyDecoded?.data.byteLength).toBe(0)
+    expect(decodeHarmonyWsBinaryFrame(new ArrayBuffer(1))).toBeNull()
+    expect(decodeHarmonyWsBinaryFrame(new Uint8Array([0x00, 0x10, 0x61]).buffer)).toBeNull()
+
+    // Simulated window + MessagePort handshake
+    const env = installTestBridge()
+    const winListeners = new Map<string, Set<(event: MessageEvent) => void>>()
+    Object.assign(env.win, {
+      location: { origin: 'https://orca.harmony.local' },
+      addEventListener: (type: string, cb: (event: MessageEvent) => void) => {
+        let set = winListeners.get(type)
+        if (!set) {
+          set = new Set()
+          winListeners.set(type, set)
+        }
+        set.add(cb)
+      },
+      removeEventListener: (type: string, cb: (event: MessageEvent) => void) => {
+        winListeners.get(type)?.delete(cb)
+      }
+    })
+
+    let socketId = ''
+    env.setAsyncHandler((callId, method, paramsJson) => {
+      const params = JSON.parse(paramsJson) as Record<string, unknown>
+      if (method === 'ws.connect') {
+        socketId = String(params.socketId)
+      }
+      env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
+    })
+
+    const timeline: string[] = []
+    const binaryPayloads: Uint8Array[] = []
+    MOBILE_RELAY_CLIENT_PLATFORM.createSocket(
+      'wss://cell-1.relay.onorca.dev/v1/connect/RelayHostId12345',
+      {
+        onOpen: () => timeline.push('open'),
+        onMessage: (data) => {
+          if (typeof data === 'string') {
+            timeline.push(`text:${data}`)
+          } else if (data instanceof ArrayBuffer) {
+            const view = new Uint8Array(data)
+            binaryPayloads.push(view)
+            timeline.push(`bin:${view[0]}`)
+          }
+        },
+        onError: () => timeline.push('error'),
+        onClose: (code) => timeline.push(`close:${code}`)
+      },
+      { authorization: 'Bearer tok_port' }
+    )
+    expect(socketId).toMatch(/^ws_/)
+
+    const postedFromWeb: unknown[] = []
+    const fakePort = {
+      onmessage: null as ((ev: MessageEvent) => void) | null,
+      postMessage: (msg: unknown) => {
+        postedFromWeb.push(msg)
+      },
+      close: vi.fn()
+    } as unknown as MessagePort
+
+    const dispatchWindowMessage = (ev: Partial<MessageEvent>) => {
+      for (const cb of winListeners.get('message') ?? []) {
+        cb(ev as MessageEvent)
+      }
+    }
+
+    // Reject untrusted cross-origin and sandboxed opaque-origin iframe port injection attempts
+    dispatchWindowMessage({
+      data: HARMONY_WS_PORT_INIT_MESSAGE,
+      origin: 'https://evil.example',
+      ports: [fakePort]
+    })
+    dispatchWindowMessage({
+      data: HARMONY_WS_PORT_INIT_MESSAGE,
+      origin: 'null',
+      source: {} as MessageEventSource,
+      ports: [fakePort]
+    })
+    expect(postedFromWeb).toEqual([])
+
+    // Accept trusted native ArkWeb postMessage (event.source == null) and virtual origin handshake
+    dispatchWindowMessage({
+      data: HARMONY_WS_PORT_INIT_MESSAGE,
+      origin: 'https://orca.harmony.local',
+      source: null,
+      ports: [fakePort]
+    })
+    expect(postedFromWeb).toEqual([HARMONY_WS_PORT_READY_ACK])
+
+    // If a binary frame arrives on the port before an in-flight `open` lands, it must queue until after `onOpen`
+    fakePort.onmessage?.({
+      data: encodeHarmonyWsBinaryFrame(socketId, new Uint8Array([0x01, 0xaa]))
+    } as MessageEvent)
+    expect(timeline).toEqual([])
+
+    // Now deliver `open`, `text`, second `binary`, and `close` through the same WebMessagePort channel
+    fakePort.onmessage?.({
+      data: JSON.stringify({ socketId, type: 'open' })
+    } as MessageEvent)
+    fakePort.onmessage?.({
+      data: JSON.stringify({ socketId, type: 'message', text: 'ctrl-1' })
+    } as MessageEvent)
+    fakePort.onmessage?.({
+      data: encodeHarmonyWsBinaryFrame(socketId, new Uint8Array([0x02, 0xbb]))
+    } as MessageEvent)
+    fakePort.onmessage?.({
+      data: JSON.stringify({ socketId, type: 'close', code: 1000, reason: 'done' })
+    } as MessageEvent)
+
+    expect(timeline).toEqual(['open', 'bin:1', 'text:ctrl-1', 'bin:2', 'close:1000'])
+    expect(binaryPayloads).toEqual([new Uint8Array([0x01, 0xaa]), new Uint8Array([0x02, 0xbb])])
   })
 })

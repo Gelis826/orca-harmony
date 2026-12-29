@@ -1812,6 +1812,45 @@ async function main() {
     .slice(0, 4)
     .map((a) => a.path)
 
+  const LOCALE_CATALOG_INPUT_RE = /(?:^|[\\/])src[\\/]i18n[\\/]locales[\\/][^\\/]+\.json$/
+  const OPTIONAL_HEAVY_ENGINE_INPUT_RE =
+    /(?:^|[\\/])(?:@xterm[\\/]|mermaid-page-renderer|pele[\\/]|katex[\\/]dist[\\/]katex)/
+  const IDLE_PRECOMPILE_MAX_CHUNKS = 4
+  const IDLE_PRECOMPILE_MAX_BYTES = 4 * 1024 * 1024
+  const outputByBasename = new Map(
+    Object.entries(result.metafile.outputs).map(([outPath, info]) => [basename(outPath), info])
+  )
+  const isIdleCoreCandidate = (assetPath) => {
+    if (!isScriptOutput(assetPath)) return false
+    const base = basename(assetPath)
+    if (closureBasenames.has(base)) return false
+    const metaOut = outputByBasename.get(base)
+    const inputs = Object.keys(metaOut?.inputs ?? {})
+    if (inputs.some((i) => LOCALE_CATALOG_INPUT_RE.test(i))) {
+      return false
+    }
+    if (inputs.some((i) => OPTIONAL_HEAVY_ENGINE_INPUT_RE.test(i))) {
+      return false
+    }
+    return true
+  }
+
+  const idlePrecompilePaths = []
+  let idlePrecompileBytes = 0
+  for (const asset of [...manifestAssets]
+    .filter((a) => isIdleCoreCandidate(a.path))
+    .sort((a, b) => b.bytes - a.bytes)) {
+    if (idlePrecompilePaths.length >= IDLE_PRECOMPILE_MAX_CHUNKS) break
+    if (
+      idlePrecompilePaths.length > 0 &&
+      idlePrecompileBytes + asset.bytes > IDLE_PRECOMPILE_MAX_BYTES
+    ) {
+      continue
+    }
+    idlePrecompilePaths.push(asset.path)
+    idlePrecompileBytes += asset.bytes
+  }
+
   const manifest = {
     schemaVersion: 2,
     builtAt: new Date().toISOString(),
@@ -1822,6 +1861,7 @@ async function main() {
     routes: routes.map((r) => r.key),
     entry: `./assets/${entryFileName}`,
     entryStaticPaths: bootStaticScripts,
+    idlePrecompilePaths,
     entryStaticBytes,
     assetCount: manifestAssets.length,
     totalBytes,

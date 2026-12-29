@@ -5,8 +5,12 @@ import type {
   HarmonyEventName,
   HarmonyInitialState,
   HarmonySafeAreaInsets,
+  HarmonyWsEventPayload,
   NativeOrcaHarmonyBridge
 } from './harmony-bridge-protocol'
+
+export const HARMONY_WS_PORT_INIT_MESSAGE = '__orcaHarmonyWsPort__'
+export const HARMONY_WS_PORT_READY_ACK = '__orcaHarmonyWsPortReady__'
 
 type PendingCall = {
   resolve: (value: unknown) => void
@@ -16,10 +20,112 @@ type PendingCall = {
 
 const pendingCalls = new Map<string, PendingCall>()
 const eventListeners = new Map<HarmonyEventName, Set<(payload: unknown) => void>>()
+const wsBinaryListeners = new Set<(socketId: string, data: ArrayBuffer) => void>()
+let activeWsMessagePort: MessagePort | null = null
+let wsPortWindowListener: ((event: MessageEvent) => void) | null = null
+let wsPortWindowTarget: Window | null = null
 let nextCallSeq = 1
 let cachedInitialState: HarmonyInitialState | null = null
 let cachedBridgeRef: NativeOrcaHarmonyBridge | null = null
 let cachedBridgeValid = false
+
+export function encodeHarmonyWsBinaryFrame(
+  socketId: string,
+  payload: ArrayBufferLike | Uint8Array
+): ArrayBuffer {
+  const idLen = socketId.length
+  if (idLen <= 0 || idLen > 1024) {
+    throw new Error('Invalid socketId length for binary WebMessagePort frame')
+  }
+  const bytes =
+    payload instanceof Uint8Array
+      ? payload
+      : new Uint8Array(payload)
+  const framed = new Uint8Array(2 + idLen + bytes.byteLength)
+  framed[0] = (idLen >> 8) & 0xff
+  framed[1] = idLen & 0xff
+  for (let i = 0; i < idLen; i++) {
+    framed[2 + i] = socketId.charCodeAt(i) & 0x7f
+  }
+  if (bytes.byteLength > 0) {
+    framed.set(bytes, 2 + idLen)
+  }
+  return framed.buffer
+}
+
+export function decodeHarmonyWsBinaryFrame(
+  buffer: ArrayBuffer
+): { socketId: string; data: ArrayBuffer } | null {
+  if (!(buffer instanceof ArrayBuffer) || buffer.byteLength < 2) {
+    return null
+  }
+  const view = new Uint8Array(buffer)
+  const idLen = ((view[0] ?? 0) << 8) | (view[1] ?? 0)
+  if (idLen <= 0 || 2 + idLen > view.byteLength) {
+    return null
+  }
+  let socketId = ''
+  for (let i = 0; i < idLen; i++) {
+    socketId += String.fromCharCode(view[2 + i] ?? 0)
+  }
+  return {
+    socketId,
+    data: buffer.slice(2 + idLen)
+  }
+}
+
+function closeActiveWsMessagePort(): void {
+  if (!activeWsMessagePort) {
+    return
+  }
+  const old = activeWsMessagePort
+  activeWsMessagePort = null
+  old.onmessage = null
+  try {
+    old.close()
+  } catch {
+    // Ignore MessagePort close errors
+  }
+}
+
+function dispatchWsPortMessage(rawData: unknown): void {
+  if (rawData instanceof ArrayBuffer) {
+    const decoded = decodeHarmonyWsBinaryFrame(rawData)
+    if (!decoded || wsBinaryListeners.size === 0) {
+      return
+    }
+    for (const listener of [...wsBinaryListeners]) {
+      try {
+        listener(decoded.socketId, decoded.data)
+      } catch (error) {
+        console.warn('[OrcaHarmonyBridge] binary wsPort listener error', error)
+      }
+    }
+    return
+  }
+  if (ArrayBuffer.isView(rawData)) {
+    const slice =
+      rawData.buffer instanceof ArrayBuffer &&
+      rawData.byteOffset === 0 &&
+      rawData.byteLength === rawData.buffer.byteLength
+        ? rawData.buffer
+        : rawData.buffer.slice(rawData.byteOffset, rawData.byteOffset + rawData.byteLength)
+    if (slice instanceof ArrayBuffer) {
+      dispatchWsPortMessage(slice)
+    }
+    return
+  }
+  if (typeof rawData === 'string' && rawData.length > 0) {
+    try {
+      const parsed = JSON.parse(rawData) as HarmonyWsEventPayload
+      if (parsed && typeof parsed === 'object' && typeof parsed.socketId === 'string') {
+        emitHarmonyEvent('wsEvent', parsed)
+      }
+    } catch {
+      // Ignore malformed control frame
+    }
+  }
+}
 
 const DEFAULT_TIMEOUT_MS = 60_000
 
@@ -132,6 +238,48 @@ export function ensureHarmonyBridgeReceivers(): void {
       emitHarmonyEvent(eventType as HarmonyEventName, payload as never)
     }
   }
+  if (wsPortWindowTarget !== win && typeof win.addEventListener === 'function') {
+    if (wsPortWindowTarget && wsPortWindowListener && typeof wsPortWindowTarget.removeEventListener === 'function') {
+      wsPortWindowTarget.removeEventListener('message', wsPortWindowListener)
+    }
+    wsPortWindowTarget = win
+    wsPortWindowListener = (event: MessageEvent) => {
+      if (!event || event.data !== HARMONY_WS_PORT_INIT_MESSAGE) {
+        return
+      }
+      const expectedOrigin = win.location?.origin
+      const isNativeHostOrigin =
+        event.source == null && (!event.origin || event.origin === 'null')
+      const isSameOrigin =
+        Boolean(expectedOrigin) &&
+        expectedOrigin !== 'null' &&
+        event.origin === expectedOrigin &&
+        (event.source == null || event.source === win)
+      if (!isNativeHostOrigin && !isSameOrigin) {
+        return
+      }
+      const incomingPort = event.ports?.[0]
+      if (!incomingPort) {
+        return
+      }
+      if (activeWsMessagePort && activeWsMessagePort !== incomingPort) {
+        closeActiveWsMessagePort()
+      }
+      activeWsMessagePort = incomingPort
+      incomingPort.onmessage = (portEvent: MessageEvent) => {
+        if (activeWsMessagePort !== incomingPort) {
+          return
+        }
+        dispatchWsPortMessage(portEvent.data)
+      }
+      try {
+        incomingPort.postMessage(HARMONY_WS_PORT_READY_ACK)
+      } catch {
+        closeActiveWsMessagePort()
+      }
+    }
+    win.addEventListener('message', wsPortWindowListener)
+  }
 }
 
 export function emitHarmonyEvent<K extends HarmonyEventName>(
@@ -180,6 +328,16 @@ export function subscribeHarmonyEvent<K extends HarmonyEventName>(
   set.add(wrapped)
   return () => {
     set?.delete(wrapped)
+  }
+}
+
+export function subscribeHarmonyWsBinaryFrame(
+  listener: (socketId: string, data: ArrayBuffer) => void
+): () => void {
+  ensureHarmonyBridgeReceivers()
+  wsBinaryListeners.add(listener)
+  return () => {
+    wsBinaryListeners.delete(listener)
   }
 }
 
@@ -314,6 +472,13 @@ export function __resetHarmonyBridgeForTests(): void {
   }
   pendingCalls.clear()
   eventListeners.clear()
+  wsBinaryListeners.clear()
+  closeActiveWsMessagePort()
+  if (wsPortWindowTarget && wsPortWindowListener && typeof wsPortWindowTarget.removeEventListener === 'function') {
+    wsPortWindowTarget.removeEventListener('message', wsPortWindowListener)
+  }
+  wsPortWindowListener = null
+  wsPortWindowTarget = null
   cachedInitialState = null
   cachedBridgeRef = null
   cachedBridgeValid = false

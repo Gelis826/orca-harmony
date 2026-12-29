@@ -261,3 +261,8 @@ export interface MemoryWarningSignalPayload {
 }
 
 export type BridgeEventEmitter = (eventType: string, payloadJson: string) => void;
+
+export interface WsChannelSink {
+  emitControl: (payloadJson: string) => void;
+  emitBinary: (socketId: string, data: ArrayBuffer) => boolean;
+}

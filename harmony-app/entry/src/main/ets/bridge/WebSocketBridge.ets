@@ -3,8 +3,8 @@ import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { webSocket } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  BridgeEventEmitter,
   OkPayload,
+  WsChannelSink,
   WsConnectResultPayload,
   WsEventPayload
 } from './BridgeTypes';
@@ -44,16 +44,18 @@ class ManagedWebSocket {
  * (`authorization`, `x-orca-e2ee-hello`, etc.) so Relay connections authenticate and forward
  * `e2ee_hello` in a single WebSocket upgrade handshake instead of burning 1-2 extra RTTs.
  *
- * Text frames cross JSBridge as raw UTF-8 strings (no base64); binary frames use base64 only
- * when needed and are decoded back into `Uint8Array` on the Web side.
+ * Once the `WebMessagePort` channel handshake completes, both control/text JSON events and raw
+ * binary `ArrayBuffer` frames travel in strict FIFO order over a single `WebMessagePort` with zero
+ * Base64 or `runJavaScript` overhead; before port readiness, frames seamlessly fall back to
+ * `wsEvent` over `runJavaScript`.
  */
 export class WebSocketBridge {
-  private emitEvent: BridgeEventEmitter;
+  private wsSink: WsChannelSink;
   private sockets: Map<string, ManagedWebSocket> = new Map();
   private base64Helper: util.Base64Helper = new util.Base64Helper();
 
-  constructor(emitEvent: BridgeEventEmitter) {
-    this.emitEvent = emitEvent;
+  constructor(wsSink: WsChannelSink) {
+    this.wsSink = wsSink;
   }
 
   private validateWsUrl(rawUrl: string): string {
@@ -132,7 +134,7 @@ export class WebSocketBridge {
   }
 
   private emitWsEvent(payload: WsEventPayload): void {
-    this.emitEvent('wsEvent', JSON.stringify(payload));
+    this.wsSink.emitControl(JSON.stringify(payload));
   }
 
   private detachAndForget(entry: ManagedWebSocket): void {
@@ -237,6 +239,9 @@ export class WebSocketBridge {
           text: value
         });
       } else if (value instanceof ArrayBuffer) {
+        if (this.wsSink.emitBinary(entry.socketId, value)) {
+          return;
+        }
         try {
           const encoded =
             value.byteLength > 0

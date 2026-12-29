@@ -17,7 +17,8 @@ import {
   NetworkStatePayload,
   OkPayload,
   SafeAreaInsetsPayload,
-  SandboxMediaEntry
+  SandboxMediaEntry,
+  WsChannelSink
 } from './BridgeTypes';
 import { APP_ICP_FILING_NO } from '../constants/AppBrandConfig';
 import { normalizeLegalDocumentKind } from '../model/LegalDocuments';
@@ -32,6 +33,8 @@ const TAG = 'OrcaHarmonyBridge';
 const DOMAIN = 0x0000;
 const BRIDGE_VERSION = '1.0.0';
 const VIRTUAL_ORIGIN = 'https://orca.harmony.local';
+const WS_PORT_INIT_NAME = '__orcaHarmonyWsPort__';
+const WS_PORT_READY_ACK = '__orcaHarmonyWsPortReady__';
 const FALLBACK_APP_VERSION = '0.0.86.1';
 const FALLBACK_BUILD_NUMBER = '8601';
 export const STORAGE_KEY_BOTTOM_TAB_BAR = 'orca_bottom_tab_bar_json';
@@ -225,6 +228,8 @@ export class OrcaHarmonyBridge {
   private pendingNotificationTapJson: string | null = null;
   private backClaimActive: boolean = false;
   private pageReady: boolean = false;
+  private wsNativePort: webview.WebMessagePort | null = null;
+  private wsPortReady: boolean = false;
   private appVersion: string = FALLBACK_APP_VERSION;
   private buildNumber: string = FALLBACK_BUILD_NUMBER;
 
@@ -253,7 +258,15 @@ export class OrcaHarmonyBridge {
     this.audioBridge = new AudioBridge(context, emitter);
     this.systemBridge = new SystemBridge(context, emitter);
     this.notificationBridge = new NotificationBridge(context);
-    this.wsBridge = new WebSocketBridge(emitter);
+    const wsSink: WsChannelSink = {
+      emitControl: (payloadJson: string): void => {
+        this.emitWsControlToWeb(payloadJson);
+      },
+      emitBinary: (socketId: string, data: ArrayBuffer): boolean => {
+        return this.emitWsBinaryToWeb(socketId, data);
+      }
+    };
+    this.wsBridge = new WebSocketBridge(wsSink);
   }
 
   setMainWindow(win: window.Window | null): void {
@@ -331,6 +344,7 @@ export class OrcaHarmonyBridge {
   resetAfterRenderCrash(): void {
     this.backClaimActive = false;
     this.initialDeepLink = null;
+    this.teardownWsMessagePort();
     this.mediaBridge.resolvePasteAuthorization(false);
     this.mediaBridge.cleanupAllWriteStreams();
     this.wsBridge.closeAll();
@@ -339,6 +353,113 @@ export class OrcaHarmonyBridge {
       STORAGE_KEY_BOTTOM_TAB_BAR,
       `{"visible":false,"colorScheme":"${this.colorScheme}","tabs":[]}`
     );
+  }
+
+  teardownWsMessagePort(): void {
+    this.wsPortReady = false;
+    if (this.wsNativePort !== null) {
+      const oldPort = this.wsNativePort;
+      this.wsNativePort = null;
+      try {
+        oldPort.close();
+      } catch {
+        // Ignore close errors on torn-down WebMessagePort
+      }
+    }
+  }
+
+  setupWsMessagePort(): void {
+    this.teardownWsMessagePort();
+    if (!this.isTrustedWebOrigin()) {
+      hilog.warn(DOMAIN, TAG, 'Skipped WebMessagePort setup on untrusted origin');
+      return;
+    }
+    try {
+      const ports = this.controller.createWebMessagePorts();
+      if (!ports || ports.length < 2) {
+        return;
+      }
+      const nativePort = ports[0];
+      const webPort = ports[1];
+      this.wsNativePort = nativePort;
+      nativePort.onMessageEvent((msg: webview.WebMessage) => {
+        if (this.wsNativePort !== nativePort) {
+          return;
+        }
+        if (typeof msg === 'string' && msg === WS_PORT_READY_ACK) {
+          this.wsPortReady = true;
+          hilog.info(DOMAIN, TAG, 'WebSocket WebMessagePort binary channel ready');
+        }
+      });
+      this.controller.postMessage(WS_PORT_INIT_NAME, [webPort], VIRTUAL_ORIGIN);
+    } catch (err) {
+      this.teardownWsMessagePort();
+      hilog.warn(DOMAIN, TAG, 'setupWsMessagePort skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private packWsBinaryFrame(socketId: string, data: ArrayBuffer): ArrayBuffer | null {
+    const idLen = socketId.length;
+    if (idLen <= 0 || idLen > 1024) {
+      return null;
+    }
+    for (let i = 0; i < idLen; i++) {
+      if (socketId.charCodeAt(i) > 0x7f) {
+        return null;
+      }
+    }
+    const payloadBytes = new Uint8Array(data);
+    const framed = new Uint8Array(2 + idLen + payloadBytes.byteLength);
+    framed[0] = (idLen >> 8) & 0xff;
+    framed[1] = idLen & 0xff;
+    for (let i = 0; i < idLen; i++) {
+      framed[2 + i] = socketId.charCodeAt(i) & 0x7f;
+    }
+    if (payloadBytes.byteLength > 0) {
+      framed.set(payloadBytes, 2 + idLen);
+    }
+    return framed.buffer;
+  }
+
+  private emitWsControlToWeb(payloadJson: string): void {
+    if (this.wsPortReady && this.wsNativePort !== null) {
+      try {
+        this.wsNativePort.postMessageEvent(payloadJson);
+        return;
+      } catch (err) {
+        hilog.warn(
+          DOMAIN,
+          TAG,
+          'WebMessagePort control post failed, falling back to runJavaScript: %{public}s',
+          JSON.stringify(err)
+        );
+        this.teardownWsMessagePort();
+      }
+    }
+    this.dispatchEventToWeb('wsEvent', payloadJson);
+  }
+
+  private emitWsBinaryToWeb(socketId: string, data: ArrayBuffer): boolean {
+    if (!this.wsPortReady || this.wsNativePort === null) {
+      return false;
+    }
+    const framed = this.packWsBinaryFrame(socketId, data);
+    if (framed === null) {
+      return false;
+    }
+    try {
+      this.wsNativePort.postMessageEvent(framed);
+      return true;
+    } catch (err) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'WebMessagePort binary post failed, falling back to base64: %{public}s',
+        JSON.stringify(err)
+      );
+      this.teardownWsMessagePort();
+      return false;
+    }
   }
 
   private isTrustedWebOrigin(): boolean {
@@ -436,6 +557,7 @@ export class OrcaHarmonyBridge {
 
   dispose(): void {
     this.pageReady = false;
+    this.teardownWsMessagePort();
     this.mediaBridge.resolvePasteAuthorization(false);
     this.mediaBridge.cleanupAllWriteStreams();
     this.mediaBridge.cleanupAllSandboxMedia();
