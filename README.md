@@ -37,7 +37,7 @@
 
 > **非官方独立声明**：本项目为基于 MIT 开源协议项目 [`stablyai/orca`](https://github.com/stablyai/orca) 的独立社区适配作品，与 Lovecast Inc. / Stably AI 无隶属、合作或商标授权关系。
 >
-> **华为应用市场邀请测试（免配置推荐）**：[点击加入鸿蒙应用市场邀请测试并下载安装](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) — 免录账号直加，打开链接即可加入测试并直接从应用市场下载安装，无需自行编译或重签名（最新构建与未签名 `.hap` 包亦同步发布于 [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases)）。
+> **华为应用市场邀请测试（免配置推荐）**：[点击加入鸿蒙应用市场邀请测试并下载安装](https://appgallery.huawei.com/link/invite-test-wap?taskId=0808a1cc460501c72fa02341bad58517&invitationCode=8ZFImAiYaRh) — 免录账号直加，打开链接即可加入测试并直接从应用市场下载安装，无需自行编译或重签名（最新构建与未签名 `.hap` 包亦同步发布于 [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases)）。
 >
 > **相关文档**：[更新日志（CHANGELOG.md）](./CHANGELOG.md) · [隐私政策（docs/PRIVACY_POLICY.md）](./docs/PRIVACY_POLICY.md) · [开源协议（LICENSE）](./LICENSE)
 
@@ -103,7 +103,7 @@
 
 ### 方式 A：华为应用市场邀请测试（推荐，免配置）
 
-点击 [华为应用市场邀请测试链接](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) 即可免录账号直接加入测试，并从华为应用市场下载安装。
+点击 [华为应用市场邀请测试链接](https://appgallery.huawei.com/link/invite-test-wap?taskId=0808a1cc460501c72fa02341bad58517&invitationCode=8ZFImAiYaRh) 即可免录账号直接加入测试，并从华为应用市场下载安装。
 
 ### 方式 B：GitHub Releases 未签名 `.hap`（免 DevEco Studio）
 

@@ -37,7 +37,7 @@
 
 > **Unofficial Notice**: This is an independent community project based on MIT-licensed [`stablyai/orca`](https://github.com/stablyai/orca) and is not affiliated with or endorsed by Lovecast Inc. / Stably AI.
 >
-> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) — open the link to join the AppGallery invite test directly without manual account registration (prebuilt unsigned `.hap` packages are also published on [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases)).
+> **Install via Huawei AppGallery (Invite Test)**: [Join Invite Test & Download](https://appgallery.huawei.com/link/invite-test-wap?taskId=0808a1cc460501c72fa02341bad58517&invitationCode=8ZFImAiYaRh) — open the link to join the AppGallery invite test directly without manual account registration (prebuilt unsigned `.hap` packages are also published on [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases)).
 >
 > **Docs**: [Changelog (CHANGELOG.md)](./CHANGELOG.md) · [Privacy Policy (docs/PRIVACY_POLICY.md)](./docs/PRIVACY_POLICY.md) · [License (LICENSE)](./LICENSE)
 
@@ -90,7 +90,7 @@ Featuring original light silver / dark brushed-titanium layered app icons, a 4-l
 ## Install and Build
 
 - **Option A — Huawei AppGallery Invite Test (Recommended, Zero Setup)**:
-  Open the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=8984582710f62365eddb75be9ff82f2f&invitationCode=8ZFImAiYaRh) to join directly and install from AppGallery.
+  Open the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=0808a1cc460501c72fa02341bad58517&invitationCode=8ZFImAiYaRh) to join directly and install from AppGallery.
 - **Option B — Prebuilt Unsigned `.hap` (GitHub Releases, no DevEco Studio required)**:
   1. Download the latest `orca-harmony-v*-unsigned.hap` from [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases) (latest: `v0.0.85-hm.1`).
   2. Enable **Developer Options** + **USB / Wireless Debugging** on your HarmonyOS NEXT device.
