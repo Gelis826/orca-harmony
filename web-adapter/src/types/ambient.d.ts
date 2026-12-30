@@ -30,24 +30,6 @@ declare module '@orca-upstream-bottom-search-bar' {
   >
 }
 
-declare module '@orca-upstream-mobile-session-tab-swipe' {
-  import type { LayoutChangeEvent } from 'react-native'
-  export type MobileSessionTabSwipe = {
-    gesture: unknown
-    dragging: boolean
-    previous: unknown
-    next: unknown
-    layerStyles: unknown[]
-    onTrackLayout: (event: LayoutChangeEvent) => void
-    tapIsDragEnd: () => boolean
-  }
-  export function useMobileSessionTabSwipe(
-    tabs: readonly unknown[],
-    activeTabId: string | null,
-    switchSessionTab: (...args: unknown[]) => void
-  ): MobileSessionTabSwipe
-}
-
 declare module '@orca-upstream-host-stack-navigation' {
   export type HostStackNavigationState = Readonly<{
     key?: string

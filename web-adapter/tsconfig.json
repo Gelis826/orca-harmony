@@ -10,7 +10,7 @@
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "paths": {
       "react": ["../orca-upstream/mobile/node_modules/@types/react/index.d.ts"],
       "react/*": ["../orca-upstream/mobile/node_modules/@types/react/*"],

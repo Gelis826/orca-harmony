@@ -167,10 +167,6 @@ export default defineConfig({
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
       ),
-      '@orca-upstream-mobile-session-tab-swipe': resolve(
-        mobileDir,
-        'src/session/tabs/use-mobile-session-tab-swipe.ts'
-      ),
       '@orca-upstream-host-stack-route-match': resolve(
         mobileDir,
         'src/navigation/host-stack-route-match.ts'

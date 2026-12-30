@@ -5,6 +5,30 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.87-hm.1 (2026-12-30)
+
+### 中文更新说明
+- **上游同步（`android-v0.0.87` / `039988bb41`）与 CI 锁定机制**：
+  - 零侵入同步官方 `stablyai/orca` 至稳定标签 `android-v0.0.87`（`039988bb412a985cbe3541fe822a9eba277626b8`），版本号升至 `0.0.87.1`（`versionCode: 8701` / `b8701`），`oh-package.json5` 同步至 `0.0.87-hm.1`；
+  - 锁定 `harmony-version.json` 的 `upstreamCommit`，确保 CI 构建始终可复现；
+  - 自动继承上游 `#92054`（未测量宽度时隐藏滑动相邻标题层，防首帧叠印）与 `#92251`（Markdown 远程图片尺寸缓存，避免回屏跳动）以及 `v0.0.87` 全量功能更新（46 路由、45 按需代码分割，React Compiler 编译 3,678 个文件 / 1,503 个记忆化文件）。
+- **适配 `v0.0.87` 与清理临时补丁**：
+  - 在 `build-harmony-web.mjs` 的 `FORCE_NATIVE_OVER_WEB` 中加入 `src/navigation/restore/launch-place-session`，避免独立鸿蒙包误选嵌套 Web Shell 专用的 `.web.ts` 桩；
+  - 将 `web-adapter/tsconfig.json` 的 `lib` 升至 `ES2023`，适配上游 `MiddleClippedText.tsx` 使用的 `Array.prototype.findLastIndex`；
+  - 移除已被上游 `#92054` 原生覆盖的临时 `harmony-mobile-session-tab-swipe.ts` 包装层及对应 alias / override / ambient 类型 / 单测。
+
+### English What's Changed
+- **Upstream Sync (`android-v0.0.87` / `039988bb41`) & Pinned CI**:
+  - Synced official `stablyai/orca` to tagged release `android-v0.0.87` (`039988bb412a985cbe3541fe822a9eba277626b8`), bumping `versionName` to `0.0.87.1` (`versionCode: 8701` / `b8701`) and `oh-package.json5` to `0.0.87-hm.1`;
+  - Pinned `upstreamCommit` in `harmony-version.json` for reproducible CI builds;
+  - Inherits upstream `#92054` (hide swipe neighbor title layers before track width measurement) and `#92251` (cache remote Markdown image sizes across remounts) plus all `v0.0.87` updates (46 routes, 45 code-split, React Compiler transforming 3,678 files with 1,503 memoized).
+- **`v0.0.87` Adaptation & Temporary Patch Cleanup**:
+  - Added `src/navigation/restore/launch-place-session` to `FORCE_NATIVE_OVER_WEB` in `build-harmony-web.mjs` so standalone HarmonyOS uses the real `.ts` implementation instead of the nested web-shell `.web.ts` stub;
+  - Bumped `web-adapter/tsconfig.json` `lib` to `ES2023` for upstream `MiddleClippedText.tsx` (`findLastIndex`);
+  - Removed the superseded `harmony-mobile-session-tab-swipe.ts` wrapper along with its alias, override, ambient declaration, and unit test.
+
+---
+
 ## v0.0.86-hm.1 (2026-12-29)
 
 ### 中文更新说明

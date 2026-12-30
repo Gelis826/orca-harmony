@@ -484,6 +484,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/layout/use-fold-split',
   'src/layout/use-shell-side-rail',
   'src/navigation/host-stack',
+  'src/navigation/restore/launch-place-session',
   'src/navigation/route-handoff',
   'src/navigation/use-workspace-peer-route-support',
   'src/notifications/foreground-delivery/desktop-notification-channel',
@@ -619,10 +620,6 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
   [
     'src/components/nav-bar/BottomSearchBar',
     resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
-  ],
-  [
-    'src/session/tabs/use-mobile-session-tab-swipe',
-    resolve(adapterDir, 'src/shims/harmony-mobile-session-tab-swipe.ts')
   ],
   [
     'src/diagnostics/mobile-feedback-post',
@@ -1317,10 +1314,6 @@ function createBuildOptions(
         mobileDir,
         'src/components/nav-bar/BottomSearchBar.tsx'
       ),
-      '@orca-upstream-mobile-session-tab-swipe': resolve(
-        mobileDir,
-        'src/session/tabs/use-mobile-session-tab-swipe.ts'
-      ),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
@@ -1536,8 +1529,7 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
-    'web-adapter/src/shims/harmony-generation-store-file-system.ts',
-    'web-adapter/src/shims/harmony-mobile-session-tab-swipe.ts'
+    'web-adapter/src/shims/harmony-generation-store-file-system.ts'
   ]
   for (const suffix of requiredShims) {
     if (!allInputKeys.some((k) => k.endsWith(suffix))) {

@@ -10,7 +10,7 @@
   <p><strong>HarmonyOS NEXT Community Port of stablyai/orca Mobile</strong><br />Non-Invasive Upstream Tracking · End-to-End Encrypted · Phone / Tablet / 2-in-1</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.0.85--hm.1_(0.0.85.1)-0A59F7?style=flat-square" alt="Version v0.0.85-hm.1" />
+    <img src="https://img.shields.io/badge/Version-v0.0.87--hm.1_(0.0.87.1)-0A59F7?style=flat-square" alt="Version v0.0.87-hm.1" />
     <img src="https://img.shields.io/badge/HarmonyOS_NEXT-API_22%2B_%2F_26-16A34A?style=flat-square" alt="HarmonyOS NEXT API 22+ / 26" />
     <img src="https://img.shields.io/badge/Devices-Phone_%7C_Tablet_%7C_2in1-6366F1?style=flat-square" alt="Phone Tablet 2in1" />
     <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" />
@@ -64,7 +64,7 @@ Featuring original light silver / dark brushed-titanium layered app icons, a 4-l
 
 ## Highlights
 
-- **Non-Invasive Full Upstream Tracking (`v0.0.85`)**: Bundles all **46 official mobile routes** (**45 code-split chunks** with idle warmup) with zero edits to `orca-upstream/` and React Compiler (`oxc-transform-react`) enabled — inheriting Home, unified Bot folders, Bot Group Chat, cross-host `@ Bot` mentions, Diff viewer, xterm terminal, `::orca-visual`, Usage, Tasks, Automations, and video gallery saves (`FileSharer.saveVideo`).
+- **Non-Invasive Full Upstream Tracking (`v0.0.87`)**: Bundles all **46 official mobile routes** (**45 code-split chunks** with idle warmup) with zero edits to `orca-upstream/` and React Compiler (`oxc-transform-react`) enabled — inheriting Home, unified Bot folders, Bot Group Chat, cross-host `@ Bot` mentions, Diff viewer, xterm terminal, `::orca-visual`, Usage, Tasks, Automations, and video gallery saves (`FileSharer.saveVideo`).
 - **Dual-Theme Icons & 4-Layer Cold-Start Anti-Flash**: Ships original light silver and dark brushed-titanium layered icons and aligns all 4 cold-start layers (`color.json` StartWindow, `EntryAbility` / `SystemBridge` window background, `Index.ets` / ArkWeb container, and boot HTML) to adaptive light (`#FFFFFF`) and dark (`#0A0A0A`) themes.
 - **Native HarmonyOS Networking & E2EE**: Wire-compatible Curve25519 / XSalsa20-Poly1305 / HKDF-SHA256 v2 / AES-256-GCM encryption across LAN direct (`ws://`, `arraybuffer` frames) and remote Relay (`wss://` via native `@kit.NetworkKit` `WebSocketBridge` with upgrade headers + pooled `rcp.Session` hedged `/v1/resolve`).
 - **Native Media, File & Voice Bridges (Zero Restricted ACLs)**: Chunked sandbox streaming (`streamOpen`/`streamWrite`/`streamCommit`/`streamAbort`) for image & video preview, sharing (`@kit.ShareKit` / `@kit.PreviewKit`), and saving images or `.mp4`/`.m4v`/`.mov`/`.webm` videos to Gallery via `showAssetsCreationDialog`; 16kHz PCM16LE voice dictation via `@kit.AudioKit`; `PasteButton` clipboard reads and `@kit.ScanKit` QR pairing.
@@ -92,7 +92,7 @@ Featuring original light silver / dark brushed-titanium layered app icons, a 4-l
 - **Option A — Huawei AppGallery Invite Test (Recommended, Zero Setup)**:
   Open the [Huawei AppGallery Invite Test link](https://appgallery.huawei.com/link/invite-test-wap?taskId=0808a1cc460501c72fa02341bad58517&invitationCode=8ZFImAiYaRh) to join directly and install from AppGallery.
 - **Option B — Prebuilt Unsigned `.hap` (GitHub Releases, no DevEco Studio required)**:
-  1. Download the latest `orca-harmony-v*-unsigned.hap` from [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases) (latest: `v0.0.85-hm.1`).
+  1. Download the latest `orca-harmony-v*-unsigned.hap` from [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases) (latest: `v0.0.87-hm.1`).
   2. Enable **Developer Options** + **USB / Wireless Debugging** on your HarmonyOS NEXT device.
   3. Re-sign and install with your personal Huawei developer account using community tools (such as `HapSign` or `auto-installer`).
 - **Option C — Build in DevEco Studio**:
@@ -135,7 +135,7 @@ This runs `build` (46 routes / 45 code-split into `harmony-app/entry/src/main/re
 
 ### 3. Versioning Policy
 
-Version source of truth is [`harmony-version.json`](./harmony-version.json) (currently tracking upstream `0.0.86`, `harmonyRevision: 1` → `versionName: 0.0.86.1`, `versionCode: 8601`, `oh-package.json5: 0.0.86-hm.1`), synced via `scripts/sync-version.mjs`:
+Version source of truth is [`harmony-version.json`](./harmony-version.json) (currently tracking upstream `0.0.87`, `harmonyRevision: 1` → `versionName: 0.0.87.1`, `versionCode: 8701`, `oh-package.json5: 0.0.87-hm.1`), synced via `scripts/sync-version.mjs`:
 
 ```bash
 node scripts/sync-version.mjs          # Sync manifests after upstream update
