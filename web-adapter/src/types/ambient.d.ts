@@ -30,6 +30,55 @@ declare module '@orca-upstream-bottom-search-bar' {
   >
 }
 
+declare module '@orca-upstream-nav-bar' {
+  import type { ComponentType, ReactNode } from 'react'
+  import type { StyleProp, ViewStyle } from 'react-native'
+  export const NAV_BAR_HEIGHT: number
+  export type NavBarScrollProps = {
+    ref: (node: unknown) => void
+    onScroll: unknown
+    scrollEventThrottle: number
+  }
+  export function useNavBarScrollDivider(): {
+    dividerOpacity: unknown
+    reset: () => void
+    scrollProps: NavBarScrollProps
+  }
+  export const NavBar: ComponentType<{
+    leading?: ReactNode
+    title?: string
+    fileTitle?: boolean
+    titleLeading?: ReactNode
+    subtitle?: ReactNode
+    center?: ReactNode
+    trailing?: ReactNode
+    accessory?: ReactNode
+    style?: StyleProp<ViewStyle>
+    grouped?: boolean
+    dividerOpacity?: unknown
+    refreshing?: boolean
+  }>
+  export const NavBarRefreshLine: ComponentType<Record<string, never>>
+  export const NavBarTitleButton: ComponentType<Record<string, unknown>>
+  export const NavBarSubtitleText: ComponentType<{ children?: ReactNode }>
+}
+
+declare module '@orca-upstream-mobile-home-tab-header' {
+  import type { ComponentType, ReactNode } from 'react'
+  export type MobileHomeTabTitleState = {
+    dividerOpacity: unknown
+    reset: () => void
+    scrollProps: unknown
+  }
+  export function useMobileHomeTabTitle(): MobileHomeTabTitleState
+  export const MobileHomeTabHeader: ComponentType<{
+    title?: string
+    tabTitle: MobileHomeTabTitleState
+    trailing?: ReactNode
+    computer?: unknown
+  }>
+}
+
 declare module '@orca-upstream-host-stack-navigation' {
   export type HostStackNavigationState = Readonly<{
     key?: string

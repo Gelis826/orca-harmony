@@ -15,6 +15,14 @@ export interface HarmonySafeAreaInsets {
   nativeBottom?: number
 }
 
+export interface HarmonyTitleButtonRect {
+  right: number
+  top: number
+  width: number
+  height: number
+  decorHidden: boolean
+}
+
 export interface HarmonyLocaleEntry {
   languageTag: string
   languageCode: string
@@ -54,6 +62,7 @@ export interface HarmonyInitialState {
   filesDir: string
   cacheDir: string
   nativeBottomInset?: number
+  titleButtonRect?: HarmonyTitleButtonRect
   icpFilingNo?: string
 }
 
@@ -323,6 +332,7 @@ export type HarmonyAsyncMethod = keyof HarmonyAsyncMethodMap
 
 export interface HarmonyEventMap {
   safeAreaChange: HarmonySafeAreaInsets
+  titleButtonRectChange: HarmonyTitleButtonRect
   keyboardHeightChange: { height: number }
   colorSchemeChange: { colorScheme: 'light' | 'dark' }
   deepLink: { url: string }
@@ -394,6 +404,8 @@ export interface NativeOrcaHarmonyBridge {
   setBottomTabBarJson(stateJson: string): void
   setAppColorScheme(preference: string): void
   hideSplashScreen(): void
+  startWindowMoving(): void
+  toggleWindowMaximize(): void
 
   // Sandbox file I/O (base64 encoded payloads)
   fileReadSync(uri: string): string | null

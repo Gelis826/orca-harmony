@@ -5,6 +5,7 @@ import type {
   HarmonyEventName,
   HarmonyInitialState,
   HarmonySafeAreaInsets,
+  HarmonyTitleButtonRect,
   HarmonyWsEventPayload,
   NativeOrcaHarmonyBridge
 } from './harmony-bridge-protocol'
@@ -295,6 +296,11 @@ export function emitHarmonyEvent<K extends HarmonyEventName>(
         ? { nativeBottomInset: nextInsets.nativeBottom }
         : {})
     }
+  } else if (event === 'titleButtonRectChange' && cachedInitialState) {
+    cachedInitialState = {
+      ...cachedInitialState,
+      titleButtonRect: payload as HarmonyTitleButtonRect
+    }
   } else if (event === 'keyboardHeightChange' && cachedInitialState) {
     cachedInitialState = {
       ...cachedInitialState,
@@ -405,6 +411,13 @@ export function getHarmonyInitialState(): HarmonyInitialState {
           typeof parsed.nativeBottomInset === 'number'
             ? parsed.nativeBottomInset
             : parsed.safeAreaInsets?.nativeBottom ?? 0,
+        titleButtonRect: parsed.titleButtonRect ?? {
+          right: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+          decorHidden: false
+        },
         icpFilingNo: typeof parsed.icpFilingNo === 'string' ? parsed.icpFilingNo : ''
       }
       return cachedInitialState
@@ -451,6 +464,13 @@ export function getHarmonyInitialState(): HarmonyInitialState {
     },
     filesDir: 'file:///web-sandbox/files',
     cacheDir: 'file:///web-sandbox/cache',
+    titleButtonRect: {
+      right: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+      decorHidden: false
+    },
     icpFilingNo: ''
   }
   return cachedInitialState

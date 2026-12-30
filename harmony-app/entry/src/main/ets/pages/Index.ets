@@ -11,7 +11,8 @@ import {
   LegalDocumentSheetStatePayload,
   MemoryWarningSignalPayload,
   PastePromptStatePayload,
-  SafeAreaInsetsPayload
+  SafeAreaInsetsPayload,
+  TitleButtonRectPayload
 } from '../bridge/BridgeTypes';
 import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
 import {
@@ -36,7 +37,8 @@ import {
   STORAGE_KEY_MEMORY_WARNING,
   STORAGE_KEY_NOTIFICATION_TAP,
   STORAGE_KEY_RESUME_SIGNAL,
-  STORAGE_KEY_SAFE_AREA
+  STORAGE_KEY_SAFE_AREA,
+  STORAGE_KEY_TITLE_BUTTON_RECT
 } from '../entryability/EntryAbility';
 
 const TAG = 'OrcaIndexPage';
@@ -139,6 +141,8 @@ struct Index {
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
     '{"top":0,"right":0,"bottom":0,"left":0}';
+  @StorageProp(STORAGE_KEY_TITLE_BUTTON_RECT) @Watch('onTitleButtonRectChanged') titleButtonRectJson: string =
+    '{"right":0,"top":0,"width":0,"height":0,"decorHidden":false}';
   @StorageProp(STORAGE_KEY_KEYBOARD_HEIGHT) @Watch('onKeyboardChanged') keyboardHeight: number = 0;
   @StorageProp(STORAGE_KEY_COLOR_SCHEME) @Watch('onColorSchemeChanged') colorScheme: string = 'dark';
   @StorageProp(STORAGE_KEY_DEEP_LINK) @Watch('onDeepLinkChanged') deepLink: string = '';
@@ -157,6 +161,13 @@ struct Index {
   @StorageProp(STORAGE_KEY_FONT_SIZE_SCALE) fontSizeScale: number = 1.0;
   @State safeTopVp: number = 0;
   @State safeBottomVp: number = 0;
+  @State titleButtonRect: TitleButtonRectPayload = {
+    right: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+    decorHidden: false
+  };
   @State nativeTabBar: BottomTabBarStatePayload = {
     visible: false,
     colorScheme: 'dark',
@@ -221,6 +232,7 @@ struct Index {
       });
     }
 
+    this.onTitleButtonRectChanged();
     this.measureSafeAreaFromWindow(mainWin);
     try {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.NONE);
@@ -228,6 +240,7 @@ struct Index {
       hilog.warn(DOMAIN, TAG, 'setKeyboardAvoidMode(NONE) failed: %{public}s', JSON.stringify(err));
     }
     this.onSafeAreaChanged();
+    this.onTitleButtonRectChanged();
     this.onKeyboardChanged();
     this.onColorSchemeChanged();
     this.onBottomTabBarChanged();
@@ -743,7 +756,7 @@ struct Index {
       }
 
       const insets: SafeAreaInsetsPayload = {
-        top: isFloating ? 0 : Math.round(uiContext.px2vp(topPx)),
+        top: isFloating || this.titleButtonRect.decorHidden ? 0 : Math.round(uiContext.px2vp(topPx)),
         right: Math.round(uiContext.px2vp(rightPx)),
         bottom: Math.round(uiContext.px2vp(bottomPx)),
         left: Math.round(uiContext.px2vp(leftPx))
@@ -769,7 +782,7 @@ struct Index {
     }
     try {
       const parsed = JSON.parse(this.safeAreaJson) as SafeAreaInsetsPayload;
-      this.safeTopVp = parsed.top;
+      this.safeTopVp = this.titleButtonRect.decorHidden ? 0 : parsed.top;
       this.safeBottomVp = parsed.bottom;
       this.bridge.updateSafeAreaInsets({
         top: 0,
@@ -780,6 +793,28 @@ struct Index {
       });
     } catch {
       // Ignore malformed JSON
+    }
+  }
+
+  onTitleButtonRectChanged(): void {
+    try {
+      const parsed = JSON.parse(this.titleButtonRectJson) as TitleButtonRectPayload;
+      if (parsed) {
+        const next: TitleButtonRectPayload = {
+          right: typeof parsed.right === 'number' && Number.isFinite(parsed.right) ? Math.max(0, parsed.right) : 0,
+          top: typeof parsed.top === 'number' && Number.isFinite(parsed.top) ? Math.max(0, parsed.top) : 0,
+          width: typeof parsed.width === 'number' && Number.isFinite(parsed.width) ? Math.max(0, parsed.width) : 0,
+          height: typeof parsed.height === 'number' && Number.isFinite(parsed.height) ? Math.max(0, parsed.height) : 0,
+          decorHidden: Boolean(parsed.decorHidden)
+        };
+        this.titleButtonRect = next;
+        if (next.decorHidden && this.safeTopVp !== 0) {
+          this.safeTopVp = 0;
+        }
+        this.bridge?.updateTitleButtonRect(next);
+      }
+    } catch {
+      // Ignore malformed titleButtonRect JSON
     }
   }
 
@@ -1172,7 +1207,7 @@ struct Index {
         PrivacyConsentDialog({
           colorScheme: this.colorScheme,
           localeTag: this.localeTag,
-          safeTopVp: this.safeTopVp,
+          safeTopVp: Math.max(this.safeTopVp, this.titleButtonRect.decorHidden ? 52 : 0),
           safeBottomVp: this.safeBottomVp,
           onAccept: () => {
             this.acceptPrivacyConsent();
@@ -1252,6 +1287,7 @@ struct Index {
                 this.bridge?.setMainWindow(mainWin);
                 this.bridge?.setPageReady(true);
                 this.bridge?.setupWsMessagePort();
+                this.onTitleButtonRectChanged();
                 this.measureSafeAreaFromWindow(mainWin);
                 this.onKeyboardChanged();
                 this.scheduleIdleScriptPrecompile();
@@ -1359,7 +1395,12 @@ struct Index {
           }
           .width('100%')
           .height('100%')
-          .padding({ left: 28, right: 28, top: this.safeTopVp, bottom: this.safeBottomVp })
+          .padding({
+            left: 28,
+            right: 28,
+            top: Math.max(this.safeTopVp, this.titleButtonRect.decorHidden ? 52 : 0),
+            bottom: this.safeBottomVp
+          })
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
           .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
@@ -1384,7 +1425,7 @@ struct Index {
             docKind: this.legalDocKind,
             colorScheme: this.colorScheme,
             localeTag: this.localeTag,
-            safeTopVp: this.safeTopVp,
+            safeTopVp: Math.max(this.safeTopVp, this.titleButtonRect.decorHidden ? 52 : 0),
             safeBottomVp: this.safeBottomVp,
             onClose: () => {
               this.closeLegalDocSheet();

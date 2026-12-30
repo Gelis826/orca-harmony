@@ -8,7 +8,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   AppResumeSignalPayload,
   MemoryWarningSignalPayload,
-  SafeAreaInsetsPayload
+  SafeAreaInsetsPayload,
+  TitleButtonRectPayload
 } from '../bridge/BridgeTypes';
 
 const TAG = 'OrcaEntryAbility';
@@ -19,8 +20,10 @@ const DARK_BOOT_BG_COLOR = '#0A0A0A';
 const LIGHT_BOOT_BG_COLOR = '#FFFFFF';
 const WINDOW_INSET_RESYNC_DELAY_MS = 150;
 const MEMORY_WARNING_THROTTLE_MS = 5000;
+const PC_DECOR_HEIGHT_VP = 52;
 
 export const STORAGE_KEY_SAFE_AREA = 'orcaSafeAreaInsets';
+export const STORAGE_KEY_TITLE_BUTTON_RECT = 'orcaTitleButtonRect';
 export const STORAGE_KEY_KEYBOARD_HEIGHT = 'orcaKeyboardHeight';
 export const STORAGE_KEY_COLOR_SCHEME = 'orcaColorScheme';
 export const STORAGE_KEY_DEEP_LINK = 'orcaDeepLink';
@@ -47,6 +50,9 @@ export default class EntryAbility extends UIAbility {
   private currentWindowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
   private layoutFullScreenActive: boolean = false;
   private lastKnownFullscreenTopVp: number = 0;
+  private contentLoaded: boolean = false;
+  private windowDecorHidden: boolean = false;
+  private inFreeWindowMode: boolean = false;
   private insetResyncTimer: number = -1;
 
   private clampFontSizeScale(raw: number | undefined): number {
@@ -103,6 +109,13 @@ export default class EntryAbility extends UIAbility {
       bottom: 0,
       left: 0
     } as SafeAreaInsetsPayload));
+    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify({
+      right: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+      decorHidden: false
+    } as TitleButtonRectPayload));
     AppStorage.setOrCreate(STORAGE_KEY_KEYBOARD_HEIGHT, 0);
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'active');
 
@@ -153,6 +166,9 @@ export default class EntryAbility extends UIAbility {
     this.currentWindowStatus = window.WindowStatusType.UNDEFINED;
     this.layoutFullScreenActive = false;
     this.lastKnownFullscreenTopVp = 0;
+    this.contentLoaded = false;
+    this.windowDecorHidden = false;
+    this.inFreeWindowMode = false;
 
     // Paint the native window background synchronously BEFORE loadContent to eliminate white cold-start flashes.
     const initialScheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
@@ -171,6 +187,7 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate(STORAGE_KEY_MAIN_WINDOW, win);
 
       // Apply immersive full-screen on full/split windows and standard decor on floating windows.
+      this.refreshFreeWindowMode(win);
       this.syncWindowStatus(win, true);
       const scheme = (AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark');
       this.applyWindowBackgroundColor(win, scheme);
@@ -182,7 +199,9 @@ export default class EntryAbility extends UIAbility {
 
       try {
         win.on('windowStatusChange', (status: window.WindowStatusType) => {
+          this.refreshFreeWindowMode(win);
           this.applyWindowStatus(win, status, true);
+          this.syncPcWindowDecor(win);
           this.refreshSafeAreaInsets(win);
           this.scheduleInsetResync();
         });
@@ -191,8 +210,31 @@ export default class EntryAbility extends UIAbility {
       }
 
       try {
+        win.on('freeWindowModeChange', (isFree: boolean) => {
+          this.inFreeWindowMode = isFree;
+          this.syncWindowStatus(win, true);
+          this.syncPcWindowDecor(win);
+          this.refreshSafeAreaInsets(win);
+          this.scheduleInsetResync();
+        });
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'freeWindowModeChange listener skipped: %{public}s', JSON.stringify(err));
+      }
+
+      try {
+        win.on('windowTitleButtonRectChange', (rect: window.TitleButtonRect) => {
+          this.refreshTitleButtonRect(win, rect);
+        });
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'windowTitleButtonRectChange listener skipped: %{public}s', JSON.stringify(err));
+      }
+
+      try {
         win.on('windowSizeChange', () => {
           this.refreshSafeAreaInsets(win);
+          if (this.windowDecorHidden) {
+            this.refreshTitleButtonRect(win);
+          }
         });
       } catch (err) {
         hilog.warn(DOMAIN, TAG, 'windowSizeChange listener skipped: %{public}s', JSON.stringify(err));
@@ -219,9 +261,12 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       hilog.info(DOMAIN, TAG, 'Loaded pages/Index successfully');
+      this.contentLoaded = true;
       if (this.mainWindow) {
         this.syncWindowStatus(this.mainWindow, false);
+        this.syncPcWindowDecor(this.mainWindow);
         this.refreshSafeAreaInsets(this.mainWindow);
+        this.scheduleInsetResync();
       }
     });
   }
@@ -255,6 +300,7 @@ export default class EntryAbility extends UIAbility {
     }
     if (this.mainWindow) {
       this.syncWindowStatus(this.mainWindow, true);
+      this.syncPcWindowDecor(this.mainWindow);
       this.refreshSafeAreaInsets(this.mainWindow);
       this.scheduleInsetResync();
     }
@@ -312,10 +358,15 @@ export default class EntryAbility extends UIAbility {
   onWindowStageDestroy(): void {
     this.clearInsetResyncTimer();
     this.cancelBackgroundGrace();
+    this.contentLoaded = false;
+    this.windowDecorHidden = false;
+    this.inFreeWindowMode = false;
     if (this.mainWindow) {
       try {
         this.mainWindow.off('avoidAreaChange');
         this.mainWindow.off('windowStatusChange');
+        this.mainWindow.off('freeWindowModeChange');
+        this.mainWindow.off('windowTitleButtonRectChange');
         this.mainWindow.off('windowSizeChange');
         this.mainWindow.off('keyboardHeightChange');
       } catch {
@@ -376,8 +427,119 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       this.syncWindowStatus(this.mainWindow, false);
+      this.syncPcWindowDecor(this.mainWindow);
       this.refreshSafeAreaInsets(this.mainWindow);
     }, WINDOW_INSET_RESYNC_DELAY_MS);
+  }
+
+  private isFreeformDecorDevice(): boolean {
+    const devType = deviceInfo.deviceType;
+    return devType === '2in1' || devType === 'tablet';
+  }
+
+  private refreshFreeWindowMode(win: window.Window): void {
+    if (!this.isFreeformDecorDevice()) {
+      this.inFreeWindowMode = false;
+      return;
+    }
+    try {
+      this.inFreeWindowMode = win.isInFreeWindowMode();
+    } catch {
+      // Fallback: 2in1 is always freeform; tablet falls back to false to avoid regular floating small-window collision.
+      this.inFreeWindowMode = deviceInfo.deviceType === '2in1';
+    }
+  }
+
+  private shouldHideWindowDecor(status: window.WindowStatusType): boolean {
+    const devType = deviceInfo.deviceType;
+    if (devType === '2in1') {
+      return true;
+    }
+    if (devType === 'tablet') {
+      return (
+        this.inFreeWindowMode &&
+        (status === window.WindowStatusType.FLOATING ||
+          status === window.WindowStatusType.MAXIMIZE)
+      );
+    }
+    return false;
+  }
+
+  private applyDecorButtonStyle(win: window.Window, scheme: string): void {
+    if (!this.contentLoaded || !this.windowDecorHidden || !this.isFreeformDecorDevice()) {
+      return;
+    }
+    const colorMode =
+      scheme === 'light'
+        ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+        : ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
+    try {
+      const style: window.DecorButtonStyle = {
+        colorMode: colorMode,
+        buttonBackgroundSize: 28,
+        spacingBetweenButtons: 10,
+        closeButtonRightMargin: 14
+      };
+      win.setDecorButtonStyle(style);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setDecorButtonStyle skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private refreshTitleButtonRect(win: window.Window, explicitRect?: window.TitleButtonRect): void {
+    if (!this.windowDecorHidden) {
+      const emptyPayload: TitleButtonRectPayload = {
+        right: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        decorHidden: false
+      };
+      AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify(emptyPayload));
+      return;
+    }
+    let rawRect: window.TitleButtonRect | null = explicitRect ?? null;
+    if (!rawRect) {
+      try {
+        rawRect = win.getTitleButtonRect();
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'getTitleButtonRect skipped: %{public}s', JSON.stringify(err));
+      }
+    }
+    const payload: TitleButtonRectPayload = {
+      right: rawRect && Number.isFinite(rawRect.right) ? Math.max(0, Math.round(rawRect.right)) : 0,
+      top: rawRect && Number.isFinite(rawRect.top) ? Math.max(0, Math.round(rawRect.top)) : 0,
+      width: rawRect && Number.isFinite(rawRect.width) ? Math.max(0, Math.round(rawRect.width)) : 0,
+      height: rawRect && Number.isFinite(rawRect.height) ? Math.max(0, Math.round(rawRect.height)) : 0,
+      decorHidden: true
+    };
+    hilog.info(DOMAIN, TAG, 'TitleButtonRect vp: %{public}s', JSON.stringify(payload));
+    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify(payload));
+  }
+
+  private syncPcWindowDecor(win: window.Window): void {
+    if (!this.contentLoaded || !this.isFreeformDecorDevice()) {
+      return;
+    }
+    this.refreshFreeWindowMode(win);
+    const shouldHide = this.shouldHideWindowDecor(this.currentWindowStatus);
+    try {
+      win.setWindowDecorVisible(!shouldHide);
+      this.windowDecorHidden = shouldHide;
+      if (shouldHide) {
+        try {
+          win.setWindowDecorHeight(PC_DECOR_HEIGHT_VP);
+        } catch (heightErr) {
+          hilog.warn(DOMAIN, TAG, 'setWindowDecorHeight skipped: %{public}s', JSON.stringify(heightErr));
+        }
+        const scheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
+        this.applyDecorButtonStyle(win, scheme);
+      }
+    } catch (err) {
+      this.windowDecorHidden = false;
+      hilog.warn(DOMAIN, TAG, 'setWindowDecorVisible skipped: %{public}s', JSON.stringify(err));
+    }
+    this.refreshTitleButtonRect(win);
   }
 
   private applyLayoutFullScreenPolicy(win: window.Window, shouldFullScreen: boolean): void {
@@ -402,8 +564,9 @@ export default class EntryAbility extends UIAbility {
     const statusChanged = this.currentWindowStatus !== status;
     this.currentWindowStatus = status;
     const isFloating = status === window.WindowStatusType.FLOATING;
+    const shouldFullScreen = !isFloating && !this.shouldHideWindowDecor(status);
     if (forceLayoutPolicy || statusChanged) {
-      this.applyLayoutFullScreenPolicy(win, !isFloating);
+      this.applyLayoutFullScreenPolicy(win, shouldFullScreen);
     }
   }
 
@@ -465,6 +628,7 @@ export default class EntryAbility extends UIAbility {
       navigationBarContentColor: isLight ? '#111111' : '#FFFFFF'
     };
     this.mainWindow.setWindowSystemBarProperties(sysBarProps).catch(() => {});
+    this.applyDecorButtonStyle(this.mainWindow, scheme);
   }
 
   private refreshSafeAreaInsets(win: window.Window): void {
@@ -485,7 +649,7 @@ export default class EntryAbility extends UIAbility {
       const leftVp = Math.round(uiContext.px2vp(leftPx));
 
       const isFloating = this.currentWindowStatus === window.WindowStatusType.FLOATING;
-      if (isFloating && !this.layoutFullScreenActive) {
+      if (this.windowDecorHidden || (isFloating && !this.layoutFullScreenActive)) {
         topVp = 0;
       } else if (topVp > 0) {
         this.lastKnownFullscreenTopVp = topVp;

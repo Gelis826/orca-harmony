@@ -18,6 +18,7 @@ import {
   OkPayload,
   SafeAreaInsetsPayload,
   SandboxMediaEntry,
+  TitleButtonRectPayload,
   WsChannelSink
 } from './BridgeTypes';
 import { APP_ICP_FILING_NO } from '../constants/AppBrandConfig';
@@ -200,6 +201,8 @@ export class OrcaHarmonyBridge {
     'setBottomTabBarJson',
     'setAppColorScheme',
     'hideSplashScreen',
+    'startWindowMoving',
+    'toggleWindowMaximize',
     'fileReadSync',
     'fileWriteSync',
     'fileStatJson',
@@ -221,6 +224,13 @@ export class OrcaHarmonyBridge {
   private wsBridge: WebSocketBridge;
 
   private safeAreaInsets: SafeAreaInsetsPayload = { top: 0, right: 0, bottom: 0, left: 0 };
+  private titleButtonRect: TitleButtonRectPayload = {
+    right: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+    decorHidden: false
+  };
   private nativeBottomInset: number = 0;
   private keyboardHeight: number = 0;
   private colorScheme: string = 'dark';
@@ -304,6 +314,13 @@ export class OrcaHarmonyBridge {
     }
     if (this.pageReady) {
       this.dispatchEventToWeb('safeAreaChange', JSON.stringify(insets));
+    }
+  }
+
+  updateTitleButtonRect(rect: TitleButtonRectPayload): void {
+    this.titleButtonRect = rect;
+    if (this.pageReady) {
+      this.dispatchEventToWeb('titleButtonRectChange', JSON.stringify(rect));
     }
   }
 
@@ -604,6 +621,7 @@ export class OrcaHarmonyBridge {
       filesDir: this.storageBridge.getFilesDirUri(),
       cacheDir: this.storageBridge.getCacheDirUri(),
       nativeBottomInset: this.nativeBottomInset,
+      titleButtonRect: this.titleButtonRect,
       icpFilingNo: APP_ICP_FILING_NO
     };
     return JSON.stringify(state);
@@ -709,6 +727,20 @@ export class OrcaHarmonyBridge {
       return;
     }
     AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, false);
+  }
+
+  startWindowMoving(): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
+    this.systemBridge.startWindowMoving();
+  }
+
+  toggleWindowMaximize(): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
+    this.systemBridge.toggleWindowMaximize();
   }
 
   fileReadSync(uri: string): string | null {

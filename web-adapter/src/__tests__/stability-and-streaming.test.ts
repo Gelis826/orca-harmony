@@ -64,6 +64,8 @@ function installMockBridge(
     setBottomTabBarJson: () => {},
     setAppColorScheme: () => {},
     hideSplashScreen: () => {},
+    startWindowMoving: () => {},
+    toggleWindowMaximize: () => {},
     fileReadSync: () => null,
     fileWriteSync: () => true,
     fileStatJson: () => '{"exists":false,"isDirectory":false,"size":0,"modificationTime":null}',

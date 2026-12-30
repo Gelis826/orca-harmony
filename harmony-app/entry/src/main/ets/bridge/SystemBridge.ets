@@ -214,6 +214,44 @@ export class SystemBridge {
     });
   }
 
+  startWindowMoving(): void {
+    if (!this.mainWindow) {
+      return;
+    }
+    try {
+      this.mainWindow.startMoving().catch((err: Object) => {
+        hilog.warn(DOMAIN, TAG, 'startMoving failed: %{public}s', JSON.stringify(err));
+      });
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'startMoving skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  toggleWindowMaximize(): void {
+    if (!this.mainWindow) {
+      return;
+    }
+    try {
+      const status = this.mainWindow.getWindowStatus();
+      if (
+        status === window.WindowStatusType.MAXIMIZE ||
+        status === window.WindowStatusType.FULL_SCREEN
+      ) {
+        this.mainWindow.recover().catch((err: Object) => {
+          hilog.warn(DOMAIN, TAG, 'window.recover failed: %{public}s', JSON.stringify(err));
+        });
+      } else {
+        this.mainWindow
+          .maximize(window.MaximizePresentation.EXIT_IMMERSIVE)
+          .catch((err: Object) => {
+            hilog.warn(DOMAIN, TAG, 'window.maximize failed: %{public}s', JSON.stringify(err));
+          });
+      }
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'toggleWindowMaximize skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
   setAppColorScheme(preference: string): string {
     const normalizedPref =
       preference === 'light' || preference === 'dark' ? preference : 'system';
@@ -266,6 +304,29 @@ export class SystemBridge {
         navigationBarContentColor: isLight ? '#111111' : '#FFFFFF'
       };
       this.mainWindow.setWindowSystemBarProperties(sysBarProps).catch(() => {});
+      let shouldStyleDecor = deviceInfo.deviceType === '2in1';
+      if (!shouldStyleDecor && deviceInfo.deviceType === 'tablet') {
+        try {
+          shouldStyleDecor = this.mainWindow.isInFreeWindowMode();
+        } catch {
+          shouldStyleDecor = false;
+        }
+      }
+      if (shouldStyleDecor) {
+        try {
+          const decorStyle: window.DecorButtonStyle = {
+            colorMode: isLight
+              ? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT
+              : ConfigurationConstant.ColorMode.COLOR_MODE_DARK,
+            buttonBackgroundSize: 28,
+            spacingBetweenButtons: 10,
+            closeButtonRightMargin: 14
+          };
+          this.mainWindow.setDecorButtonStyle(decorStyle);
+        } catch {
+          // Ignore when window decor is not active
+        }
+      }
     }
     if (normalizedPref === 'system') {
       const payload: ColorSchemePayload = { colorScheme: effectiveScheme };

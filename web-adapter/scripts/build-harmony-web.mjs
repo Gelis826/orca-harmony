@@ -106,10 +106,14 @@ export function sharedModulesToMerge(metafile, entryOutputPath) {
       }
     }
   }
+  const realBase = existsSync(mobileDir) ? realpathSync(mobileDir) : mobileDir
   return [...merged]
     .flatMap((path) => Object.keys(outputs[path].inputs))
     .sort()
-    .map((input) => resolve(mobileDir, input))
+    .map((input) => {
+      const direct = resolve(mobileDir, input)
+      return existsSync(direct) ? direct : resolve(realBase, input)
+    })
 }
 
 // Retained locally for esbuild chunk anchoring after upstream v0.0.83 migrated its helper
@@ -620,6 +624,14 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
   [
     'src/components/nav-bar/BottomSearchBar',
     resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
+  ],
+  [
+    'src/components/nav-bar/NavBar',
+    resolve(adapterDir, 'src/shims/harmony-nav-bar.tsx')
+  ],
+  [
+    'src/home/tabs/MobileHomeTabHeader',
+    resolve(adapterDir, 'src/shims/harmony-mobile-home-tab-header.tsx')
   ],
   [
     'src/diagnostics/mobile-feedback-post',
@@ -1314,6 +1326,14 @@ function createBuildOptions(
         mobileDir,
         'src/components/nav-bar/BottomSearchBar.tsx'
       ),
+      '@orca-upstream-nav-bar': resolve(
+        mobileDir,
+        'src/components/nav-bar/NavBar.tsx'
+      ),
+      '@orca-upstream-mobile-home-tab-header': resolve(
+        mobileDir,
+        'src/home/tabs/MobileHomeTabHeader.tsx'
+      ),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
@@ -1526,6 +1546,8 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-mobile-onboarding-route.tsx',
     'web-adapter/src/shims/harmony-protocol-block-screen.tsx',
     'web-adapter/src/shims/harmony-side-safe-area.tsx',
+    'web-adapter/src/shims/harmony-nav-bar.tsx',
+    'web-adapter/src/shims/harmony-mobile-home-tab-header.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',

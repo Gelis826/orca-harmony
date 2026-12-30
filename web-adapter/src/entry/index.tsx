@@ -24,6 +24,7 @@ import harmonyI18nOverrides from '../brand/harmony-i18n-overrides.json'
 import { getUiIntlLocale } from '../../../orca-upstream/mobile/src/i18n/ui-intl-locale'
 import { startBlurringOnKeyboardClose } from '../shims/harmony-keyboard-close-blur'
 import { startHarmonyFallbackKeyboardAvoidance } from '../shims/harmony-fallback-keyboard-avoidance'
+import { startHarmonyWindowDecorDragBridge } from '../shims/harmony-window-decor'
 import { publishShellKeyboardSource } from '../../../orca-upstream/mobile/src/platform/keyboard/keyboard-occlusion.web'
 import { startKeepingArrowKeysInTextFields } from '../../../orca-upstream/mobile/src/platform/keyboard/text-field-arrow-keys.web'
 import { publishConnectorReturnReach } from '../../../orca-upstream/mobile/src/bots/connectors/connector-return-link'
@@ -173,6 +174,7 @@ if (initialState.bridgeVersion !== 'web-fallback') {
 startBlurringOnKeyboardClose()
 startHarmonyFallbackKeyboardAvoidance()
 startKeepingArrowKeysInTextFields()
+startHarmonyWindowDecorDragBridge()
 
 function readWindowFrame() {
   return {

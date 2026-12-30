@@ -11,6 +11,14 @@ export interface SafeAreaInsetsPayload {
   nativeBottom?: number;
 }
 
+export interface TitleButtonRectPayload {
+  right: number;
+  top: number;
+  width: number;
+  height: number;
+  decorHidden: boolean;
+}
+
 export interface LocaleEntryPayload {
   languageTag: string;
   languageCode: string;
@@ -40,6 +48,7 @@ export interface InitialStatePayload {
   filesDir: string;
   cacheDir: string;
   nativeBottomInset?: number;
+  titleButtonRect?: TitleButtonRectPayload;
   icpFilingNo?: string;
 }
 

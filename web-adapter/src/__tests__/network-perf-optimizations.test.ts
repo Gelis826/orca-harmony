@@ -96,6 +96,8 @@ function installTestBridge(): TestBridgeState {
     setBottomTabBarJson: () => {},
     setAppColorScheme: () => {},
     hideSplashScreen: () => {},
+    startWindowMoving: () => {},
+    toggleWindowMaximize: () => {},
     fileReadSync: () => null,
     fileWriteSync: (uri, b64) => {
       writeCalls.push({ uri, b64 })
