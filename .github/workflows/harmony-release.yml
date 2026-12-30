@@ -100,8 +100,8 @@ jobs:
         with:
           version: 12.18.0
 
-      - name: Sync upstream stablyai/orca
-        run: node scripts/sync-upstream.mjs
+      - name: Sync upstream stablyai/orca (pinned commit)
+        run: node scripts/sync-upstream.mjs --require-pinned
 
       - name: Install upstream mobile dependencies
         env:

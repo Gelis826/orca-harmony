@@ -17,8 +17,11 @@
  *   node scripts/sync-version.mjs --check    # verify all files match harmony-version.json (CI/audit)
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const COMMIT_SHA_RE = /^[0-9a-f]{40}$/i
 
 const scriptDir = fileURLToPath(new URL('.', import.meta.url))
 const projectRoot = resolve(scriptDir, '..')
@@ -83,8 +86,24 @@ function readUpstreamMobileVersion() {
   }
 }
 
-function checkAll(derived) {
+function readUpstreamGitCommit() {
+  const upstreamDir = join(projectRoot, 'orca-upstream')
+  if (!existsSync(join(upstreamDir, '.git'))) {
+    return null
+  }
+  const res = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: upstreamDir, encoding: 'utf8' })
+  if (res.status !== 0) {
+    return null
+  }
+  const sha = String(res.stdout || '').trim()
+  return COMMIT_SHA_RE.test(sha) ? sha : null
+}
+
+function checkAll(derived, upstreamCommit) {
   const errors = []
+  if (upstreamCommit !== undefined && upstreamCommit !== null && !COMMIT_SHA_RE.test(String(upstreamCommit))) {
+    errors.push(`harmony-version.json upstreamCommit=${upstreamCommit} is not a 40-char git SHA`)
+  }
   const appJson = JSON.parse(readFileSync(APP_JSON5, 'utf8'))
   if (appJson.app?.versionName !== derived.versionName) {
     errors.push(`AppScope/app.json5 versionName=${appJson.app?.versionName} != ${derived.versionName}`)
@@ -115,25 +134,20 @@ function checkAll(derived) {
     }
     process.exit(1)
   }
+  const commitSuffix = upstreamCommit ? ` upstreamCommit=${String(upstreamCommit).slice(0, 10)}` : ''
   console.log(
-    `[sync-version] OK: upstream=${derived.upstreamVersion} hmRev=${derived.harmonyRevision} ` +
+    `[sync-version] OK: upstream=${derived.upstreamVersion}${commitSuffix} hmRev=${derived.harmonyRevision} ` +
       `versionName=${derived.versionName} versionCode=${derived.versionCode} tag=${derived.releaseTag}`
   )
 }
 
-function writeAll(derived) {
-  writeFileSync(
-    VERSION_FILE,
-    JSON.stringify(
-      {
-        upstreamVersion: derived.upstreamVersion,
-        harmonyRevision: derived.harmonyRevision
-      },
-      null,
-      2
-    ) + '\n',
-    'utf8'
-  )
+function writeAll(derived, upstreamCommit) {
+  const versionPayload = {
+    upstreamVersion: derived.upstreamVersion,
+    ...(upstreamCommit ? { upstreamCommit } : {}),
+    harmonyRevision: derived.harmonyRevision
+  }
+  writeFileSync(VERSION_FILE, JSON.stringify(versionPayload, null, 2) + '\n', 'utf8')
 
   const appJson = JSON.parse(readFileSync(APP_JSON5, 'utf8'))
   appJson.app.versionCode = derived.versionCode
@@ -158,6 +172,9 @@ function writeAll(derived) {
 
   console.log('[sync-version] Synced version across all HarmonyOS manifests:')
   console.log(`  upstreamVersion : ${derived.upstreamVersion}`)
+  if (upstreamCommit) {
+    console.log(`  upstreamCommit  : ${upstreamCommit}`)
+  }
   console.log(`  harmonyRevision : ${derived.harmonyRevision}`)
   console.log(`  app.json5       : versionName=${derived.versionName}, versionCode=${derived.versionCode}`)
   console.log(`  oh-package.json5: version=${derived.ohpmVersion}`)
@@ -170,26 +187,36 @@ function main() {
 
   if (args.has('--check')) {
     const derived = computeDerivedVersions(state.upstreamVersion, state.harmonyRevision)
-    checkAll(derived)
+    checkAll(derived, state.upstreamCommit)
     return
   }
 
   let upstreamVersion = state.upstreamVersion
+  let upstreamCommit =
+    typeof state.upstreamCommit === 'string' && COMMIT_SHA_RE.test(state.upstreamCommit.trim())
+      ? state.upstreamCommit.trim()
+      : null
   let harmonyRevision = Number(state.harmonyRevision)
 
   const detectedUpstream = readUpstreamMobileVersion()
+  const detectedCommit = readUpstreamGitCommit()
   if (detectedUpstream && detectedUpstream !== upstreamVersion) {
     console.log(
       `[sync-version] Detected upstream mobile version change: ${upstreamVersion} -> ${detectedUpstream} (resetting harmonyRevision to 1)`
     )
     upstreamVersion = detectedUpstream
     harmonyRevision = 1
+    if (detectedCommit) {
+      upstreamCommit = detectedCommit
+    }
   } else if (args.has('--bump')) {
     harmonyRevision += 1
+  } else if (detectedCommit && !upstreamCommit) {
+    upstreamCommit = detectedCommit
   }
 
   const derived = computeDerivedVersions(upstreamVersion, harmonyRevision)
-  writeAll(derived)
+  writeAll(derived, upstreamCommit)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
