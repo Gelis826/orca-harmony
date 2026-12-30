@@ -5,6 +5,32 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.88-hm.1 (2026-12-30)
+
+### 中文更新说明
+- **上游同步（`android-v0.0.88` / `3e7b73dcb7`）**：
+  - 零侵入同步官方 `stablyai/orca` 至稳定标签 `android-v0.0.88`（`3e7b73dcb729ae02d28e9fc56d9b72fa452dc21a`），版本号升至 `0.0.88.1`（`versionCode: 8801` / `b8801`），`oh-package.json5` 同步至 `0.0.88-hm.1`；
+  - 锁定 `harmony-version.json` 的 `upstreamCommit`，保留 PC 2in1 沉浸式窗口适配（`47e7a98`）、双态图标与品牌/法务配置；
+  - 全量继承 `v0.0.88` 更新（46 路由、45 按需代码分割，304 资源 / 182 JS，React Compiler 编译 3,788 个文件 / 1,535 个记忆化文件，更新 `@xterm/xterm` 补丁、终端链接/选区/字体预览、Home/Settings 页面能力与多处移动端优化）。
+- **适配 `v0.0.88`**：
+  - 在 `build-harmony-web.mjs` 中设置 `process.env.EXPO_PUBLIC_ORCA_HOME_PAGE: '"0"'`，让独立鸿蒙客户端直接挂载原生 `HomeRoute` 与 `Settings`，避免进入嵌套 Web Shell 等待态；
+  - 将上游 `v0.0.88` 新增的 28 个 Web-Shell `.web.*` 桩（含 `src/components/list/RefreshControl`）加入 `FORCE_NATIVE_OVER_WEB`，保留独立客户端原生逻辑与 `harmony-refresh-control.tsx` 下拉刷新手势适配；
+  - 在 `harmony-side-safe-area.tsx` 补齐 `inset` 参数与父级 `WindowSafeAreaInsetsContext` 继承，适配上游新增的 `NavigatorSideArea` / `ScreenSideArea` / `StackSideArea`；
+  - 在 `harmony-mobile-home-tab-bar.tsx` 补齐 `HOME_RAIL_MIN_HEIGHT` 导出与 `rail?: boolean` 适配。
+
+### English What's Changed
+- **Upstream Sync (`android-v0.0.88` / `3e7b73dcb7`)**:
+  - Zero-invasively synced official `stablyai/orca` to tagged release `android-v0.0.88` (`3e7b73dcb729ae02d28e9fc56d9b72fa452dc21a`), bumping `versionName` to `0.0.88.1` (`versionCode: 8801` / `b8801`) and `oh-package.json5` to `0.0.88-hm.1`;
+  - Pinned `upstreamCommit` in `harmony-version.json`, preserving PC 2-in-1 immersive window decor (`47e7a98`), dual-theme icons, and branding/legal configuration;
+  - Inherits all `v0.0.88` updates (46 routes, 45 code-split, 304 assets / 182 JS, React Compiler transforming 3,788 files with 1,535 memoized, updated `@xterm/xterm` patch, terminal OSC link/selection improvements, and Home/Settings updates).
+- **`v0.0.88` Adaptation**:
+  - Defined `process.env.EXPO_PUBLIC_ORCA_HOME_PAGE: '"0"'` in `build-harmony-web.mjs` so standalone HarmonyOS renders `HomeRoute` and Settings directly instead of waiting on a nested web-shell app page;
+  - Added 28 newly introduced upstream `.web.*` web-shell stubs (including `src/components/list/RefreshControl`) to `FORCE_NATIVE_OVER_WEB` so standalone modules and `harmony-refresh-control.tsx` stay active;
+  - Updated `harmony-side-safe-area.tsx` with the `inset` prop and inherited `WindowSafeAreaInsetsContext` for upstream's `NavigatorSideArea` / `ScreenSideArea` / `StackSideArea`;
+  - Exported `HOME_RAIL_MIN_HEIGHT` and accepted optional `rail?: boolean` in `harmony-mobile-home-tab-bar.tsx`.
+
+---
+
 ## v0.0.87-hm.1 (2026-12-30)
 
 ### 中文更新说明

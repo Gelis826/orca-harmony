@@ -62,6 +62,10 @@ export {
   subscribeHomeOverlayNeedsBottomInset
 } from './harmony-home-overlay-inset'
 
+const HOME_RAIL_TAB_HEIGHT = 56
+/** Five tabs with the gaps between them; a shorter strip keeps the bar at the bottom. */
+export const HOME_RAIL_MIN_HEIGHT = 5 * HOME_RAIL_TAB_HEIGHT + 4 * spacing.sm
+
 export const HOME_TAB_BAR_HEIGHT = 76
 
 export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
@@ -135,6 +139,8 @@ type MobileHomeTabBarProps = {
   moreOpen: boolean
   onSelect: (id: HomeBarItemId) => void
   onMore: () => void
+  /** Stood on end in a side strip, where the bar would otherwise take a row from the lists. */
+  rail?: boolean
 }
 
 /**
@@ -389,7 +395,11 @@ function MobileHomeTabBarImpl(
 
   return (
     <View
-      style={[styles.bar, { paddingBottom: Math.max(props.bottomInset, spacing.lg) }]}
+      style={
+        props.rail
+          ? styles.rail
+          : [styles.bar, { paddingBottom: Math.max(props.bottomInset, spacing.lg) }]
+      }
       accessibilityRole="tablist"
     >
       {tabs.map((tab) => (
@@ -398,6 +408,7 @@ function MobileHomeTabBarImpl(
           icon={HOME_TAB_ICONS[tab]}
           label={labels[tab]}
           selected={tab === props.active && !props.moreOpen}
+          rail={Boolean(props.rail)}
           badge={props.badges[tab] ?? 0}
           onPress={() => props.onSelect(tab)}
         />
@@ -407,6 +418,7 @@ function MobileHomeTabBarImpl(
         label={moreLabel}
         selected={moreSelected}
         expanded={props.moreOpen}
+        rail={Boolean(props.rail)}
         badge={moreBadge}
         onPress={props.onMore}
       />
@@ -421,6 +433,7 @@ function TabButton(props: {
   badge: number
   onPress: () => void
   expanded?: boolean
+  rail: boolean
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
@@ -436,7 +449,7 @@ function TabButton(props: {
       }}
       onPress={props.onPress}
       style={({ pressed }) => [
-        styles.tab,
+        props.rail ? styles.railTab : styles.tab,
         pressFeedbackStyle('button', pressed, { fill: colors.translucentFill, reduceMotion: false })
       ]}
     >
@@ -516,6 +529,13 @@ const stylesSheet = themedStyleSheet((colors) => ({
     alignItems: 'center',
     gap: 3,
     paddingTop: 2
+  },
+  rail: { flex: 1, justifyContent: 'center', gap: spacing.sm },
+  railTab: {
+    height: HOME_RAIL_TAB_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3
   },
   icon: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
   label: type.tabLabel,

@@ -469,6 +469,34 @@ export default routeContext;
 // Route-A shell-bridge `.web.*` files that MUST resolve to the real native `.ts(x)` file
 // in standalone HarmonyOS mode so real WebSocket/E2EE/host-store/pairing/settings work directly.
 export const FORCE_NATIVE_OVER_WEB = new Set([
+  'src/account/computers/phone-computers',
+  'src/account/computers/renew-computer',
+  'src/account/service-phone-account',
+  'src/components/list/RefreshControl',
+  'src/diagnostics/crash/crash-test-parts',
+  'src/home/HomeBottomNotices',
+  'src/home/MobileHomeAppUpdateCard',
+  'src/home/bots/home-shared-agents',
+  'src/host-credentials/host-credential-cleanup',
+  'src/i18n/ui-language-preference',
+  'src/layout/side-rail',
+  'src/navigation/open-on-app-stack',
+  'src/navigation/route-modal',
+  'src/navigation/use-app-return',
+  'src/navigation/use-app-screen-focus',
+  'src/navigation/use-back-from-edge-only',
+  'src/navigation/use-hold-screen',
+  'src/notifications/mobile-notifications',
+  'src/onboarding/home-onboarding',
+  'src/pairing/open-pairing-with-code',
+  'src/query/native-query-persistence',
+  'src/settings/app-update-facts',
+  'src/settings/native-notification-settings-operations',
+  'src/settings/notification-delivery-store',
+  'src/settings/notification-display-test-run',
+  'src/settings/phone-speech',
+  'src/settings/settings-app-facts',
+  'src/transport/connection/use-followed-computers',
   'src/transport/connection/client-context',
   'src/host-catalog/host-store',
   'src/host-catalog/host-removal-lifecycle',
@@ -1441,7 +1469,8 @@ function createBuildOptions(
       'process.env.NODE_ENV': '"production"',
       'process.env.EXPO_OS': '"web"',
       'process.env.EXPO_ROUTER_IMPORT_MODE': '"sync"',
-      'process.env.ORCA_IOS_MINIMUM': '"16.4"'
+      'process.env.ORCA_IOS_MINIMUM': '"16.4"',
+      'process.env.EXPO_PUBLIC_ORCA_HOME_PAGE': '"0"'
     }
   }
 }

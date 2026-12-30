@@ -19,20 +19,26 @@ const WindowSafeAreaInsetsContext = createContext<EdgeInsets | null>(null)
  * take effect inside `useWindowSafeAreaInsets()` (used by `BottomDrawer`, `Sheet`, `ActionSheet`,
  * `PickerModal`, `ConfirmModal`, etc.).
  */
-export function SideSafeArea({ children }: { children: ReactNode }) {
+export function SideSafeArea({ children, inset = true }: { children: ReactNode; inset?: boolean }) {
   const insets = useSafeAreaInsets()
   const frame = useSafeAreaFrame()
-  const areaInsets = useMemo(() => ({ ...insets, left: 0, right: 0 }), [insets])
+  const windowInsets = useContext(WindowSafeAreaInsetsContext)
+  const left = inset ? insets.left : 0
+  const right = inset ? insets.right : 0
+  const areaInsets = useMemo(
+    () => (inset ? { ...insets, left: 0, right: 0 } : insets),
+    [inset, insets]
+  )
   const areaFrame = useMemo(
     () => ({
       ...frame,
-      x: frame.x + insets.left,
-      width: Math.max(0, frame.width - insets.left - insets.right)
+      x: frame.x + left,
+      width: Math.max(0, frame.width - left - right)
     }),
-    [frame, insets.left, insets.right]
+    [frame, left, right]
   )
   const area = (
-    <WindowSafeAreaInsetsContext.Provider value={insets}>
+    <WindowSafeAreaInsetsContext.Provider value={windowInsets ?? insets}>
       <SafeAreaFrameContext.Provider value={areaFrame}>
         <SafeAreaInsetsContext.Provider value={areaInsets}>
           {children}
@@ -41,7 +47,7 @@ export function SideSafeArea({ children }: { children: ReactNode }) {
     </WindowSafeAreaInsetsContext.Provider>
   )
   return (
-    <View style={[styles.area, { marginLeft: insets.left, marginRight: insets.right }]}>
+    <View style={[styles.area, { marginLeft: left, marginRight: right }]}>
       {Platform.OS === 'web' ? area : <SafeAreaProvider>{area}</SafeAreaProvider>}
     </View>
   )
