@@ -54,7 +54,12 @@ function runBootScript(options: {
 
   const fn = new Function('window', 'document', 'localStorage', code)
   fn(fakeWindow, fakeDoc, fakeWindow.localStorage)
-  return { style, dataset, getInitialStateCalled }
+  return {
+    style,
+    dataset,
+    getInitialStateCalled,
+    reduceTransparency: fakeWindow.__orcaReduceTransparency
+  }
 }
 
 describe('adaptive light/dark cold-start flash protection', () => {
@@ -72,6 +77,8 @@ describe('adaptive light/dark cold-start flash protection', () => {
     expect(html).toContain('background-color:#0a0a0a')
     expect(html).toContain('html[data-theme="dark"]')
     expect(html).toContain('html[data-theme="light"]')
+    expect(html).toContain('window.__orcaReduceTransparency=true')
+    expect(html).not.toContain('[style*="blur(')
     // Boot theme style & script must appear before the module script in <head>
     const headEnd = html.indexOf('</head>')
     const modulePos = html.indexOf('<script type="module"')
@@ -85,11 +92,13 @@ describe('adaptive light/dark cold-start flash protection', () => {
     expect(savedDarkInLightSystem.dataset.theme).toBe('dark')
     expect(savedDarkInLightSystem.style.backgroundColor).toBe('#0a0a0a')
     expect(savedDarkInLightSystem.getInitialStateCalled).toBe(false)
+    expect(savedDarkInLightSystem.reduceTransparency).toBe(true)
 
     const savedLightInDarkSystem = runBootScript({ kvAppearance: 'light', prefersLight: false })
     expect(savedLightInDarkSystem.dataset.theme).toBe('light')
     expect(savedLightInDarkSystem.style.backgroundColor).toBe('#ffffff')
     expect(savedLightInDarkSystem.getInitialStateCalled).toBe(false)
+    expect(savedLightInDarkSystem.reduceTransparency).toBe(true)
 
     const systemDark = runBootScript({ kvAppearance: 'system', prefersLight: false })
     expect(systemDark.dataset.theme).toBe('dark')

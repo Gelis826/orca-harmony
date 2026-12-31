@@ -118,42 +118,6 @@ const SECONDARY_WARM_PATTERNS = [
   '/about'
 ]
 
-const NEXT_ROUTE_WARMUP_RULES: readonly { pattern: string; next: readonly string[] }[] = [
-  {
-    pattern: '/h/[hostId]',
-    next: [
-      '/h/[hostId]/session/[worktreeId]',
-      '/h/[hostId]/tasks',
-      '/h/[hostId]/automations',
-      '/h/[hostId]/accounts',
-      '/h/[hostId]/mcp'
-    ]
-  },
-  {
-    pattern: '/h/[hostId]/session/[worktreeId]',
-    next: [
-      '/h/[hostId]/source-control/[worktreeId]',
-      '/h/[hostId]/files/[worktreeId]',
-      '/h/[hostId]/files/preview/[worktreeId]',
-      '/h/[hostId]/items/[worktreeId]',
-      '/h/[hostId]/agent-history/[worktreeId]',
-      '/h/[hostId]/review/[worktreeId]'
-    ]
-  },
-  {
-    pattern: '/h/[hostId]/source-control/[worktreeId]',
-    next: ['/h/[hostId]/review/[worktreeId]']
-  },
-  {
-    pattern: '/h/[hostId]/files/[worktreeId]',
-    next: ['/h/[hostId]/files/preview/[worktreeId]']
-  },
-  {
-    pattern: '/settings',
-    next: SECONDARY_WARM_PATTERNS
-  }
-]
-
 export const WARMUP_INITIAL_DELAY_MS = 2200
 export const WARMUP_INTER_CHUNK_DELAY_MS = 350
 export const WARMUP_INTERACTION_QUIET_MS = 1200
@@ -356,49 +320,4 @@ export function scheduleCommonRouteWarmup(): void {
     return
   }
   startInteractionAwareWarmup({ queue })
-}
-
-let disposeActiveNextWarmup: (() => void) | null = null
-
-/**
- * Predictively warms the likeliest next-hop routes for the active pathname while idle.
- * Cancels any previously scheduled next-hop warmup and is a noop when no rule matches.
- */
-export function scheduleNextRouteWarmup(rawPathname: string): () => void {
-  if (disposeActiveNextWarmup) {
-    disposeActiveNextWarmup()
-    disposeActiveNextWarmup = null
-  }
-  const pathname = normalizePathname(rawPathname)
-  const matchedRule = NEXT_ROUTE_WARMUP_RULES.find(({ pattern }) =>
-    matchesRoutePattern(pathname, pattern)
-  )
-  if (!matchedRule) {
-    return () => {}
-  }
-  const queue: Preload[] = []
-  const seen = new Set<Preload>()
-  for (const nextPattern of matchedRule.next) {
-    for (const entry of screens) {
-      if (entry.pattern === nextPattern && !entry.isLoaded() && !seen.has(entry.preload)) {
-        seen.add(entry.preload)
-        queue.push(entry.preload)
-      }
-    }
-  }
-  if (queue.length === 0) {
-    return () => {}
-  }
-  const dispose = startInteractionAwareWarmup({
-    queue,
-    initialDelayMs: 650,
-    interChunkDelayMs: 300
-  })
-  disposeActiveNextWarmup = dispose
-  return () => {
-    dispose()
-    if (disposeActiveNextWarmup === dispose) {
-      disposeActiveNextWarmup = null
-    }
-  }
 }

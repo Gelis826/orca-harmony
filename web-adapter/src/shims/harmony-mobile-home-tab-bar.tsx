@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -399,75 +398,15 @@ export function HomeTabPane(props: {
   secondTaps: ComponentProps<typeof UpstreamHomeTabPane>['secondTaps']
   children: ReactNode
 }) {
-  const paneRef = useRef<HTMLDivElement | null>(null)
-  const wasVisibleRef = useRef<boolean>(props.visible)
-  const animRef = useRef<Animation | null>(null)
-
-  useLayoutEffect(() => {
-    const wasVisible = wasVisibleRef.current
-    wasVisibleRef.current = props.visible
-    if (!props.visible) {
-      if (animRef.current) {
-        animRef.current.cancel()
-        animRef.current = null
-      }
-      return
-    }
-    if (wasVisible) {
-      return
-    }
-    const el = paneRef.current
-    if (!el || typeof el.animate !== 'function') {
-      return
-    }
-    try {
-      if (
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ) {
-        return
-      }
-    } catch {
-      // Ignore matchMedia errors on restricted runtimes
-    }
-    animRef.current?.cancel()
-    el.style.willChange = 'transform, opacity'
-    const anim = el.animate(
-      [
-        { opacity: 0.35, transform: 'translate3d(0, 6px, 0)' },
-        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
-      ],
-      {
-        duration: 140,
-        easing: 'cubic-bezier(0.23, 1, 0.32, 1)'
-      }
-    )
-    animRef.current = anim
-    const clear = () => {
-      if (animRef.current === anim) {
-        animRef.current = null
-      }
-      el.style.removeProperty('will-change')
-    }
-    anim.onfinish = clear
-    anim.oncancel = clear
-    return () => {
-      anim.cancel()
-    }
-  }, [props.visible])
-
   return (
     <InHomeTabPaneContext.Provider value={true}>
-      <View ref={paneRef as never} style={props.visible ? styles.paneFill : styles.hidden}>
-        <UpstreamHomeTabPane
-          visible={props.visible}
-          spinnerActive={props.spinnerActive}
-          secondTaps={props.secondTaps}
-        >
-          {props.children}
-        </UpstreamHomeTabPane>
-      </View>
+      <UpstreamHomeTabPane
+        visible={props.visible}
+        spinnerActive={props.spinnerActive}
+        secondTaps={props.secondTaps}
+      >
+        {props.children}
+      </UpstreamHomeTabPane>
     </InHomeTabPaneContext.Provider>
   )
 }
@@ -490,6 +429,5 @@ export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: Rea
 }
 
 const styles = StyleSheet.create({
-  paneFill: { flex: 1 },
   hidden: { display: 'none' }
 })

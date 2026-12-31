@@ -1061,8 +1061,7 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         loader: 'js'
       }))
 
-      // 6. Suppress expo-router dev sitemap, pass through HarmonySafeAreaWrapper insets,
-      //    and replace NativeStackView with self-contained GPU WAAPI slide transitions (S1).
+      // 6. Suppress expo-router dev sitemap & pass through HarmonySafeAreaWrapper insets
       build.onResolve({ filter: /^\.\/views\/Sitemap$/ }, (args) => {
         if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
           return { path: resolve(mobileDir, 'web-entry/expo-router-sitemap.ts') }
@@ -1072,12 +1071,6 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
       build.onResolve({ filter: /^\.\/SafeAreaProvider$/ }, (args) => {
         if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
           return { path: resolve(adapterDir, 'src/shims/harmony-expo-safe-area-provider.tsx') }
-        }
-        return undefined
-      })
-      build.onResolve({ filter: /^\.\.?\/views\/NativeStackView$/ }, (args) => {
-        if (/[\\/]expo-router[\\/]build[\\/]react-navigation[\\/]native-stack[\\/]/.test(args.importer)) {
-          return { path: resolve(adapterDir, 'src/shims/harmony-native-stack-view.tsx') }
         }
         return undefined
       })
@@ -1589,7 +1582,6 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-nav-bar.tsx',
     'web-adapter/src/shims/harmony-mobile-home-tab-header.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
-    'web-adapter/src/shims/harmony-native-stack-view.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
     'web-adapter/src/shims/harmony-generation-store-file-system.ts'
@@ -1619,8 +1611,7 @@ function assertCoreShimInjection(metafile) {
     'react-native-web/dist/exports/AccessibilityInfo/index.js',
     'react-native-web/dist/exports/Keyboard/index.js',
     'react-native-web/dist/exports/Share/index.js',
-    'react-native-web/dist/exports/RefreshControl/index.js',
-    'expo-router/build/react-navigation/native-stack/views/NativeStackView.js'
+    'react-native-web/dist/exports/RefreshControl/index.js'
   ]
   for (const suffix of forbiddenLeaks) {
     const leaked = allInputKeys.filter((k) => k.endsWith(suffix))
@@ -1695,16 +1686,14 @@ export const HARMONY_BOOT_THEME_STYLE =
 // Zero-side-effect inline head script: reads saved `orca:appearance` via `kvGetSync` (never calls
 // `getInitialStateJson()`, which consumes initial deep links) and falls back to `prefers-color-scheme`.
 export const HARMONY_BOOT_THEME_SCRIPT =
-  '<script id="orca-boot-theme-init">(function(){try{' +
+  '<script id="orca-boot-theme-init">(function(){window.__orcaReduceTransparency=true;try{' +
   'var b=window.OrcaHarmonyBridge,p=null,s=null;' +
   "if(b&&typeof b.kvGetSync==='function'){p=b.kvGetSync('orca:appearance')}" +
   "else if(window.localStorage){p=localStorage.getItem('orca_kv::orca:appearance')}" +
   "if(p==='dark'||p==='light'){s=p}" +
   "else if(window.matchMedia){s=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}" +
   "var dark=s==='dark',bg=dark?'#0a0a0a':'#ffffff',fg=dark?'#fafafa':'#0a0a0a',d=document.documentElement;" +
-  "d.dataset.theme=dark?'dark':'light';d.style.colorScheme=dark?'dark':'light';d.style.backgroundColor=bg;d.style.color=fg;" +
-  "var dm=navigator.deviceMemory,hc=navigator.hardwareConcurrency;" +
-  "if((typeof dm==='number'&&dm>0&&dm<6)||(typeof hc==='number'&&hc>0&&hc<=4)){window.__orcaReduceTransparency=true}" +
+  "d.dataset.theme=dark?'dark':'light';d.style.colorScheme=dark?'dark':'light';d.style.backgroundColor=bg;d.style.color=fg" +
   '}catch(e){}})();</script>'
 
 export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
@@ -1721,7 +1710,7 @@ export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
     `${HARMONY_BOOT_THEME_SCRIPT}\n` +
     `${MOBILE_WEB_APP_ROOT_RESET}\n` +
     `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
-    '<style id="orca-harmony-touch">html,body,#root{overscroll-behavior:none}html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}[data-testid="native-chat-view"]{overscroll-behavior-y:contain;overflow-anchor:auto}[style*="blur(28px)"]{backdrop-filter:blur(12px) saturate(1.4)!important;-webkit-backdrop-filter:blur(12px) saturate(1.4)!important}[style*="blur(34px)"]{backdrop-filter:blur(14px) saturate(1.4)!important;-webkit-backdrop-filter:blur(14px) saturate(1.4)!important}</style>\n' +
+    '<style id="orca-harmony-touch">html,body,#root{overscroll-behavior:none}html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}[data-testid="native-chat-view"]{overscroll-behavior-y:contain;overflow-anchor:auto}</style>\n' +
     `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
     '</head>\n' +
     '<body>\n' +
