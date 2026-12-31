@@ -1710,7 +1710,7 @@ export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
     `${HARMONY_BOOT_THEME_SCRIPT}\n` +
     `${MOBILE_WEB_APP_ROOT_RESET}\n` +
     `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
-    '<style id="orca-harmony-touch">html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}</style>\n' +
+    '<style id="orca-harmony-touch">html,body,#root{overscroll-behavior:none}html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}[data-testid="native-chat-view"]{overscroll-behavior-y:contain;overflow-anchor:auto}</style>\n' +
     `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
     '</head>\n' +
     '<body>\n' +
@@ -1774,6 +1774,26 @@ async function main() {
     (output) => basename(output) === 'entry.js'
   )
   const entryClosure = finalEntryPath ? entryStaticClosure(result.metafile, finalEntryPath) : new Set()
+  const bootModuleBytes = new Map()
+  for (const outPath of entryClosure) {
+    const metaOut = result.metafile.outputs[outPath]
+    for (const [inputPath, info] of Object.entries(metaOut?.inputs ?? {})) {
+      if (info.bytesInOutput > 0) {
+        bootModuleBytes.set(inputPath, (bootModuleBytes.get(inputPath) ?? 0) + info.bytesInOutput)
+      }
+    }
+  }
+  const bootClosureInputTotal = [...bootModuleBytes.values()].reduce((acc, v) => acc + v, 0)
+  const topBootModules = [...bootModuleBytes.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 20)
+  console.log(
+    `[build-harmony-web] Boot static closure Top-${topBootModules.length} modules (sum ${(bootClosureInputTotal / 1024).toFixed(1)} KB):`
+  )
+  for (const [inputPath, bytes] of topBootModules) {
+    const pct = bootClosureInputTotal > 0 ? ((bytes / bootClosureInputTotal) * 100).toFixed(1) : '0.0'
+    console.log(`  - ${(bytes / 1024).toFixed(1).padStart(7)} KB (${pct.padStart(4)}%)  ${inputPath}`)
+  }
   const outputFiles = stripRepeatedBanner(result.metafile, result.outputFiles)
 
   // Write clean output tree to harmony-app/entry/src/main/resources/rawfile/web/

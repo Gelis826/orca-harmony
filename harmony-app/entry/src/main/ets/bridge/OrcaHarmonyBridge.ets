@@ -307,6 +307,10 @@ export class OrcaHarmonyBridge {
     return this.backClaimActive;
   }
 
+  triggerHaptic(kind: string): void {
+    this.systemBridge.triggerHaptic(kind);
+  }
+
   updateSafeAreaInsets(insets: SafeAreaInsetsPayload): void {
     this.safeAreaInsets = insets;
     if (typeof insets.nativeBottom === 'number' && Number.isFinite(insets.nativeBottom)) {

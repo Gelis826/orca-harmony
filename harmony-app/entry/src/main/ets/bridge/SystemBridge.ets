@@ -509,7 +509,9 @@ export class SystemBridge {
       now - this.lastRevivalEmitAtMs < REVIVAL_THROTTLE_MS &&
       (this.lastRevivalReason === reason || reason !== 'app-resume');
     if (isSameOrNonEscalating) {
-      hilog.info(DOMAIN, TAG, 'Throttled connectionRevival (%{public}s)', reason);
+      if (hilog.isLoggable(DOMAIN, TAG, hilog.LogLevel.DEBUG)) {
+        hilog.debug(DOMAIN, TAG, 'Throttled connectionRevival (%{public}s)', reason);
+      }
       return;
     }
     this.lastRevivalEmitAtMs = now;
@@ -527,8 +529,11 @@ export class SystemBridge {
     if (typeof ipAddress === 'string' && ipAddress.length > 0) {
       payload.ipAddress = ipAddress;
     }
-    hilog.info(DOMAIN, TAG, 'Emitting connectionRevival: %{public}s', JSON.stringify(payload));
-    this.emitEvent('connectionRevival', JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    if (hilog.isLoggable(DOMAIN, TAG, hilog.LogLevel.DEBUG)) {
+      hilog.debug(DOMAIN, TAG, 'Emitting connectionRevival: %{public}s', serialized);
+    }
+    this.emitEvent('connectionRevival', serialized);
   }
 
   refreshNetworkStateOnResume(): void {

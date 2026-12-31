@@ -622,49 +622,60 @@ export class MediaBridge {
     return cleaned.length > 0 ? cleaned : fallback;
   }
 
-  private copyUriToCacheFileSync(sourceUri: string, targetName: string): CopiedFileResult {
-    const srcFile = fileIo.openSync(sourceUri, fileIo.OpenMode.READ_ONLY);
+  private async copyUriToCacheFile(sourceUri: string, targetName: string): Promise<CopiedFileResult> {
+    const srcFile = await fileIo.open(sourceUri, fileIo.OpenMode.READ_ONLY);
+    let dstFile: fileIo.File | null = null;
+    let dstPath = '';
     try {
-      const stat = fileIo.statSync(srcFile.fd);
+      const stat = await fileIo.stat(srcFile.fd);
       if (stat.size > MAX_SANDBOX_MEDIA_FILE_BYTES) {
         throw new Error(
           `File size (${stat.size} bytes) exceeds maximum supported limit (${MAX_SANDBOX_MEDIA_FILE_BYTES} bytes)`
         );
       }
       const safeName = this.sanitizeCacheFileName(targetName, 'media');
-      const dstPath = `${this.context.cacheDir}/orca_media_${Date.now()}_${this.sandboxFileSeq++}_${safeName}`;
-      const dstFile = fileIo.openSync(
+      dstPath = `${this.context.cacheDir}/orca_media_${Date.now()}_${this.sandboxFileSeq++}_${safeName}`;
+      dstFile = await fileIo.open(
         dstPath,
         fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
       );
       let totalWritten = 0;
-      try {
-        const chunkBuf = new ArrayBuffer(COPY_CHUNK_BYTES);
-        while (true) {
-          const n = fileIo.readSync(srcFile.fd, chunkBuf);
-          if (n <= 0) {
-            break;
-          }
-          if (n === COPY_CHUNK_BYTES) {
-            fileIo.writeSync(dstFile.fd, chunkBuf);
-          } else {
-            fileIo.writeSync(dstFile.fd, chunkBuf.slice(0, n));
-          }
-          totalWritten += n;
+      const chunkBuf = new ArrayBuffer(COPY_CHUNK_BYTES);
+      while (true) {
+        const n = await fileIo.read(srcFile.fd, chunkBuf);
+        if (n <= 0) {
+          break;
         }
-      } catch (writeErr) {
+        if (n === COPY_CHUNK_BYTES) {
+          await fileIo.write(dstFile.fd, chunkBuf);
+        } else {
+          await fileIo.write(dstFile.fd, chunkBuf.slice(0, n));
+        }
+        totalWritten += n;
+      }
+      return { path: dstPath, size: totalWritten };
+    } catch (err) {
+      if (dstPath.length > 0) {
         try {
-          fileIo.unlinkSync(dstPath);
+          await fileIo.unlink(dstPath);
         } catch {
           // Ignore cleanup error
         }
-        throw writeErr instanceof Error ? writeErr : new Error(JSON.stringify(writeErr));
-      } finally {
-        fileIo.closeSync(dstFile);
       }
-      return { path: dstPath, size: totalWritten };
+      throw err instanceof Error ? err : new Error(JSON.stringify(err));
     } finally {
-      fileIo.closeSync(srcFile);
+      if (dstFile !== null) {
+        try {
+          await fileIo.close(dstFile);
+        } catch {
+          // Ignore close cleanup error
+        }
+      }
+      try {
+        await fileIo.close(srcFile);
+      } catch {
+        // Ignore close cleanup error
+      }
     }
   }
 
@@ -731,7 +742,7 @@ export class MediaBridge {
 
   private async stagePhotoToSandbox(sourceUri: string, fallbackName: string): Promise<StagedImageInfo> {
     const rawName = this.extractFileName(sourceUri, fallbackName);
-    const copied = this.copyUriToCacheFileSync(sourceUri, rawName);
+    const copied = await this.copyUriToCacheFile(sourceUri, rawName);
     let finalPath = copied.path;
     let finalSize = copied.size;
     let finalName = rawName;
@@ -765,17 +776,17 @@ export class MediaBridge {
           const jpgName = this.replaceExtensionWithJpg(rawName);
           const safeJpgName = this.sanitizeCacheFileName(jpgName, 'image.jpg');
           const jpgPath = `${this.context.cacheDir}/orca_media_${Date.now()}_${this.sandboxFileSeq++}_${safeJpgName}`;
-          const dstFile = fileIo.openSync(
+          const dstFile = await fileIo.open(
             jpgPath,
             fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
           );
           try {
-            fileIo.writeSync(dstFile.fd, packed);
+            await fileIo.write(dstFile.fd, packed);
           } finally {
-            fileIo.closeSync(dstFile);
+            await fileIo.close(dstFile);
           }
           try {
-            fileIo.unlinkSync(copied.path);
+            await fileIo.unlink(copied.path);
           } catch {
             // Ignore temp cleanup failure
           }
@@ -1090,7 +1101,7 @@ export class MediaBridge {
         const uri = uris[i];
         try {
           const name = this.extractFileName(uri, `file_${i}`);
-          const copied = this.copyUriToCacheFileSync(uri, name);
+          const copied = await this.copyUriToCacheFile(uri, name);
           const mimeType = this.guessMimeType(name, 'application/octet-stream');
           const streamUrl = this.registerSandboxMedia(copied.path, mimeType, name, copied.size);
           assets.push({
@@ -1181,27 +1192,35 @@ export class MediaBridge {
         return { ok: false, reason: 'photos-access-denied' };
       }
 
-      const srcFile = fileIo.openSync(tempPath, fileIo.OpenMode.READ_ONLY);
+      const srcFile = await fileIo.open(tempPath, fileIo.OpenMode.READ_ONLY);
+      let dstFile: fileIo.File | null = null;
       try {
-        const dstFile = fileIo.openSync(desUris[0], fileIo.OpenMode.WRITE_ONLY);
-        try {
-          const chunkBuf = new ArrayBuffer(COPY_CHUNK_BYTES);
-          while (true) {
-            const n = fileIo.readSync(srcFile.fd, chunkBuf);
-            if (n <= 0) {
-              break;
-            }
-            if (n === COPY_CHUNK_BYTES) {
-              fileIo.writeSync(dstFile.fd, chunkBuf);
-            } else {
-              fileIo.writeSync(dstFile.fd, chunkBuf.slice(0, n));
-            }
+        dstFile = await fileIo.open(desUris[0], fileIo.OpenMode.WRITE_ONLY);
+        const chunkBuf = new ArrayBuffer(COPY_CHUNK_BYTES);
+        while (true) {
+          const n = await fileIo.read(srcFile.fd, chunkBuf);
+          if (n <= 0) {
+            break;
           }
-        } finally {
-          fileIo.closeSync(dstFile);
+          if (n === COPY_CHUNK_BYTES) {
+            await fileIo.write(dstFile.fd, chunkBuf);
+          } else {
+            await fileIo.write(dstFile.fd, chunkBuf.slice(0, n));
+          }
         }
       } finally {
-        fileIo.closeSync(srcFile);
+        if (dstFile !== null) {
+          try {
+            await fileIo.close(dstFile);
+          } catch {
+            // Ignore close cleanup error
+          }
+        }
+        try {
+          await fileIo.close(srcFile);
+        } catch {
+          // Ignore close cleanup error
+        }
       }
       return { ok: true };
     } catch (err) {
@@ -1210,7 +1229,7 @@ export class MediaBridge {
     } finally {
       if (unlinkAfter && tempPath.length > 0) {
         try {
-          fileIo.unlinkSync(tempPath);
+          await fileIo.unlink(tempPath);
         } catch {
           // Ignore best-effort temp cleanup error
         }
@@ -1258,20 +1277,24 @@ export class MediaBridge {
       tempPath = `${this.context.cacheDir}/${this.sanitizeCacheFileName(safeName, `orca_${Date.now()}.${ext}`)}`;
       const bytes = this.base64Helper.decodeSync(base64);
 
-      const tempFile = fileIo.openSync(
+      const exactBuffer =
+        bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+          ? bytes.buffer
+          : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const tempFile = await fileIo.open(
         tempPath,
         fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
       );
       try {
-        fileIo.writeSync(tempFile.fd, bytes.buffer);
+        await fileIo.write(tempFile.fd, exactBuffer);
       } finally {
-        fileIo.closeSync(tempFile);
+        await fileIo.close(tempFile);
       }
       return await this.saveImageFileToGallery(tempPath, mimeType, safeName, true);
     } catch (err) {
       if (tempPath.length > 0) {
         try {
-          fileIo.unlinkSync(tempPath);
+          await fileIo.unlink(tempPath);
         } catch {
           // Ignore cleanup failure
         }
@@ -1283,18 +1306,22 @@ export class MediaBridge {
 
   // ---- System Share & File Preview ----
 
-  private stageBase64ToCache(base64: string, fileName: string): string {
+  private async stageBase64ToCache(base64: string, fileName: string): Promise<string> {
     const safeName = this.sanitizeCacheFileName(fileName, 'file');
     const path = `${this.context.cacheDir}/share_${Date.now()}_${safeName}`;
     const bytes = this.base64Helper.decodeSync(base64);
-    const file = fileIo.openSync(
+    const exactBuffer =
+      bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? bytes.buffer
+        : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const file = await fileIo.open(
       path,
       fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC | fileIo.OpenMode.WRITE_ONLY
     );
     try {
-      fileIo.writeSync(file.fd, bytes.buffer);
+      await fileIo.write(file.fd, exactBuffer);
     } finally {
-      fileIo.closeSync(file);
+      await fileIo.close(file);
     }
     return path;
   }
@@ -1347,7 +1374,7 @@ export class MediaBridge {
 
   async shareFile(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
     try {
-      const cachedPath = this.stageBase64ToCache(base64, fileName);
+      const cachedPath = await this.stageBase64ToCache(base64, fileName);
       return await this.showSystemShareForPath(cachedPath, mimeType, fileName);
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'shareFile failed: %{public}s', JSON.stringify(err));
@@ -1450,7 +1477,7 @@ export class MediaBridge {
 
   async openDocument(base64: string, mimeType: string, fileName: string): Promise<OkPayload> {
     try {
-      const cachedPath = this.stageBase64ToCache(base64, fileName);
+      const cachedPath = await this.stageBase64ToCache(base64, fileName);
       return await this.openDocumentAtPath(cachedPath, mimeType, fileName);
     } catch (err) {
       hilog.error(DOMAIN, TAG, 'openDocument failed: %{public}s', JSON.stringify(err));

@@ -54,6 +54,8 @@ export default class EntryAbility extends UIAbility {
   private windowDecorHidden: boolean = false;
   private inFreeWindowMode: boolean = false;
   private insetResyncTimer: number = -1;
+  private lastSafeAreaJson: string = '';
+  private lastTitleButtonRectJson: string = '';
 
   private clampFontSizeScale(raw: number | undefined): number {
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
@@ -103,19 +105,23 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     hilog.info(DOMAIN, TAG, 'EntryAbility onCreate');
     this.configureArkWebEngine();
-    AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, JSON.stringify({
+    const initialSafeAreaJson = JSON.stringify({
       top: 0,
       right: 0,
       bottom: 0,
       left: 0
-    } as SafeAreaInsetsPayload));
-    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify({
+    } as SafeAreaInsetsPayload);
+    this.lastSafeAreaJson = initialSafeAreaJson;
+    AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, initialSafeAreaJson);
+    const initialTitleRectJson = JSON.stringify({
       right: 0,
       top: 0,
       width: 0,
       height: 0,
       decorHidden: false
-    } as TitleButtonRectPayload));
+    } as TitleButtonRectPayload);
+    this.lastTitleButtonRectJson = initialTitleRectJson;
+    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, initialTitleRectJson);
     AppStorage.setOrCreate(STORAGE_KEY_KEYBOARD_HEIGHT, 0);
     AppStorage.setOrCreate(STORAGE_KEY_APP_STATE, 'active');
 
@@ -169,6 +175,8 @@ export default class EntryAbility extends UIAbility {
     this.contentLoaded = false;
     this.windowDecorHidden = false;
     this.inFreeWindowMode = false;
+    this.lastSafeAreaJson = '';
+    this.lastTitleButtonRectJson = '';
 
     // Paint the native window background synchronously BEFORE loadContent to eliminate white cold-start flashes.
     const initialScheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
@@ -361,6 +369,8 @@ export default class EntryAbility extends UIAbility {
     this.contentLoaded = false;
     this.windowDecorHidden = false;
     this.inFreeWindowMode = false;
+    this.lastSafeAreaJson = '';
+    this.lastTitleButtonRectJson = '';
     if (this.mainWindow) {
       try {
         this.mainWindow.off('avoidAreaChange');
@@ -495,7 +505,12 @@ export default class EntryAbility extends UIAbility {
         height: 0,
         decorHidden: false
       };
-      AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify(emptyPayload));
+      const emptyJson = JSON.stringify(emptyPayload);
+      if (emptyJson === this.lastTitleButtonRectJson) {
+        return;
+      }
+      this.lastTitleButtonRectJson = emptyJson;
+      AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, emptyJson);
       return;
     }
     let rawRect: window.TitleButtonRect | null = explicitRect ?? null;
@@ -513,8 +528,15 @@ export default class EntryAbility extends UIAbility {
       height: rawRect && Number.isFinite(rawRect.height) ? Math.max(0, Math.round(rawRect.height)) : 0,
       decorHidden: true
     };
-    hilog.info(DOMAIN, TAG, 'TitleButtonRect vp: %{public}s', JSON.stringify(payload));
-    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, JSON.stringify(payload));
+    const json = JSON.stringify(payload);
+    if (json === this.lastTitleButtonRectJson) {
+      return;
+    }
+    this.lastTitleButtonRectJson = json;
+    if (hilog.isLoggable(DOMAIN, TAG, hilog.LogLevel.DEBUG)) {
+      hilog.debug(DOMAIN, TAG, 'TitleButtonRect vp: %{public}s', json);
+    }
+    AppStorage.setOrCreate(STORAGE_KEY_TITLE_BUTTON_RECT, json);
   }
 
   private syncPcWindowDecor(win: window.Window): void {
@@ -668,8 +690,15 @@ export default class EntryAbility extends UIAbility {
         bottom: bottomVp,
         left: leftVp
       };
-      hilog.info(DOMAIN, TAG, 'SafeAreaInsets vp: %{public}s', JSON.stringify(insets));
-      AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, JSON.stringify(insets));
+      const json = JSON.stringify(insets);
+      if (json === this.lastSafeAreaJson) {
+        return;
+      }
+      this.lastSafeAreaJson = json;
+      if (hilog.isLoggable(DOMAIN, TAG, hilog.LogLevel.DEBUG)) {
+        hilog.debug(DOMAIN, TAG, 'SafeAreaInsets vp: %{public}s', json);
+      }
+      AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, json);
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'refreshSafeAreaInsets failed: %{public}s', JSON.stringify(err));
     }

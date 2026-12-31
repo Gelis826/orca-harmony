@@ -3,6 +3,7 @@ import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -25,7 +26,7 @@ import { ImmersiveTabBar } from '../components/ImmersiveTabBar';
 import { LegalDocumentSheet } from '../components/LegalDocumentSheet';
 import { PastePromptSheet } from '../components/PastePromptSheet';
 import { PrivacyConsentDialog } from '../components/PrivacyConsentDialog';
-import { LegalDocumentKind, normalizeLegalDocumentKind } from '../model/LegalDocuments';
+import { getLegalDocument, LegalDocumentKind, normalizeLegalDocumentKind } from '../model/LegalDocuments';
 import {
   STORAGE_KEY_APP_STATE,
   STORAGE_KEY_COLOR_SCHEME,
@@ -115,6 +116,15 @@ function mimeTypeForPath(filePath: string): string {
   return 'application/octet-stream';
 }
 
+function isUtf8TextMime(mimeType: string): boolean {
+  return (
+    mimeType.startsWith('text/') ||
+    mimeType === 'application/javascript' ||
+    mimeType === 'application/json' ||
+    mimeType === 'image/svg+xml'
+  );
+}
+
 @Entry
 @Component
 struct Index {
@@ -180,6 +190,8 @@ struct Index {
   };
   @State legalDocVisible: boolean = false;
   @State legalDocKind: LegalDocumentKind = 'privacy';
+  @State pastePromptVisible: boolean = false;
+  @State windowWidthVp: number = 0;
   @State privacyAccepted: boolean = false;
   @State storageReady: boolean = false;
   @State renderRecoveryFailed: boolean = false;
@@ -308,11 +320,12 @@ struct Index {
     this.warmRawfileCacheBytes += bytes.byteLength;
   }
 
-  private takeWarmRawfileCache(scriptPath: string): Uint8Array | undefined {
+  private getWarmRawfileCache(scriptPath: string): Uint8Array | undefined {
     const cached = this.warmRawfileCache.get(scriptPath);
     if (cached !== undefined) {
+      // Refresh LRU recency while retaining the buffer until evicted by size cap or memory warning.
       this.warmRawfileCache.delete(scriptPath);
-      this.warmRawfileCacheBytes = Math.max(0, this.warmRawfileCacheBytes - cached.byteLength);
+      this.warmRawfileCache.set(scriptPath, cached);
     }
     return cached;
   }
@@ -505,23 +518,40 @@ struct Index {
     };
     for (let i = 0; i < this.precompilePaths.length; i++) {
       const scriptPath = this.precompilePaths[i];
-      try {
-        const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
-          `${RAWFILE_WEB_PREFIX}${scriptPath}`
-        );
-        // Share the rawfile bytes with the immediately following onInterceptRequest cold-start read.
-        this.bootRawfileCache.set(scriptPath, scriptBytes);
-        this.webController
-          .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
-          .then((code: number) => {
-            hilog.info(DOMAIN, TAG, 'Boot JS precompile %{public}s result=%{public}d', scriptPath, code);
-          })
-          .catch((err: Object) => {
-            hilog.warn(DOMAIN, TAG, 'Boot JS precompile %{public}s skipped: %{public}s', scriptPath, JSON.stringify(err));
-          });
-      } catch (err) {
-        hilog.warn(DOMAIN, TAG, 'Boot JS precompile read failed for %{public}s: %{public}s', scriptPath, JSON.stringify(err));
+      if (scriptPath === ENTRY_JS_PATH) {
+        try {
+          const scriptBytes = this.abilityContext.resourceManager.getRawFileContentSync(
+            `${RAWFILE_WEB_PREFIX}${scriptPath}`
+          );
+          // Share entry.js bytes with the immediately following onInterceptRequest cold-start read.
+          this.bootRawfileCache.set(scriptPath, scriptBytes);
+          this.webController
+            .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
+            .then((code: number) => {
+              hilog.info(DOMAIN, TAG, 'Boot JS precompile %{public}s result=%{public}d', scriptPath, code);
+            })
+            .catch((err: Object) => {
+              hilog.warn(DOMAIN, TAG, 'Boot JS precompile %{public}s skipped: %{public}s', scriptPath, JSON.stringify(err));
+            });
+        } catch (err) {
+          hilog.warn(DOMAIN, TAG, 'Boot JS precompile read failed for %{public}s: %{public}s', scriptPath, JSON.stringify(err));
+        }
+        continue;
       }
+      // Read large static chunks asynchronously so onControllerAttached never blocks the UI thread.
+      this.abilityContext.resourceManager
+        .getRawFileContent(`${RAWFILE_WEB_PREFIX}${scriptPath}`)
+        .then((scriptBytes: Uint8Array) => {
+          this.putWarmRawfileCache(scriptPath, scriptBytes);
+          return this.webController
+            .precompileJavaScript(`${VIRTUAL_ORIGIN}/${scriptPath}`, scriptBytes, cacheOptions)
+            .then((code: number) => {
+              hilog.info(DOMAIN, TAG, 'Boot JS precompile %{public}s result=%{public}d', scriptPath, code);
+            });
+        })
+        .catch((err: Object) => {
+          hilog.warn(DOMAIN, TAG, 'Boot JS async precompile %{public}s skipped: %{public}s', scriptPath, JSON.stringify(err));
+        });
     }
   }
 
@@ -722,6 +752,7 @@ struct Index {
         hilog.warn(DOMAIN, TAG, 'Save privacy consent failed: %{public}s', JSON.stringify(err));
       }
     }
+    this.bridge?.triggerHaptic('lightImpact');
     this.privacyAccepted = true;
     AppStorage.setOrCreate(STORAGE_KEY_SPLASH_VISIBLE, true);
     this.startSplashSafetyTimer();
@@ -934,14 +965,55 @@ struct Index {
     try {
       const parsed = JSON.parse(this.pastePromptJson) as PastePromptStatePayload;
       if (parsed) {
+        const nextVisible = Boolean(parsed.visible);
         this.pastePrompt = {
-          visible: Boolean(parsed.visible),
+          visible: nextVisible,
           kind: parsed.kind === 'image' ? 'image' : 'text'
         };
+        this.pastePromptVisible = nextVisible;
       }
     } catch {
       // Ignore malformed paste prompt JSON
     }
+  }
+
+  private resolveSheetType(): SheetType {
+    if (this.windowWidthVp >= 600 || deviceInfo.deviceType === '2in1') {
+      return SheetType.CENTER;
+    }
+    return SheetType.BOTTOM;
+  }
+
+  @Builder
+  buildPastePromptSheet() {
+    PastePromptSheet({
+      kind: this.pastePrompt.kind,
+      colorScheme: this.colorScheme,
+      safeBottomVp: this.resolveSheetType() === SheetType.BOTTOM ? this.safeBottomVp : 0,
+      onAuthorized: () => {
+        this.bridge?.triggerHaptic('lightImpact');
+        this.pastePromptVisible = false;
+        this.bridge?.resolvePasteAuthorization(true);
+      },
+      onCancel: () => {
+        this.pastePromptVisible = false;
+        this.bridge?.resolvePasteAuthorization(false);
+      }
+    })
+  }
+
+  @Builder
+  buildLegalDocumentSheet() {
+    LegalDocumentSheet({
+      docKind: this.legalDocKind,
+      colorScheme: this.colorScheme,
+      localeTag: this.localeTag,
+      safeTopVp: Math.max(this.safeTopVp, this.titleButtonRect.decorHidden ? 52 : 0),
+      safeBottomVp: this.resolveSheetType() === SheetType.BOTTOM ? this.safeBottomVp : 0,
+      onClose: () => {
+        this.closeLegalDocSheet();
+      }
+    })
   }
 
   onLegalDocChanged(): void {
@@ -984,7 +1056,11 @@ struct Index {
       }
       return pathPart === '' || pathPart === '/' || pathPart === '/index.html';
     } catch {
-      return false;
+      try {
+        return !this.webController.accessBackward();
+      } catch {
+        return true;
+      }
     }
   }
 
@@ -993,7 +1069,8 @@ struct Index {
       this.closeLegalDocSheet();
       return true;
     }
-    if (this.pastePrompt.visible) {
+    if (this.pastePromptVisible || this.pastePrompt.visible) {
+      this.pastePromptVisible = false;
       this.bridge?.resolvePasteAuthorization(false);
       return true;
     }
@@ -1162,12 +1239,13 @@ struct Index {
           content = cached;
           this.bootRawfileCache.delete(pathPart);
         } else {
-          content = this.takeWarmRawfileCache(pathPart);
+          content = this.getWarmRawfileCache(pathPart);
         }
       }
       if (content === undefined) {
         content = this.abilityContext.resourceManager.getRawFileContentSync(rawfilePath);
       }
+      const mimeType = mimeTypeForPath(rawfilePath);
       const response = new WebResourceResponse();
       const headers: Array<Header> = [
         {
@@ -1183,8 +1261,10 @@ struct Index {
       }
       response.setResponseHeader(headers);
       response.setResponseData(content.buffer);
-      response.setResponseEncoding('utf-8');
-      response.setResponseMimeType(mimeTypeForPath(rawfilePath));
+      if (isUtf8TextMime(mimeType)) {
+        response.setResponseEncoding('utf-8');
+      }
+      response.setResponseMimeType(mimeType);
       response.setResponseCode(200);
       response.setReasonMessage('OK');
       response.setResponseIsReady(true);
@@ -1255,6 +1335,7 @@ struct Index {
               .onPageBegin((event) => {
                 this.handleRenderProcessResponding();
                 this.cancelIdlePrecompileTimer();
+                this.bridge?.setBackClaimActive(false);
                 this.bridge?.teardownWsMessagePort();
                 if (
                   this.blanklessShouldStart &&
@@ -1406,36 +1487,55 @@ struct Index {
           .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
         }
 
-        if (this.pastePrompt.visible) {
-          PastePromptSheet({
-            kind: this.pastePrompt.kind,
-            colorScheme: this.colorScheme,
-            safeBottomVp: this.safeBottomVp,
-            onAuthorized: () => {
-              this.bridge?.resolvePasteAuthorization(true);
-            },
-            onCancel: () => {
+        // Invisible anchors for native ArkUI bindSheet half-modals (decoupled so sheets never conflict).
+        Column()
+          .width(0)
+          .height(0)
+          .hitTestBehavior(HitTestMode.None)
+          .bindSheet($$this.pastePromptVisible, this.buildPastePromptSheet(), {
+            detents: [SheetSize.FIT_CONTENT],
+            scrollSizeMode: ScrollSizeMode.FOLLOW_DETENT,
+            preferType: this.resolveSheetType(),
+            dragBar: false,
+            showClose: true,
+            backgroundColor: this.colorScheme === 'light' ? '#FFFFFF' : '#1C1C1E',
+            onWillDismiss: (dismissSheetAction: DismissSheetAction) => {
+              this.pastePromptVisible = false;
               this.bridge?.resolvePasteAuthorization(false);
+              dismissSheetAction.dismiss();
             }
           })
-        }
 
-        if (this.legalDocVisible) {
-          LegalDocumentSheet({
-            docKind: this.legalDocKind,
-            colorScheme: this.colorScheme,
-            localeTag: this.localeTag,
-            safeTopVp: Math.max(this.safeTopVp, this.titleButtonRect.decorHidden ? 52 : 0),
-            safeBottomVp: this.safeBottomVp,
-            onClose: () => {
+        Column()
+          .width(0)
+          .height(0)
+          .hitTestBehavior(HitTestMode.None)
+          .bindSheet($$this.legalDocVisible, this.buildLegalDocumentSheet(), {
+            detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+            scrollSizeMode: ScrollSizeMode.CONTINUOUS,
+            preferType: this.resolveSheetType(),
+            dragBar: true,
+            showClose: true,
+            title: {
+              title: getLegalDocument(this.legalDocKind, this.localeTag).title,
+              subtitle: getLegalDocument(this.legalDocKind, this.localeTag).updatedAt
+            },
+            backgroundColor: this.colorScheme === 'light' ? '#FFFFFF' : '#1C1C1E',
+            onWillDismiss: (dismissSheetAction: DismissSheetAction) => {
               this.closeLegalDocSheet();
+              dismissSheetAction.dismiss();
             }
           })
-        }
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
+    .onAreaChange((_oldValue: Area, newValue: Area) => {
+      const nextWidth = Number(newValue.width);
+      if (Number.isFinite(nextWidth) && nextWidth > 0 && Math.abs(nextWidth - this.windowWidthVp) >= 1) {
+        this.windowWidthVp = nextWidth;
+      }
+    })
   }
 }

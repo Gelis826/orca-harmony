@@ -124,16 +124,25 @@ describe('adaptive light/dark cold-start flash protection', () => {
     expect(darkColor.color.find((c) => c.name === 'start_window_background')?.value).toBe('#0A0A0A')
   })
 
-  it('uses definite height + layoutWeight(1) in LegalDocumentSheet to avoid bottom scroll clipping', () => {
+  it('uses native bindSheet with nestedScroll + layoutWeight(1) in LegalDocumentSheet to avoid bottom scroll clipping', () => {
     const sheet = readFileSync(
       resolve(projectRoot, 'harmony-app/entry/src/main/ets/components/LegalDocumentSheet.ets'),
       'utf8'
     )
     expect(sheet).toContain('.layoutWeight(1)')
-    expect(sheet).toContain(".height('86%')")
+    expect(sheet).not.toContain(".height('86%')")
     expect(sheet).toContain('padding({ bottom: Math.max(this.safeBottomVp, 8) })')
     expect(sheet).toContain('bottom: 32')
     expect(sheet).toContain('EdgeEffect.Spring')
+    expect(sheet).toContain('NestedScrollMode.PARENT_FIRST')
+
+    const indexPage = readFileSync(
+      resolve(projectRoot, 'harmony-app/entry/src/main/ets/pages/Index.ets'),
+      'utf8'
+    )
+    expect(indexPage).toContain('bindSheet($$this.pastePromptVisible')
+    expect(indexPage).toContain('bindSheet($$this.legalDocVisible')
+    expect(indexPage).toContain('SheetType.CENTER')
 
     const dialog = readFileSync(
       resolve(projectRoot, 'harmony-app/entry/src/main/ets/components/PrivacyConsentDialog.ets'),

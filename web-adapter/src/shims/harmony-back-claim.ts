@@ -35,6 +35,10 @@ function ensureBackEventListener(): void {
   if (eventWired) return
   eventWired = true
   subscribeHarmonyEvent('backPress', () => {
+    if (claimStack.length === 0) {
+      // Self-heal any stale native backClaimActive flag so root swipe-to-home stays native.
+      syncNativeBackClaimFlag()
+    }
     // Dispatch LIFO: 'top' claims (modals, drawers, sheets) win over 'default-pop'.
     const ordered = [
       ...claimStack.filter((c) => c.placement === 'top').reverse(),
