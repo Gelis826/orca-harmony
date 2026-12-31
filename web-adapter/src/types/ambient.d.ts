@@ -25,6 +25,8 @@ declare var Buffer: {
 
 declare module '@orca-upstream-bottom-search-bar' {
   import type { ComponentType } from 'react'
+  export const BOTTOM_SEARCH_BAR_FADE: number
+  export function bottomSearchBarHeight(bottomInset: number): number
   export const BottomSearchBar: ComponentType<
     Record<string, unknown> & { inSheet?: boolean; grouped?: boolean; prominent?: boolean }
   >
@@ -121,7 +123,6 @@ declare module '@orca-upstream-host-stack-navigation' {
     controller: HostStackNavigationController
   }>
   export const HOST_SESSION_ROUTE: '[hostId]/session/[worktreeId]'
-  export const STANDALONE_SESSION_PARAM: 'standalone'
   export function hostStackRouteHref(target: HostStackRouteTarget): HostStackRouteHref
   export function coordinateHostStackNavigation(
     current: PendingHostStackNavigation | null,
@@ -129,8 +130,13 @@ declare module '@orca-upstream-host-stack-navigation' {
     router: HostStackRouter,
     hostId: string,
     target: HostStackRouteTarget,
-    openInHostDocument?: boolean
+    openInHostDocument?: boolean,
+    keepPlacement?: boolean
   ): PendingHostStackNavigation
+}
+
+declare module '@orca-upstream-session-pane-intent' {
+  export const STANDALONE_SESSION_PARAM: 'standalone'
 }
 
 declare module '@orca-upstream-host-stack-route-match' {
@@ -306,6 +312,7 @@ declare module 'lucide-react-native' {
   export const ExternalLink: LucideIcon
   export const FileText: LucideIcon
   export const Files: LucideIcon
+  export const Folder: LucideIcon
   export const Globe: LucideIcon
   export const Info: LucideIcon
   export const LifeBuoy: LucideIcon

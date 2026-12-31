@@ -167,6 +167,10 @@ export default defineConfig({
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
       ),
+      '@orca-upstream-session-pane-intent': resolve(
+        mobileDir,
+        'src/session/session-pane-intent.ts'
+      ),
       '@orca-upstream-host-stack-route-match': resolve(
         mobileDir,
         'src/navigation/host-stack-route-match.ts'

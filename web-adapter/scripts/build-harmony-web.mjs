@@ -474,7 +474,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/account/service-phone-account',
   'src/components/list/RefreshControl',
   'src/diagnostics/crash/crash-test-parts',
-  'src/home/HomeBottomNotices',
+  'src/home/use-home-sent-workspaces',
   'src/home/MobileHomeAppUpdateCard',
   'src/home/bots/home-shared-agents',
   'src/host-credentials/host-credential-cleanup',
@@ -1365,6 +1365,10 @@ function createBuildOptions(
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
         'src/navigation/host-stack-navigation.ts'
+      ),
+      '@orca-upstream-session-pane-intent': resolve(
+        mobileDir,
+        'src/session/session-pane-intent.ts'
       ),
       '@orca-upstream-page-device-store': resolve(
         mobileDir,

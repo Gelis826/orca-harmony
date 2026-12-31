@@ -32,22 +32,23 @@ import {
 import { __resetHarmonyBridgeForTests } from '../bridge/harmony-bridge-client'
 
 describe('Upstream v0.0.82 compatibility: Home tabs & ImmersiveTabBar mapping', () => {
-  it('places Activity in slot 4 and moves Usage into More by default', () => {
+  it('places Workspaces in slot 4 and moves Activity/Usage into More by default (v0.0.89)', () => {
     const visibleTabs = ['feed', ...HOME_DESTINATIONS.slice(0, HOME_BAR_SLOTS)]
     const moreTabs = HOME_DESTINATIONS.slice(HOME_BAR_SLOTS)
 
     expect(HOME_BAR_SLOTS).toBe(3)
-    expect(visibleTabs).toEqual(['feed', 'bots', 'agents', 'activity'])
-    expect(moreTabs).toEqual(['usage', 'automations', 'tasks', 'artifacts'])
+    expect(visibleTabs).toEqual(['feed', 'bots', 'agents', 'workspaces'])
+    expect(moreTabs).toEqual(['activity', 'usage', 'automations', 'tasks', 'artifacts'])
   })
 
-  it('decodes saved tab order safely and appends unknown/missing destinations', () => {
+  it('decodes saved tab order safely and places Workspaces first under More for legacy orders (v0.0.89)', () => {
     expect(decodeHomeTabOrder(null)).toEqual(HOME_DESTINATIONS)
     expect(decodeHomeTabOrder('{invalid')).toEqual(HOME_DESTINATIONS)
     expect(decodeHomeTabOrder(JSON.stringify(['bots', 'agents', 'usage']))).toEqual([
       'bots',
       'agents',
       'usage',
+      'workspaces',
       'activity',
       'automations',
       'tasks',
@@ -57,6 +58,7 @@ describe('Upstream v0.0.82 compatibility: Home tabs & ImmersiveTabBar mapping', 
       'activity',
       'bots',
       'agents',
+      'workspaces',
       'usage',
       'automations',
       'tasks',

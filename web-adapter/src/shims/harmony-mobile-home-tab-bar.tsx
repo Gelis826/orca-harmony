@@ -123,6 +123,7 @@ export function useHomeTabLabels(): Record<HomeBarItemId, string> {
     feed: t('home.tabs.feed', 'Feed'),
     bots: t('home.tabs.bots', 'Bots'),
     agents: t('home.tabs.sessions', 'Threads'),
+    workspaces: t('homeSessions.segments.workspaces', 'Workspaces'),
     usage: t('home.tabs.usage', 'Usage'),
     activity: t('home.tabs.activity', 'Activity'),
     automations: t('home.tabs.automations', 'Automations'),
@@ -215,7 +216,9 @@ function MobileHomeTabBarImpl(
   const tabs: HomeBarItemId[] = ['feed', ...props.order.slice(0, HOME_BAR_SLOTS)]
   const moreLabel = t('home.tabs.more', 'More')
   const moreSelected = props.moreOpen || inMore.some((id) => id === props.active)
-  const moreBadge = inMore.reduce((sum, id) => sum + (props.badges[id] ?? 0), 0)
+  const badgeInMore = (id: HomeDestinationId) => (inMore.includes(id) ? (props.badges[id] ?? 0) : 0)
+  // Activity counts the same asks as Threads and Bots, so they never add up.
+  const moreBadge = Math.max(badgeInMore('activity'), badgeInMore('agents') + badgeInMore('bots'))
 
   const [nativeBottomInset, setNativeBottomInset] = useState<number>(() => {
     const initial = getHarmonyInitialState()
@@ -259,6 +262,7 @@ function MobileHomeTabBarImpl(
       labels.feed,
       labels.bots,
       labels.agents,
+      labels.workspaces,
       labels.usage,
       labels.activity,
       labels.automations,
@@ -267,6 +271,7 @@ function MobileHomeTabBarImpl(
       props.badges.feed,
       props.badges.bots,
       props.badges.agents,
+      props.badges.workspaces,
       props.badges.usage,
       props.badges.activity,
       props.badges.automations,

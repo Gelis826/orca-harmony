@@ -17,6 +17,9 @@ function resolveTabIcon(id: string, selected: boolean): Resource {
   if (id === 'agents') {
     return selected ? $r('app.media.tab_agents_active') : $r('app.media.tab_agents');
   }
+  if (id === 'workspaces') {
+    return selected ? $r('app.media.tab_workspaces_active') : $r('app.media.tab_workspaces');
+  }
   if (id === 'usage') {
     return selected ? $r('app.media.tab_usage_active') : $r('app.media.tab_usage');
   }

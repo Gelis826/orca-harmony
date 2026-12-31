@@ -27,13 +27,13 @@ import Alert, {
 } from '../shims/harmony-alert'
 import {
   HOST_SESSION_ROUTE,
-  STANDALONE_SESSION_PARAM,
   type HostStackNavigationState,
   type HostStackRootNavigation,
   type HostStackRouter,
   type HostStackRouteTarget,
   type PendingHostStackNavigation
 } from '@orca-upstream-host-stack-navigation'
+import { STANDALONE_SESSION_PARAM } from '@orca-upstream-session-pane-intent'
 
 function createMockNavigation(initialState: HostStackNavigationState) {
   let state = initialState
@@ -329,13 +329,12 @@ describe('P0: HarmonyOS standalone host-stack navigation shim', () => {
     ])
   })
 
-  it('opens non-standalone notification sessions over /h/[hostId] once HostStack commits without ?open param', () => {
+  it('opens notification sessions from Home with standalone REPLACE (v0.0.89 overItsOpener) and PUSH when keepPlacement is true', () => {
     const homeState: HostStackNavigationState = {
       key: 'root-stack',
       index: 0,
       routes: [{ key: 'home-1', name: 'index' }]
     }
-    const mock = createMockNavigation(homeState)
     const target: HostStackRouteTarget = {
       name: HOST_SESSION_ROUTE,
       params: {
@@ -346,19 +345,60 @@ describe('P0: HarmonyOS standalone host-stack navigation shim', () => {
       }
     }
 
+    // Default keepPlacement=false: overItsOpener marks standalone=1 and replaces the host list
+    const mockDefault = createMockNavigation(homeState)
+    const pendingDefault = coordinateHarmonyHostStackNavigation(
+      null,
+      mockDefault.navigation,
+      mockDefault.router,
+      'host-1',
+      target
+    )
+    expect(mockDefault.pushed).toEqual(['/h/host-1'])
+    expect(pendingDefault.controller.isActive()).toBe(true)
+    mockDefault.setState({
+      key: 'root-stack',
+      index: 1,
+      routes: [
+        { key: 'home-1', name: 'index' },
+        {
+          key: 'h-1',
+          name: 'h',
+          state: {
+            key: 'host-stack-9',
+            index: 0,
+            routes: [{ key: 'idx-9', name: '[hostId]/index', params: { hostId: 'host-1' } }]
+          }
+        }
+      ]
+    })
+    expect(pendingDefault.controller.isActive()).toBe(false)
+    expect(mockDefault.dispatched).toEqual([
+      {
+        type: 'REPLACE',
+        target: 'host-stack-9',
+        source: 'idx-9',
+        payload: {
+          ...target,
+          params: { ...target.params, [STANDALONE_SESSION_PARAM]: '1' }
+        }
+      }
+    ])
+
+    // Relaunch with keepPlacement=true: PUSH over /h/[hostId] without standalone or ?open param
+    const mock = createMockNavigation(homeState)
     const pending = coordinateHarmonyHostStackNavigation(
       null,
       mock.navigation,
       mock.router,
       'host-1',
-      target
+      target,
+      true
     )
 
-    // Pushes plain '/h/host-1' (no `?open=` query param!)
     expect(mock.pushed).toEqual(['/h/host-1'])
     expect(pending.controller.isActive()).toBe(true)
 
-    // Simulate HostStack mounting with [hostId]/index
     mock.setState({
       key: 'root-stack',
       index: 1,

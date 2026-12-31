@@ -10,7 +10,7 @@
   <p><strong>基于 stablyai/orca Mobile 的 HarmonyOS NEXT 社区客户端</strong><br />零侵入全量上游跟踪 · 端到端加密协作 · 手机 / 平板 / 二合一</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Version-v0.0.88--hm.1_(0.0.88.1)-0A59F7?style=flat-square" alt="Version v0.0.88-hm.1" />
+    <img src="https://img.shields.io/badge/Version-v0.0.89--hm.1_(0.0.89.1)-0A59F7?style=flat-square" alt="Version v0.0.89-hm.1" />
     <img src="https://img.shields.io/badge/HarmonyOS_NEXT-API_22%2B_%2F_26-16A34A?style=flat-square" alt="HarmonyOS NEXT API 22+ / 26" />
     <img src="https://img.shields.io/badge/Devices-Phone_%7C_Tablet_%7C_2in1-6366F1?style=flat-square" alt="Phone Tablet 2in1" />
     <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" />
@@ -64,7 +64,7 @@
 
 ## 核心特性
 
-### 1. 零侵入全量跟踪上游（同步至 `v0.0.88`）
+### 1. 零侵入全量跟踪上游（同步至 `v0.0.89`）
 - 不 Fork、不修改 `orca-upstream/`，通过 `web-adapter/` 编译打包上游全部 **46 个移动端路由**（**45 个路由按需代码分割**与空闲预热），并零侵入启用 React Compiler（`oxc-transform-react`）自动记忆化优化。
 - 自动继承上游全部官方功能：动态首页、统一 Bot 文件夹、Bots 群聊与跨主机 `@ Bot` 提及、工作区会话、代码 Diff 审阅、xterm 交互式终端、`::orca-visual` 内嵌视图、使用情况（Usage）、任务（Tasks For you）、自动化（Automations）及视频保存至相册（`v0.0.85`）。
 
@@ -107,7 +107,7 @@
 
 ### 方式 B：GitHub Releases 未签名 `.hap`（免 DevEco Studio）
 
-1. 前往仓库 [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases) 下载最新 `orca-harmony-v*-unsigned.hap`（当前最新：`v0.0.88-hm.1`）。
+1. 前往仓库 [GitHub Releases](https://github.com/Gelis826/orca-harmony/releases) 下载最新 `orca-harmony-v*-unsigned.hap`（当前最新：`v0.0.89-hm.1`）。
 2. 在鸿蒙设备上开启「设置 → 系统 → 开发者选项 → USB 调试 / 无线调试」。
 3. 使用社区重签名工具（如 `HapSign`、`auto-installer`）配合你的个人华为开发者账号重签名并安装。
 
@@ -229,7 +229,7 @@ pnpm -C web-adapter run verify
 
 ### 3. 版本号规范
 
-项目版本唯一真相源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.88`，`harmonyRevision: 1`，派生应用版本 `0.0.88.1` / `versionCode: 8801`，`oh-package.json5` 为 `0.0.88-hm.1`），通过 `scripts/sync-version.mjs` 统一维护：
+项目版本唯一真相源为 [`harmony-version.json`](./harmony-version.json)（当前跟踪上游 `0.0.89`，`harmonyRevision: 1`，派生应用版本 `0.0.89.1` / `versionCode: 8901`，`oh-package.json5` 为 `0.0.89-hm.1`），通过 `scripts/sync-version.mjs` 统一维护：
 
 ```bash
 node scripts/sync-version.mjs          # 同步上游版本号后更新派生文件

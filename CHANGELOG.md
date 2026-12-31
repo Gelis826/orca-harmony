@@ -5,6 +5,34 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.89-hm.1 (2026-12-31)
+
+### 中文更新说明
+- **上游同步（`android-v0.0.89` / `c24393c693`）**：
+  - 零侵入同步官方 `stablyai/orca` 至标签 `android-v0.0.89`（`c24393c693e7fb9ba2e7b59dc6895bd9684f3a76`），版本升至 `0.0.89.1`（`versionCode: 8901` / `b8901`），`oh-package.json5` 同步至 `0.0.89-hm.1`；
+  - 锁定 `harmony-version.json` 的 `upstreamCommit`，保留 PC 2in1 沉浸式窗口、浅/深双态图标与 Orcea 品牌/法务配置；
+  - 打包 46 路由（45 按需代码分割）、308 资源 / 186 JS，React Compiler 编译 3,808 个文件（1,548 个记忆化文件）。
+- **适配 `v0.0.89`**：
+  - 将 `FORCE_NATIVE_OVER_WEB` 中已删除的 `src/home/HomeBottomNotices` 替换为 `src/home/use-home-sent-workspaces`；
+  - 新增 `@orca-upstream-session-pane-intent` 别名并迁移 `STANDALONE_SESSION_PARAM` 导入；在 `harmony-open-host-stack-route.ts` 补齐 `keepPlacement` 参数透传；
+  - 在 `harmony-bottom-search-bar.tsx` 补齐 `BOTTOM_SEARCH_BAR_FADE` 与 `bottomSearchBarHeight` 导出；
+  - 在 `harmony-mobile-home-tab-bar.tsx` 与 `ImmersiveTabBar.ets` 补齐 `workspaces` 标签、文件夹双态 SVG 图标及 `More` 角标去重逻辑；
+  - 在 `ambient.d.ts` 补齐 `lucide-react-native` 的 `Folder` 图标声明并更新 2 处对齐 `v0.0.89` 新行为的单元测试。
+
+### English What's Changed
+- **Upstream Sync (`android-v0.0.89` / `c24393c693`)**:
+  - Zero-invasively synced official `stablyai/orca` to tag `android-v0.0.89` (`c24393c693e7fb9ba2e7b59dc6895bd9684f3a76`), bumping `versionName` to `0.0.89.1` (`versionCode: 8901` / `b8901`) and `oh-package.json5` to `0.0.89-hm.1`;
+  - Pinned `upstreamCommit` in `harmony-version.json`, preserving PC 2-in-1 immersive window decor, dual-theme icons, and Orcea branding/legal configuration;
+  - Bundles 46 routes (45 code-split), 308 assets / 186 JS, with React Compiler transforming 3,808 files (1,548 memoized).
+- **`v0.0.89` Adaptation**:
+  - Replaced removed `src/home/HomeBottomNotices` with `src/home/use-home-sent-workspaces` in `FORCE_NATIVE_OVER_WEB`;
+  - Added `@orca-upstream-session-pane-intent` alias for relocated `STANDALONE_SESSION_PARAM` and forwarded `keepPlacement` in `harmony-open-host-stack-route.ts`;
+  - Re-exported `BOTTOM_SEARCH_BAR_FADE` and `bottomSearchBarHeight` from `harmony-bottom-search-bar.tsx`;
+  - Added `workspaces` tab label, native folder SVG icons, and deduplicated `More` badge count in `harmony-mobile-home-tab-bar.tsx` and `ImmersiveTabBar.ets`;
+  - Added `Folder` to `lucide-react-native` ambient types and updated 2 unit test files for `v0.0.89` navigation/tab-order behavior.
+
+---
+
 ## v0.0.88-hm.1 (2026-12-30)
 
 ### 中文更新说明

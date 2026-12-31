@@ -4,7 +4,6 @@ import {
   coordinateHostStackNavigation,
   HOST_SESSION_ROUTE,
   hostStackRouteHref,
-  STANDALONE_SESSION_PARAM,
   type HostStackNavigationController,
   type HostStackNavigationRoute,
   type HostStackNavigationState,
@@ -13,6 +12,7 @@ import {
   type HostStackRouteTarget,
   type PendingHostStackNavigation
 } from '@orca-upstream-host-stack-navigation'
+import { STANDALONE_SESSION_PARAM } from '@orca-upstream-session-pane-intent'
 import { WorkspacePeerContext, type WorkspacePeer } from '@orca-upstream-workspace-peer-route'
 import { workspaceExecutionHostsMatch } from '@orca-upstream-route-param-reader'
 import { acceptsWorkspacePeerRoute } from '../../../orca-upstream/mobile/src/mobile-web-shell/bridge/page-lifecycle/workspace-peer-route-support'
@@ -101,15 +101,24 @@ export function coordinateHarmonyHostStackNavigation(
   navigation: HostStackRootNavigation,
   router: HostStackRouter,
   hostId: string,
-  target: HostStackRouteTarget
+  target: HostStackRouteTarget,
+  keepPlacement = false
 ): PendingHostStackNavigation {
   const state = navigation.getState()
-  if (!isFocusedInsideHost(state, hostId) && isStandaloneSessionTarget(target)) {
+  if (!keepPlacement && !isFocusedInsideHost(state, hostId) && isStandaloneSessionTarget(target)) {
     current?.controller.cancel()
     router.push(hostStackRouteHref(target))
     return { hostId, controller: SETTLED_NAVIGATION }
   }
-  return coordinateHostStackNavigation(current, navigation, router, hostId, target, false)
+  return coordinateHostStackNavigation(
+    current,
+    navigation,
+    router,
+    hostId,
+    target,
+    false,
+    keepPlacement
+  )
 }
 
 /**
@@ -136,7 +145,8 @@ export function applyWorkspacePeerDestination(
 }
 
 export function useOpenHostStackRoute(
-  _openInHostDocument = false
+  _openInHostDocument = false,
+  keepPlacement = false
 ): (hostId: string, target: HostStackRouteTarget) => void {
   const screenNavigation = useNavigation<HostStackRootNavigation>()
   const container = useNavigationContainerRef()
@@ -177,11 +187,12 @@ export function useOpenHostStackRoute(
         navigation,
         router,
         hostId,
-        destination
+        destination,
+        keepPlacement
       )
       armedRef.current = pendingNavigation
     },
-    [navigation, peer, router, supportsPeerRoutes]
+    [keepPlacement, navigation, peer, router, supportsPeerRoutes]
   )
 }
 
