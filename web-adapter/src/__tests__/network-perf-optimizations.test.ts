@@ -5,7 +5,10 @@ import {
   decodeHarmonyWsBinaryFrame,
   encodeHarmonyWsBinaryFrame,
   HARMONY_WS_PORT_INIT_MESSAGE,
-  HARMONY_WS_PORT_READY_ACK
+  HARMONY_WS_PORT_READY_ACK,
+  isHarmonyWsMessagePortReady,
+  sendHarmonyWsBinaryFrame,
+  sendHarmonyWsTextFrame
 } from '../bridge/harmony-bridge-client'
 import type { NativeOrcaHarmonyBridge } from '../bridge/harmony-bridge-protocol'
 import { receiveBinaryAsBase64 } from '../shims/harmony-websocket-payload-bytes'
@@ -744,5 +747,170 @@ describe('HarmonyOS Network & Bridge Performance Optimizations', () => {
 
     expect(timeline).toEqual(['open', 'bin:1', 'text:ctrl-1', 'bin:2', 'close:1000'])
     expect(binaryPayloads).toEqual([new Uint8Array([0x01, 0xaa]), new Uint8Array([0x02, 0xbb])])
+  })
+
+  it('sends outbound text and binary frames directly over ready WebMessagePort and falls back cleanly with sticky ordering', () => {
+    const env = installTestBridge()
+    const winListeners = new Map<string, Set<(event: MessageEvent) => void>>()
+    Object.assign(env.win, {
+      location: { origin: 'https://orca.harmony.local' },
+      addEventListener: (type: string, cb: (event: MessageEvent) => void) => {
+        let set = winListeners.get(type)
+        if (!set) {
+          set = new Set()
+          winListeners.set(type, set)
+        }
+        set.add(cb)
+      },
+      removeEventListener: (type: string, cb: (event: MessageEvent) => void) => {
+        winListeners.get(type)?.delete(cb)
+      }
+    })
+
+    const bridgeCalls: Array<{ method: string; params: Record<string, unknown> }> = []
+    env.setAsyncHandler((callId, method, paramsJson) => {
+      const params = JSON.parse(paramsJson) as Record<string, unknown>
+      bridgeCalls.push({ method, params })
+      env.win.__orcaHarmonyCallback?.(callId, true, JSON.stringify({ ok: true }))
+    })
+
+    const dispatchWindowMessage = (ev: Partial<MessageEvent>) => {
+      for (const cb of winListeners.get('message') ?? []) {
+        cb(ev as MessageEvent)
+      }
+    }
+
+    // 1. Before port handshake completes, socket 1 latches onto invokeHarmonyAsync('ws.send')
+    expect(isHarmonyWsMessagePortReady()).toBe(false)
+    const prePortSocket = MOBILE_RELAY_CLIENT_PLATFORM.createSocket(
+      'wss://cell-pre.relay.onorca.dev/v1/connect/RelayHostId12345',
+      { onOpen: () => {}, onMessage: () => {}, onError: () => {}, onClose: () => {} },
+      { authorization: 'Bearer tok_pre' }
+    )
+    const preSocketId = String(bridgeCalls.at(-1)?.params.socketId)
+    env.win.__orcaHarmonyEvent?.('wsEvent', JSON.stringify({ socketId: preSocketId, type: 'open' }))
+    prePortSocket.send('before-port')
+    expect(bridgeCalls.some((c) => c.method === 'ws.send' && c.params.text === 'before-port')).toBe(
+      true
+    )
+
+    // 2. Establish bidirectional WebMessagePort
+    const postedFromWeb: unknown[] = []
+    let throwOnPost = false
+    const fakePort = {
+      onmessage: null as ((ev: MessageEvent) => void) | null,
+      postMessage: (msg: unknown) => {
+        if (throwOnPost && msg !== HARMONY_WS_PORT_READY_ACK) {
+          throw new Error('port closed')
+        }
+        postedFromWeb.push(msg)
+      },
+      close: vi.fn()
+    } as unknown as MessagePort
+
+    dispatchWindowMessage({
+      data: HARMONY_WS_PORT_INIT_MESSAGE,
+      origin: 'https://orca.harmony.local',
+      source: null,
+      ports: [fakePort]
+    })
+    expect(isHarmonyWsMessagePortReady()).toBe(true)
+    expect(postedFromWeb).toEqual([HARMONY_WS_PORT_READY_ACK])
+
+    // Socket 1 stays on bridge path even after port becomes ready (prevents out-of-order frames)
+    bridgeCalls.length = 0
+    prePortSocket.send('still-bridge')
+    expect(postedFromWeb).toEqual([HARMONY_WS_PORT_READY_ACK])
+    expect(
+      bridgeCalls.some(
+        (c) =>
+          c.method === 'ws.send' &&
+          c.params.socketId === preSocketId &&
+          c.params.text === 'still-bridge'
+      )
+    ).toBe(true)
+
+    // Non-ASCII socketId fails encoding without tearing down the shared port
+    expect(() => encodeHarmonyWsBinaryFrame('ws_中文', new Uint8Array([1]))).toThrow()
+    expect(sendHarmonyWsBinaryFrame('ws_中文', new Uint8Array([1]))).toBe(false)
+    expect(isHarmonyWsMessagePortReady()).toBe(true)
+
+    // 3. New socket created after port handshake sends text + binary (including non-zero byteOffset view) directly over port
+    bridgeCalls.length = 0
+    postedFromWeb.length = 0
+    const portSocket = MOBILE_RELAY_CLIENT_PLATFORM.createSocket(
+      'wss://cell-port.relay.onorca.dev/v1/connect/RelayHostId12345',
+      { onOpen: () => {}, onMessage: () => {}, onError: () => {}, onClose: () => {} },
+      { authorization: 'Bearer tok_port' }
+    )
+    const portSocketId = String(bridgeCalls.find((c) => c.method === 'ws.connect')?.params.socketId)
+    fakePort.onmessage?.({
+      data: JSON.stringify({ socketId: portSocketId, type: 'open' })
+    } as MessageEvent)
+
+    const backing = new Uint8Array([0xee, 0xaa, 0xbb, 0xcc, 0xdd])
+    const subView = backing.subarray(1, 4) // [0xaa, 0xbb, 0xcc] with byteOffset=1
+    const rawBuf = new Uint8Array([0x09, 0x08, 0x07]).buffer
+
+    portSocket.send('hello-port')
+    portSocket.send(subView)
+    ;(portSocket.send as (d: string | Uint8Array | ArrayBuffer) => void)(rawBuf)
+
+    // Zero ws.send JSBridge calls for outbound frames on the ready port
+    expect(bridgeCalls.filter((c) => c.method === 'ws.send')).toHaveLength(0)
+    expect(postedFromWeb).toHaveLength(3)
+    expect(JSON.parse(postedFromWeb[0] as string)).toEqual({
+      socketId: portSocketId,
+      text: 'hello-port'
+    })
+    const decodedSub = decodeHarmonyWsBinaryFrame(postedFromWeb[1] as ArrayBuffer)
+    expect(decodedSub?.socketId).toBe(portSocketId)
+    expect(new Uint8Array(decodedSub!.data)).toEqual(new Uint8Array([0xaa, 0xbb, 0xcc]))
+    const decodedBuf = decodeHarmonyWsBinaryFrame(postedFromWeb[2] as ArrayBuffer)
+    expect(decodedBuf?.socketId).toBe(portSocketId)
+    expect(new Uint8Array(decodedBuf!.data)).toEqual(new Uint8Array([0x09, 0x08, 0x07]))
+
+    // 4. If postMessage throws, fall back seamlessly to ws.send without dropping the frame and downgrade permanently
+    throwOnPost = true
+    portSocket.send('fallback-after-throw')
+    expect(isHarmonyWsMessagePortReady()).toBe(false)
+    expect(
+      bridgeCalls.some(
+        (c) =>
+          c.method === 'ws.send' &&
+          c.params.socketId === portSocketId &&
+          c.params.text === 'fallback-after-throw'
+      )
+    ).toBe(true)
+
+    // Also direct helper returns false cleanly once closed
+    expect(sendHarmonyWsTextFrame(portSocketId, 'nope')).toBe(false)
+    expect(sendHarmonyWsBinaryFrame(portSocketId, new Uint8Array([1, 2]))).toBe(false)
+
+    // Even if a fresh port appears later, socket 2 remains on bridge path for ordering consistency
+    const postedFromWeb2: unknown[] = []
+    throwOnPost = false
+    const fakePort2 = {
+      onmessage: null as ((ev: MessageEvent) => void) | null,
+      postMessage: (msg: unknown) => postedFromWeb2.push(msg),
+      close: vi.fn()
+    } as unknown as MessagePort
+    dispatchWindowMessage({
+      data: HARMONY_WS_PORT_INIT_MESSAGE,
+      origin: 'https://orca.harmony.local',
+      source: null,
+      ports: [fakePort2]
+    })
+    bridgeCalls.length = 0
+    portSocket.send(new Uint8Array([0x42]))
+    expect(postedFromWeb2).toEqual([HARMONY_WS_PORT_READY_ACK])
+    expect(
+      bridgeCalls.some(
+        (c) =>
+          c.method === 'ws.send' &&
+          c.params.socketId === portSocketId &&
+          c.params.binaryBase64 === Buffer.from([0x42]).toString('base64')
+      )
+    ).toBe(true)
   })
 })

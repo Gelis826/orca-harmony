@@ -149,6 +149,7 @@ export default defineConfig({
       '#shared': resolve(upstreamRoot, 'src/shared'),
       react: resolve(mobileDir, 'node_modules/react'),
       'react-dom': resolve(mobileDir, 'node_modules/react-dom'),
+      'react-test-renderer': resolve(mobileDir, 'node_modules/react-test-renderer'),
       'react-native-web': resolve(mobileDir, 'node_modules/react-native-web'),
       'expo-router': resolve(mobileDir, 'node_modules/expo-router'),
       'expo-constants': resolve(adapterDir, 'src/shims/expo-constants.ts'),

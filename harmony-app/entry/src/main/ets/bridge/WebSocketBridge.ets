@@ -44,10 +44,10 @@ class ManagedWebSocket {
  * (`authorization`, `x-orca-e2ee-hello`, etc.) so Relay connections authenticate and forward
  * `e2ee_hello` in a single WebSocket upgrade handshake instead of burning 1-2 extra RTTs.
  *
- * Once the `WebMessagePort` channel handshake completes, both control/text JSON events and raw
- * binary `ArrayBuffer` frames travel in strict FIFO order over a single `WebMessagePort` with zero
- * Base64 or `runJavaScript` overhead; before port readiness, frames seamlessly fall back to
- * `wsEvent` over `runJavaScript`.
+ * Once the `WebMessagePort` channel handshake completes, both inbound control/binary events and
+ * outbound text/binary frames travel in strict FIFO order over the bidirectional `WebMessagePort`
+ * with zero Base64 or `runJavaScript` overhead; before port readiness, frames seamlessly fall back
+ * to `ws.send` / `wsEvent`.
  */
 export class WebSocketBridge {
   private wsSink: WsChannelSink;
@@ -339,33 +339,53 @@ export class WebSocketBridge {
     entry.sending = true;
     const payload: string | ArrayBuffer =
       next.text !== undefined ? next.text : next.binary ?? new ArrayBuffer(0);
-    entry.ws
-      .send(payload)
-      .then(() => {
-        entry.sending = false;
-        this.drainSendQueue(entry);
-      })
-      .catch((err: BusinessError) => {
-        entry.sending = false;
-        hilog.warn(
-          DOMAIN,
-          TAG,
-          'Native WS send failed for %{public}s: %{public}s',
-          entry.socketId,
-          err && err.message ? err.message : String(err)
-        );
-        if (!entry.closed) {
-          this.emitWsEvent({
-            socketId: entry.socketId,
-            type: 'error',
-            error: err && err.message ? err.message : 'send failed'
-          });
+    try {
+      entry.ws
+        .send(payload)
+        .then(() => {
+          entry.sending = false;
           this.drainSendQueue(entry);
-        }
-      });
+        })
+        .catch((err: BusinessError) => {
+          entry.sending = false;
+          hilog.warn(
+            DOMAIN,
+            TAG,
+            'Native WS send failed for %{public}s: %{public}s',
+            entry.socketId,
+            err && err.message ? err.message : String(err)
+          );
+          if (!entry.closed) {
+            this.emitWsEvent({
+              socketId: entry.socketId,
+              type: 'error',
+              error: err && err.message ? err.message : 'send failed'
+            });
+            this.drainSendQueue(entry);
+          }
+        });
+    } catch (err) {
+      entry.sending = false;
+      const syncMsg = err instanceof Error ? err.message : String(err);
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'Native WS send threw synchronously for %{public}s: %{public}s',
+        entry.socketId,
+        syncMsg
+      );
+      if (!entry.closed) {
+        this.emitWsEvent({
+          socketId: entry.socketId,
+          type: 'error',
+          error: syncMsg
+        });
+        this.drainSendQueue(entry);
+      }
+    }
   }
 
-  send(socketId: string, text?: string, binaryBase64?: string): OkPayload {
+  private enqueueFrame(socketId: string, frame: WsOutboundFrame): OkPayload {
     const entry = this.sockets.get(socketId);
     if (!entry || entry.closed || entry.closing) {
       return { ok: false, reason: 'not-open' };
@@ -373,19 +393,31 @@ export class WebSocketBridge {
     if (entry.sendQueue.length >= MAX_SEND_QUEUE_LENGTH) {
       return { ok: false, reason: 'queue-full' };
     }
+    entry.sendQueue.push(frame);
+    this.drainSendQueue(entry);
+    return { ok: true };
+  }
+
+  sendText(socketId: string, text: string): OkPayload {
+    return this.enqueueFrame(socketId, { text: text });
+  }
+
+  sendBinary(socketId: string, data: ArrayBuffer): OkPayload {
+    return this.enqueueFrame(socketId, { binary: data });
+  }
+
+  send(socketId: string, text?: string, binaryBase64?: string): OkPayload {
     if (typeof text === 'string') {
-      entry.sendQueue.push({ text: text });
-    } else if (typeof binaryBase64 === 'string') {
+      return this.enqueueFrame(socketId, { text: text });
+    }
+    if (typeof binaryBase64 === 'string') {
       try {
-        entry.sendQueue.push({ binary: this.decodeBase64Exact(binaryBase64) });
+        return this.enqueueFrame(socketId, { binary: this.decodeBase64Exact(binaryBase64) });
       } catch {
         return { ok: false, reason: 'invalid-base64' };
       }
-    } else {
-      return { ok: false, reason: 'empty-frame' };
     }
-    this.drainSendQueue(entry);
-    return { ok: true };
+    return { ok: false, reason: 'empty-frame' };
   }
 
   close(socketId: string, code?: number, reason?: string): OkPayload {

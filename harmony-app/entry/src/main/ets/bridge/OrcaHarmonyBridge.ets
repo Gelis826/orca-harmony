@@ -149,6 +149,16 @@ interface WsSendParams {
   binaryBase64?: string;
 }
 
+interface WsPortOutboundText {
+  socketId?: string;
+  text?: string;
+}
+
+interface UnpackedWsBinaryFrame {
+  socketId: string;
+  data: ArrayBuffer;
+}
+
 interface WsCloseParams {
   socketId?: string;
   code?: number;
@@ -407,15 +417,123 @@ export class OrcaHarmonyBridge {
         if (this.wsNativePort !== nativePort) {
           return;
         }
-        if (typeof msg === 'string' && msg === WS_PORT_READY_ACK) {
-          this.wsPortReady = true;
-          hilog.info(DOMAIN, TAG, 'WebSocket WebMessagePort binary channel ready');
+        if (typeof msg === 'string') {
+          if (msg === WS_PORT_READY_ACK) {
+            this.wsPortReady = true;
+            hilog.info(DOMAIN, TAG, 'WebSocket WebMessagePort bidirectional channel ready');
+            return;
+          }
+          if (this.wsPortReady && msg.length > 0) {
+            this.handleOutboundWsTextMessage(msg);
+          }
+          return;
+        }
+        if (msg instanceof ArrayBuffer && this.wsPortReady) {
+          this.handleOutboundWsBinaryMessage(msg);
         }
       });
       this.controller.postMessage(WS_PORT_INIT_NAME, [webPort], VIRTUAL_ORIGIN);
     } catch (err) {
       this.teardownWsMessagePort();
       hilog.warn(DOMAIN, TAG, 'setupWsMessagePort skipped: %{public}s', JSON.stringify(err));
+    }
+  }
+
+  private unpackWsBinaryFrame(buffer: ArrayBuffer): UnpackedWsBinaryFrame | null {
+    if (buffer.byteLength < 2) {
+      return null;
+    }
+    const view = new Uint8Array(buffer);
+    const idLen = (view[0] << 8) | view[1];
+    const headerLen = 2 + idLen;
+    if (idLen <= 0 || idLen > 1024 || headerLen > view.byteLength) {
+      return null;
+    }
+    let socketId = '';
+    for (let i = 0; i < idLen; i++) {
+      const ch = view[2 + i];
+      if (ch > 0x7f) {
+        return null;
+      }
+      socketId += String.fromCharCode(ch);
+    }
+    const payload =
+      headerLen === view.byteLength ? new ArrayBuffer(0) : buffer.slice(headerLen, buffer.byteLength);
+    return { socketId: socketId, data: payload };
+  }
+
+  private handleOutboundWsTextMessage(rawJson: string): void {
+    let parsed: WsPortOutboundText;
+    try {
+      parsed = JSON.parse(rawJson) as WsPortOutboundText;
+    } catch (err) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'WebMessagePort outbound text JSON parse failed: %{public}s',
+        JSON.stringify(err)
+      );
+      return;
+    }
+    if (
+      !parsed ||
+      typeof parsed.socketId !== 'string' ||
+      parsed.socketId.length === 0 ||
+      typeof parsed.text !== 'string'
+    ) {
+      hilog.warn(DOMAIN, TAG, 'WebMessagePort outbound text frame missing socketId/text');
+      return;
+    }
+    const res = this.wsBridge.sendText(parsed.socketId, parsed.text);
+    if (!res.ok) {
+      if (res.reason === 'not-open') {
+        hilog.debug(
+          DOMAIN,
+          TAG,
+          'WebMessagePort outbound text skipped for closed socket %{public}s',
+          parsed.socketId
+        );
+      } else {
+        hilog.warn(
+          DOMAIN,
+          TAG,
+          'WebMessagePort outbound text rejected for %{public}s: %{public}s',
+          parsed.socketId,
+          res.reason ?? 'unknown'
+        );
+      }
+    }
+  }
+
+  private handleOutboundWsBinaryMessage(rawFrame: ArrayBuffer): void {
+    const unpacked = this.unpackWsBinaryFrame(rawFrame);
+    if (unpacked === null) {
+      hilog.warn(
+        DOMAIN,
+        TAG,
+        'WebMessagePort outbound binary frame malformed (%{public}d bytes)',
+        rawFrame.byteLength
+      );
+      return;
+    }
+    const res = this.wsBridge.sendBinary(unpacked.socketId, unpacked.data);
+    if (!res.ok) {
+      if (res.reason === 'not-open') {
+        hilog.debug(
+          DOMAIN,
+          TAG,
+          'WebMessagePort outbound binary skipped for closed socket %{public}s',
+          unpacked.socketId
+        );
+      } else {
+        hilog.warn(
+          DOMAIN,
+          TAG,
+          'WebMessagePort outbound binary rejected for %{public}s: %{public}s',
+          unpacked.socketId,
+          res.reason ?? 'unknown'
+        );
+      }
     }
   }
 

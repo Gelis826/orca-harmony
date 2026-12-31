@@ -3,7 +3,10 @@ import { createMobileRelayClientPlatform as upstreamCreateMobileRelayClientPlatf
 import {
   getHarmonyInitialState,
   invokeHarmonyAsync,
+  isHarmonyWsMessagePortReady,
   isRunningInHarmonyOS,
+  sendHarmonyWsBinaryFrame,
+  sendHarmonyWsTextFrame,
   subscribeHarmonyEvent,
   subscribeHarmonyWsBinaryFrame
 } from '../bridge/harmony-bridge-client'
@@ -67,6 +70,16 @@ function isNativeWsUnsupportedError(message: string): boolean {
   )
 }
 
+function toUint8ArrayView(data: ArrayBufferLike | ArrayBufferView): Uint8Array {
+  if (data instanceof Uint8Array) {
+    return data
+  }
+  if (ArrayBuffer.isView(data)) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+  }
+  return new Uint8Array(data)
+}
+
 function toArrayBufferViewBytes(data: ArrayBufferLike | ArrayBufferView): ArrayBuffer {
   if (data instanceof ArrayBuffer) {
     return data
@@ -121,6 +134,7 @@ class HarmonyNativeRelayWebSocket {
   private fallbackSocket: WebSocket | null = null
   private closedByCaller = false
   private closeEmitted = false
+  private outboundTransport: 'unselected' | 'port' | 'bridge' = 'unselected'
   private pendingInboundBeforeOpen: Array<string | ArrayBuffer> = []
   private readonly upgradeHeaders: Record<string, string> | undefined
 
@@ -282,7 +296,17 @@ class HarmonyNativeRelayWebSocket {
     if (this.readyState !== WS_OPEN || this.closedByCaller) {
       throw new Error('WebSocket is not open')
     }
+    if (this.outboundTransport === 'unselected') {
+      this.outboundTransport = isHarmonyWsMessagePortReady() ? 'port' : 'bridge'
+    }
     if (typeof data === 'string') {
+      if (this.outboundTransport === 'port') {
+        if (sendHarmonyWsTextFrame(this.socketId, data)) {
+          return
+        }
+        // Sticky downgrade keeps ordering deterministic after a port failure.
+        this.outboundTransport = 'bridge'
+      }
       const byteLen = estimateUtf8ByteLength(data)
       this.bufferedAmount += byteLen
       void invokeHarmonyAsync('ws.send', { socketId: this.socketId, text: data }, 15_000).finally(
@@ -294,6 +318,12 @@ class HarmonyNativeRelayWebSocket {
     }
     if (data instanceof Blob) {
       throw new Error('HarmonyNativeRelayWebSocket does not support Blob sends')
+    }
+    if (this.outboundTransport === 'port') {
+      if (sendHarmonyWsBinaryFrame(this.socketId, toUint8ArrayView(data))) {
+        return
+      }
+      this.outboundTransport = 'bridge'
     }
     const buffer = toArrayBufferViewBytes(data)
     const byteLen = buffer.byteLength

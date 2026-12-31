@@ -352,6 +352,98 @@ describe('Round 3 Red-Team Fixes (R3-C1, R3-H1..H5, R3-M1..M4, R3-L1..L3)', () =
       unsubRoot()
       unsubCount()
     })
+
+    it('delegates unwrapped MobileHomeTabBar (no HomeTabBarUnderKeyboard) to native HdsTabs and never renders upstream Web tab bar', async () => {
+      const tabBarStates: Array<Record<string, unknown>> = []
+      installMockBridge({
+        setBottomTabBarJson: (json: string) => {
+          tabBarStates.push(JSON.parse(json) as Record<string, unknown>)
+        }
+      })
+
+      const upstreamTabBarSpy = vi.fn(() =>
+        React.createElement('div', { 'data-testid': 'upstream-lens-bar' }, 'LensBar')
+      )
+
+      vi.resetModules()
+      vi.doMock('react-native-safe-area-context', () => ({
+        SafeAreaInsetsContext: React.createContext({ top: 0, right: 0, bottom: 0, left: 0 }),
+        useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 })
+      }))
+      vi.doMock('../shims/harmony-modal', () => ({
+        InsideHarmonyModalContext: React.createContext(false)
+      }))
+      vi.doMock('@orca-upstream-mobile-home-tab-bar', () => ({
+        HOME_RAIL_MIN_HEIGHT: 260,
+        homeTabBarHeight: (inset: number) => 56 + inset,
+        HomeTabPane: ({ children }: { children: React.ReactNode }) => children,
+        MobileHomeTabBar: upstreamTabBarSpy,
+        useHomeTabLabels: () => ({
+          feed: 'Feed',
+          bots: 'Bots',
+          agents: 'Threads',
+          workspaces: 'Workspaces',
+          usage: 'Usage',
+          activity: 'Activity',
+          automations: 'Automations',
+          tasks: 'Tasks',
+          artifacts: 'Artifacts'
+        })
+      }))
+
+      const prevActEnv = (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean })
+        .IS_REACT_ACT_ENVIRONMENT
+      ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+        true
+      try {
+        const [{ create, act }, { MobileHomeTabBar }] = await Promise.all([
+          import('react-test-renderer'),
+          import('../shims/harmony-mobile-home-tab-bar')
+        ])
+
+        let renderer!: ReturnType<typeof create>
+        await act(async () => {
+          renderer = create(
+            React.createElement(MobileHomeTabBar, {
+              order: ['agents', 'workspaces', 'bots'],
+              active: 'feed',
+              bottomInset: 28,
+              badges: { feed: 2 },
+              moreOpen: false,
+              onSelect: vi.fn(),
+              onMore: vi.fn()
+            })
+          )
+        })
+
+        expect(upstreamTabBarSpy).not.toHaveBeenCalled()
+        expect(tabBarStates.length).toBeGreaterThanOrEqual(1)
+        const latestState = tabBarStates.at(-1)!
+        expect(latestState.visible).toBe(true)
+        expect(latestState.fullBleedBottom).toBe(true)
+        expect(Array.isArray(latestState.tabs)).toBe(true)
+        expect((latestState.tabs as Array<{ id: string }>).map((t) => t.id)).toContain('feed')
+
+        const treeJson = JSON.stringify(renderer.toJSON())
+        expect(treeJson).toMatch(/transparent|rgba\(0,0,0,0(\.0+)?\)/)
+        expect(treeJson).toContain('"height":"104px"')
+        expect(treeJson).toContain('"children":null')
+        expect(treeJson).not.toContain('LensBar')
+        expect(treeJson).not.toContain('upstream-lens-bar')
+
+        await act(async () => {
+          renderer.unmount()
+        })
+      } finally {
+        vi.doUnmock('@orca-upstream-mobile-home-tab-bar')
+        vi.doUnmock('../shims/harmony-modal')
+        vi.doUnmock('react-native-safe-area-context')
+        vi.resetModules()
+        ;(
+          globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+        ).IS_REACT_ACT_ENVIRONMENT = prevActEnv
+      }
+    })
   })
 
   describe('[R3-H5] RefreshControl horizontal-scroll & jitter immunity', () => {

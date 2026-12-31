@@ -23,6 +23,7 @@ const pendingCalls = new Map<string, PendingCall>()
 const eventListeners = new Map<HarmonyEventName, Set<(payload: unknown) => void>>()
 const wsBinaryListeners = new Set<(socketId: string, data: ArrayBuffer) => void>()
 let activeWsMessagePort: MessagePort | null = null
+let wsPortReadySent = false
 let wsPortWindowListener: ((event: MessageEvent) => void) | null = null
 let wsPortWindowTarget: Window | null = null
 let nextCallSeq = 1
@@ -37,6 +38,11 @@ export function encodeHarmonyWsBinaryFrame(
   const idLen = socketId.length
   if (idLen <= 0 || idLen > 1024) {
     throw new Error('Invalid socketId length for binary WebMessagePort frame')
+  }
+  for (let i = 0; i < idLen; i++) {
+    if (socketId.charCodeAt(i) > 0x7f) {
+      throw new Error('Non-ASCII socketId is not supported for binary WebMessagePort frame')
+    }
   }
   const bytes =
     payload instanceof Uint8Array
@@ -76,6 +82,7 @@ export function decodeHarmonyWsBinaryFrame(
 }
 
 function closeActiveWsMessagePort(): void {
+  wsPortReadySent = false
   if (!activeWsMessagePort) {
     return
   }
@@ -86,6 +93,46 @@ function closeActiveWsMessagePort(): void {
     old.close()
   } catch {
     // Ignore MessagePort close errors
+  }
+}
+
+export function isHarmonyWsMessagePortReady(): boolean {
+  return activeWsMessagePort !== null && wsPortReadySent
+}
+
+export function sendHarmonyWsTextFrame(socketId: string, text: string): boolean {
+  if (!activeWsMessagePort || !wsPortReadySent || socketId.length <= 0 || socketId.length > 1024) {
+    return false
+  }
+  const payload = JSON.stringify({ socketId, text })
+  try {
+    activeWsMessagePort.postMessage(payload)
+    return true
+  } catch {
+    closeActiveWsMessagePort()
+    return false
+  }
+}
+
+export function sendHarmonyWsBinaryFrame(
+  socketId: string,
+  payload: ArrayBufferLike | Uint8Array
+): boolean {
+  if (!activeWsMessagePort || !wsPortReadySent || socketId.length <= 0 || socketId.length > 1024) {
+    return false
+  }
+  let framed: ArrayBuffer
+  try {
+    framed = encodeHarmonyWsBinaryFrame(socketId, payload)
+  } catch {
+    return false
+  }
+  try {
+    activeWsMessagePort.postMessage(framed)
+    return true
+  } catch {
+    closeActiveWsMessagePort()
+    return false
   }
 }
 
@@ -267,6 +314,7 @@ export function ensureHarmonyBridgeReceivers(): void {
         closeActiveWsMessagePort()
       }
       activeWsMessagePort = incomingPort
+      wsPortReadySent = false
       incomingPort.onmessage = (portEvent: MessageEvent) => {
         if (activeWsMessagePort !== incomingPort) {
           return
@@ -275,6 +323,7 @@ export function ensureHarmonyBridgeReceivers(): void {
       }
       try {
         incomingPort.postMessage(HARMONY_WS_PORT_READY_ACK)
+        wsPortReadySent = true
       } catch {
         closeActiveWsMessagePort()
       }
