@@ -488,6 +488,11 @@ declare module '*/reanimated-harmony.mjs' {
     userConfig?: { duration?: number; easing?: (t: number) => number },
     callback?: (finished?: boolean) => void
   ): Record<string, unknown>
+  export function withSpring(
+    toValue: number,
+    userConfig?: Record<string, unknown>,
+    callback?: (finished?: boolean) => void
+  ): Record<string, unknown>
 }
 
 declare module 'node:fs' {

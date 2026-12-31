@@ -8,6 +8,7 @@ const {
   origUseAnimatedStyle,
   origUseDerivedValue,
   origUseAnimatedReaction,
+  origWithSpring,
   origWithTiming
 } = vi.hoisted(() => ({
   origUseSharedValue: vi.fn(<T,>(initialValue: T) => {
@@ -43,6 +44,22 @@ const {
       deps
     })
   ),
+  origWithSpring: vi.fn((toValue: number) => ({
+    type: 'spring',
+    toValue,
+    lastTimestamp: 0,
+    velocity: 0,
+    current: 0,
+    onStart(animation: Record<string, unknown>, value: number, now: number, prev?: { velocity?: number }) {
+      animation.current = value
+      animation.lastTimestamp = now
+      animation.velocity = prev?.velocity ?? 42
+    },
+    onFrame(animation: Record<string, unknown>, now: number) {
+      animation.lastTimestamp = now
+      return false
+    }
+  })),
   origWithTiming: vi.fn((toValue: number, config?: { duration?: number }) => {
     const duration = config?.duration ?? 300
     return {
@@ -70,7 +87,7 @@ const {
 vi.mock('../../../orca-upstream/mobile/web-entry/reanimated-page.mjs', () => ({
   default: {},
   cancelAnimation: vi.fn(),
-  withSpring: vi.fn(),
+  withSpring: origWithSpring,
   withTiming: origWithTiming,
   ReduceMotion: {},
   cubicBezier: vi.fn(),
@@ -121,6 +138,7 @@ import {
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
+  withSpring,
   withTiming
 } from '../shims/reanimated-harmony.mjs'
 
@@ -181,6 +199,76 @@ describe('reanimated-harmony zero-overhead explicit-deps pass-through', () => {
       expect(finished).toBe(false)
       expect(anim.startTime).toBe(1104)
       expect(anim.current).toBeCloseTo(16 / 240, 4)
+    } finally {
+      ;(globalThis as { window?: unknown }).window = prevWin
+      ;(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = prevRaf
+    }
+  })
+
+  it('anchors withSpring frame-1 lag on fresh start without overriding previousAnimation continuity', () => {
+    const prevWin = (globalThis as { window?: unknown }).window
+    const prevRaf = (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame
+    ;(globalThis as { window?: unknown }).window = {}
+    ;(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = () => 1
+    try {
+      const freshSeenLag: number[] = []
+      origWithSpring.mockImplementationOnce(() => ({
+        type: 'spring',
+        toValue: 1,
+        lastTimestamp: 0,
+        velocity: 0,
+        current: 0,
+        onStart(animation: Record<string, unknown>, value: number, now: number) {
+          animation.current = value
+          animation.lastTimestamp = now
+          animation.velocity = 42
+        },
+        onFrame(animation: Record<string, unknown>, now: number) {
+          freshSeenLag.push(now - Number(animation.lastTimestamp))
+          animation.lastTimestamp = now
+          return false
+        }
+      }))
+      const fresh = withSpring(1) as {
+        lastTimestamp: number
+        velocity: number
+        onStart: (a: unknown, v: number, now: number, prev?: unknown) => void
+        onFrame: (a: unknown, now: number) => boolean
+      }
+      fresh.onStart(fresh, 0, 1000)
+      fresh.onFrame(fresh, 1120)
+      expect(freshSeenLag).toEqual([16])
+      expect(fresh.velocity).toBe(42)
+
+      // When previousAnimation is present (drag release), velocity & timestamp must NOT be re-anchored.
+      const seenLag: number[] = []
+      origWithSpring.mockImplementationOnce(() => ({
+        type: 'spring',
+        toValue: 1,
+        lastTimestamp: 0,
+        velocity: 0,
+        current: 0,
+        onStart(animation: Record<string, unknown>, value: number, now: number) {
+          animation.current = value
+          animation.lastTimestamp = now
+          animation.velocity = 800
+        },
+        onFrame(animation: Record<string, unknown>, now: number) {
+          seenLag.push(now - Number(animation.lastTimestamp))
+          animation.lastTimestamp = now
+          return false
+        }
+      }))
+      const continued = withSpring(1) as {
+        lastTimestamp: number
+        velocity: number
+        onStart: (a: unknown, v: number, now: number, prev?: unknown) => void
+        onFrame: (a: unknown, now: number) => boolean
+      }
+      continued.onStart(continued, 0, 1000, { velocity: 800 })
+      continued.onFrame(continued, 1120)
+      expect(seenLag).toEqual([120])
+      expect(continued.velocity).toBe(800)
     } finally {
       ;(globalThis as { window?: unknown }).window = prevWin
       ;(globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame = prevRaf

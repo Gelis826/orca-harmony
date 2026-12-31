@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
-import { KeyboardAvoidMode, window } from '@kit.ArkUI';
+import { curves, KeyboardAvoidMode, window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -148,6 +148,7 @@ struct Index {
   private renderNotRespondingActive: boolean = false;
   private pendingHangTermination: boolean = false;
   private splashSafetyTimer: number = -1;
+  private bottomPaddingTimer: number = -1;
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
     '{"top":0,"right":0,"bottom":0,"left":0}';
@@ -171,6 +172,7 @@ struct Index {
   @StorageProp(STORAGE_KEY_FONT_SIZE_SCALE) fontSizeScale: number = 1.0;
   @State safeTopVp: number = 0;
   @State safeBottomVp: number = 0;
+  @State webBottomPaddingVp: number = 0;
   @State titleButtonRect: TitleButtonRectPayload = {
     right: 0,
     top: 0,
@@ -197,6 +199,41 @@ struct Index {
   @State renderRecoveryFailed: boolean = false;
   @State renderFailureTitle: string = '页面渲染异常已暂停';
   @State renderFailureMessage: string = '渲染进程连续重启多次，请点击下方按钮重新加载 Orcea。';
+
+  private clearBottomPaddingTimer(): void {
+    if (this.bottomPaddingTimer !== -1) {
+      clearTimeout(this.bottomPaddingTimer);
+      this.bottomPaddingTimer = -1;
+    }
+  }
+
+  private targetWebBottomPaddingVp(): number {
+    return this.nativeTabBar.visible ||
+      this.nativeTabBar.fullBleedBottom ||
+      this.keyboardHeight > 0
+      ? 0
+      : this.safeBottomVp;
+  }
+
+  private syncWebBottomPadding(immediate: boolean): void {
+    const nextPadding = this.targetWebBottomPaddingVp();
+    if (nextPadding === this.webBottomPaddingVp) {
+      this.clearBottomPaddingTimer();
+      return;
+    }
+    if (immediate || this.keyboardHeight > 0) {
+      this.clearBottomPaddingTimer();
+      this.webBottomPaddingVp = nextPadding;
+      return;
+    }
+    this.clearBottomPaddingTimer();
+    // Defer safe-bottom viewport resize past the 300ms stack slide / 180ms tab-bar exit
+    // so ArkWeb never suffers a synchronous 28vp reflow jump mid-transition.
+    this.bottomPaddingTimer = setTimeout(() => {
+      this.bottomPaddingTimer = -1;
+      this.webBottomPaddingVp = this.targetWebBottomPaddingVp();
+    }, 340);
+  }
 
   private clearSplashSafetyTimer(): void {
     if (this.splashSafetyTimer !== -1) {
@@ -256,6 +293,7 @@ struct Index {
     this.onKeyboardChanged();
     this.onColorSchemeChanged();
     this.onBottomTabBarChanged();
+    this.syncWebBottomPadding(true);
     this.onPastePromptChanged();
     if (this.deepLink && this.deepLink.length > 0) {
       bridge.deliverDeepLink(this.deepLink);
@@ -269,6 +307,7 @@ struct Index {
 
   aboutToDisappear(): void {
     this.clearRenderHangTimer();
+    this.clearBottomPaddingTimer();
     this.cancelIdlePrecompileTimer();
     this.bootRawfileCache.clear();
     this.clearWarmRawfileCache();
@@ -654,6 +693,7 @@ struct Index {
 
   private handleRenderExited(reasonCode: number): void {
     this.clearRenderHangTimer();
+    this.clearBottomPaddingTimer();
     this.cancelIdlePrecompileTimer();
     this.renderNotRespondingActive = false;
     hilog.error(DOMAIN, TAG, 'ArkWeb render process exited (reason=%{public}d)', reasonCode);
@@ -794,6 +834,7 @@ struct Index {
       };
       this.safeTopVp = insets.top;
       this.safeBottomVp = insets.bottom;
+      this.syncWebBottomPadding(true);
       AppStorage.setOrCreate(STORAGE_KEY_SAFE_AREA, JSON.stringify(insets));
       this.bridge.updateSafeAreaInsets({
         top: 0,
@@ -815,6 +856,7 @@ struct Index {
       const parsed = JSON.parse(this.safeAreaJson) as SafeAreaInsetsPayload;
       this.safeTopVp = this.titleButtonRect.decorHidden ? 0 : parsed.top;
       this.safeBottomVp = parsed.bottom;
+      this.syncWebBottomPadding(true);
       this.bridge.updateSafeAreaInsets({
         top: 0,
         right: parsed.right,
@@ -851,6 +893,7 @@ struct Index {
 
   onKeyboardChanged(): void {
     this.bridge?.updateKeyboardHeight(this.keyboardHeight);
+    this.syncWebBottomPadding(true);
   }
 
   onColorSchemeChanged(): void {
@@ -955,6 +998,7 @@ struct Index {
           tabs: parsed.tabs,
           fullBleedBottom: nextFullBleed
         };
+        this.syncWebBottomPadding(false);
       }
     } catch {
       // Ignore malformed tab bar state JSON
@@ -1411,12 +1455,7 @@ struct Index {
         .height('100%')
         .padding({
           top: this.safeTopVp,
-          bottom:
-            this.nativeTabBar.visible ||
-            this.nativeTabBar.fullBleedBottom ||
-            this.keyboardHeight > 0
-              ? 0
-              : this.safeBottomVp
+          bottom: this.webBottomPaddingVp
         })
         .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
 
@@ -1429,11 +1468,18 @@ struct Index {
               this.bridge?.dispatchBottomTabPress(tabId);
             }
           })
+            .hitTestBehavior(this.nativeTabBar.visible ? HitTestMode.Transparent : HitTestMode.None)
             .transition(
-              TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 20 })).animation({
-                duration: 180,
-                curve: Curve.EaseOut
-              })
+              TransitionEffect.asymmetric(
+                TransitionEffect.OPACITY
+                  .combine(TransitionEffect.translate({ y: 24 }))
+                  .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+                  .animation({ curve: curves.springMotion(0.32, 0.86) }),
+                TransitionEffect.OPACITY
+                  .combine(TransitionEffect.translate({ y: 16 }))
+                  .combine(TransitionEffect.scale({ x: 0.96, y: 0.96 }))
+                  .animation({ duration: 180, curve: Curve.FastOutLinearIn })
+              )
             )
         }
 

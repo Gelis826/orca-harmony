@@ -5,6 +5,7 @@ import {
   useAnimatedReaction as origUseAnimatedReaction,
   useAnimatedStyle as origUseAnimatedStyle,
   useDerivedValue as origUseDerivedValue,
+  withSpring as origWithSpring,
   withTiming as origWithTiming
 } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
 import {
@@ -19,7 +20,6 @@ import {
 export { default } from '../../../orca-upstream/mobile/web-entry/reanimated-page.mjs'
 export {
   cancelAnimation,
-  withSpring,
   ReduceMotion,
   cubicBezier,
   NativeEventsManager,
@@ -93,6 +93,47 @@ export function withTiming(toValue, userConfig, callback) {
             lag < duration
           ) {
             animation.startTime = now - 16
+          }
+        }
+      }
+      return origOnFrame(animation, now)
+    }
+  }
+  return anim
+}
+
+/**
+ * Anchors the first animation tick when a fresh `withSpring` starts during a heavy mount frame
+ * (no `previousAnimation`), so initial lag > 32ms does not skip the spring's opening launch while
+ * leaving drag-release velocity continuity untouched.
+ */
+export function withSpring(toValue, userConfig, callback) {
+  const anim = origWithSpring(toValue, userConfig, callback)
+  if (!anim || typeof anim !== 'object') {
+    return anim
+  }
+  const origOnStart = anim.onStart
+  const origOnFrame = anim.onFrame
+  if (typeof origOnStart === 'function' && typeof origOnFrame === 'function') {
+    anim.onStart = (animation, value, now, previousAnimation) => {
+      origOnStart(animation, value, now, previousAnimation)
+      animation.__harmonySpringAnchored = Boolean(previousAnimation)
+    }
+    anim.onFrame = (animation, now) => {
+      if (
+        !animation.__harmonySpringAnchored &&
+        typeof animation.lastTimestamp === 'number' &&
+        animation.lastTimestamp > 0
+      ) {
+        const lag = now - animation.lastTimestamp
+        if (lag > 0) {
+          animation.__harmonySpringAnchored = true
+          if (
+            typeof window !== 'undefined' &&
+            typeof requestAnimationFrame === 'function' &&
+            lag > 32
+          ) {
+            animation.lastTimestamp = now - 16
           }
         }
       }

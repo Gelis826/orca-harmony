@@ -195,6 +195,11 @@ export struct ImmersiveTabBar {
           .layoutWeight(1)
           .height(56)
           .borderRadius(24)
+          .scale({
+            x: index === this.currentIndex ? 1.04 : 1.0,
+            y: index === this.currentIndex ? 1.04 : 1.0
+          })
+          .animation({ duration: 180, curve: Curve.EaseOut })
           .onClick(() => {
             if (item.id === 'more') {
               this.onTabPress('more');
@@ -204,8 +209,7 @@ export struct ImmersiveTabBar {
             this.onTabPress(item.id);
           })
         },
-        (item: BottomTabItemPayload, index: number) =>
-          `fallback_${index}_${item.id}_${item.label}_${item.badge}_${index === this.currentIndex}`
+        (item: BottomTabItemPayload) => item.id
       )
     }
     .width('100%')
