@@ -19,8 +19,15 @@ orca-upstream/
 
 # ==============================================================================
 # HarmonyOS CLI toolchain & SDK (proprietary Huawei download)
+# Fork adaptation: tools/ stays ignored EXCEPT tools/localunit (source-owned
+# test harness migrated from orca-harmony-client 2026-12-30 asset migration).
 # ==============================================================================
-tools/
+tools/*
+!tools/localunit/
+tools/localunit/.src/
+tools/localunit/out/
+tools/localunit/node_modules/
+tools/localunit/package-lock.json
 
 # ==============================================================================
 # Build outputs & generated web bundle

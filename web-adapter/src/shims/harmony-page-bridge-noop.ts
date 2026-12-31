@@ -30,3 +30,18 @@ export function usePageBridgeClientIfPresent() {
 }
 
 export function usePageBackClaim() {}
+
+/**
+ * No-op RpcClientContext for standalone HarmonyOS mode where there is no nested web shell.
+ * Returns a minimal object with acquire/release as no-ops so that modules like
+ * use-followed-computers.web.ts can import and call them without crashing.
+ */
+export function useRpcClientContext(): {
+  acquire: (hostId: string, acquisition: unknown, host?: unknown, passive?: boolean) => null
+  release: (hostId: string, acquisition: unknown) => void
+} {
+  return {
+    acquire: () => null,
+    release: () => {}
+  }
+}

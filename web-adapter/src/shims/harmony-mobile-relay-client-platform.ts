@@ -333,10 +333,12 @@ class HarmonyNativeRelayWebSocket {
   }
 
   private emitError(message: string): void {
+    console.warn('[ORCA-WS-MARK] error', message.slice(0, 160))
     this.onerror?.({ type: 'error', message } as unknown as Event)
   }
 
   private emitClose(code: number, reason: string): void {
+    console.warn('[ORCA-WS-MARK] close', code, reason.slice(0, 160))
     if (this.closeEmitted) {
       return
     }

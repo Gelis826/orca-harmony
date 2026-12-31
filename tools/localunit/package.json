@@ -1,0 +1,12 @@
+{
+  "name": "orca-harmony-localunit",
+  "private": true,
+  "type": "module",
+  "description": "Orca鸿蒙移动端 LocalUnit 本地单测 runner（tsc 转译 + node 直跑，绕开 Linux 不支持的 Previewer）",
+  "scripts": {
+    "localunit": "bash run.sh"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

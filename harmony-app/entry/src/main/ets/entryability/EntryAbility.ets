@@ -404,6 +404,13 @@ export default class EntryAbility extends UIAbility {
     }
 
     try {
+      // Diagnostic build: route ArkWeb console to hilog + enable remote devtools for on-device debugging.
+      webview.WebviewController.setWebDebuggingAccess(true);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setWebDebuggingAccess skipped: %{public}s', JSON.stringify(err));
+    }
+
+    try {
       // Pre-initialize ArkWeb engine during UIAbility cold start in parallel with ArkUI mounting.
       webview.WebviewController.initializeWebEngine();
       hilog.info(DOMAIN, TAG, 'ArkWeb engine pre-initialized');

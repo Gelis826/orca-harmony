@@ -7,7 +7,7 @@
       "visible": true,
       "wants": [
         {
-          "bundleName": "dev.orca.hm",
+          "bundleName": "ai.assistant.orca",
           "moduleName": "entry",
           "abilityName": "EntryAbility",
           "parameters": {
@@ -24,7 +24,7 @@
       "visible": true,
       "wants": [
         {
-          "bundleName": "dev.orca.hm",
+          "bundleName": "ai.assistant.orca",
           "moduleName": "entry",
           "abilityName": "EntryAbility",
           "parameters": {
@@ -41,7 +41,7 @@
       "visible": true,
       "wants": [
         {
-          "bundleName": "dev.orca.hm",
+          "bundleName": "ai.assistant.orca",
           "moduleName": "entry",
           "abilityName": "EntryAbility",
           "parameters": {

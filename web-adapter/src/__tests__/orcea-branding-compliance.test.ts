@@ -223,7 +223,9 @@ describe('Orcea branding, legal docs & AGC compliance', () => {
       readFileSync(resolve(projectRoot, 'harmony-app/AppScope/app.json5'), 'utf8')
     ) as { app: { vendor: string; bundleName: string } }
     expect(appJson.app.vendor).toBe('gelis')
-    expect(appJson.app.bundleName).toBe('dev.orca.hm')
+    // Fork adaptation: install-level bundleName is
+    // ai.assistant.orca (AGC debug profile coverage), not upstream dev.orca.hm.
+    expect(appJson.app.bundleName).toBe('ai.assistant.orca')
     expect(Constants.expoConfig.name).toBe('Orcea')
     expect(Constants.expoConfig.slug).toBe('orca-harmony')
     expect(Constants.expoConfig.scheme).toBe('orca')

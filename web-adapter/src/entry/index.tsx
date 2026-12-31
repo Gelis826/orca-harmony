@@ -37,6 +37,7 @@ import { providePairedE2EENativeBindings } from '../../../orca-upstream/mobile/s
 import {
   ensureHarmonyBridgeReceivers,
   getHarmonyInitialState,
+  getNativeHarmonyBridge,
   subscribeHarmonyEvent
 } from '../bridge/harmony-bridge-client'
 import type { HarmonySafeAreaInsets } from '../bridge/harmony-bridge-protocol'
@@ -115,10 +116,33 @@ function applySafeAreaCssVars(insets: HarmonySafeAreaInsets): void {
   rootDoc.style.setProperty('--orca-safe-right', `${insets.right}px`)
   rootDoc.style.setProperty('--orca-safe-bottom', `${insets.bottom}px`)
   rootDoc.style.setProperty('--orca-safe-left', `${insets.left}px`)
+  rootDoc.style.setProperty('--orca-native-bottom-inset', `${insets.nativeBottom ?? 0}px`)
 }
 
 function applyKeyboardCssVar(height: number): void {
   rootDoc.style.setProperty('--orca-keyboard-height', `${Math.max(0, height)}px`)
+}
+
+// The native ImmersiveTabBar overlays the full-bleed ArkWeb viewport on HarmonyOS
+// (bar container height = 72vp + safe-area offset, see harmony-app ImmersiveTabBar.ets).
+// Without clearance, chat composers render underneath the native bar: reserve the
+// bar height plus the safe-area inset on the chat view, yielding to the keyboard.
+function injectNativeChatClearanceStyle(): void {
+  if (!getNativeHarmonyBridge()) {
+    return
+  }
+  rootDoc.dataset.orcaNativeShell = '1'
+  if (document.getElementById('orca-native-chat-clearance-style')) {
+    return
+  }
+  const style = document.createElement('style')
+  style.id = 'orca-native-chat-clearance-style'
+  style.textContent =
+    ':root[data-orca-native-shell][data-orca-native-tab-bar-visible="1"] ' +
+    '[data-testid="native-chat-view"]{' +
+    'padding-bottom: max(calc(var(--orca-native-bottom-inset, 0px) + 72px), ' +
+    'var(--orca-keyboard-height, 0px)) !important;}'
+  document.head.appendChild(style)
 }
 
 function paintDocumentScheme(): void {
@@ -139,6 +163,7 @@ setLatestHarmonyModalMetrics({
 })
 applySafeAreaCssVars(initialState.safeAreaInsets)
 applyKeyboardCssVar(initialState.keyboardHeight)
+injectNativeChatClearanceStyle()
 paintDocumentScheme()
 
 subscribeMobileColorScheme(paintDocumentScheme)

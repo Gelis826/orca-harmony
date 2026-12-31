@@ -5,6 +5,22 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.89-hm.2 (2026-12-31)
+
+### 中文更新说明
+- **Orcea 通道合流（0.0.89 上游同步 + 2in1 自由窗口装饰 PR#3）**：合并 gh 通道三提交（`47e7a98` / `1d71ce3` / `79eb01b`）入 main；vendor 同步至 `android-v0.0.89`（`c24393c6`）；版本面升 `0.0.89.2`（`versionCode: 8902`）、`oh-package.json5` 至 `0.0.89-hm.2`；冲突按 §3.2 裁决规则表人工解（钢印族我方赢 / 壳适配层 Orcea 赢后补钢印）；
+- **会话输入框消失修复（随 `1b0b480` 携带）**：full-bleed ArkWeb 下原生 `ImmersiveTabBar`（72vp+inset）覆盖 web composer 的根因修复——`native-chat-view` 预留 `max(nativeBottom inset+72, 键盘高) !important` clearance（RNW 内联 padding 压样式表规则故须 important）；真机 CDP + 装机截图双实证（composer bottom 620 < 栏顶 628）；
+- **诊断能力**：`setWebDebuggingAccess(true)` 真机 CDP 远程调试通道 + relay ws close/error `console.warn` 标记；
+- **闸门全绿**：耦合探针 36/1/20/60 可解析（台账追平）· vitest 全过 · localunit 全过 · HAP 构建+签名。
+
+### English What's Changed
+- **Orcea channel merge (0.0.89 upstream sync + 2in1 freeform window decor PR#3)**: merged three gh-channel commits (`47e7a98` / `1d71ce3` / `79eb01b`) into main; vendor synced to `android-v0.0.89` (`c24393c6`); version surfaces bumped to `0.0.89.2` (`versionCode: 8902`) and `0.0.89-hm.2`; conflicts resolved manually per the §3.2 adjudication table (stamp family ours-wins / shell-adapter family Orcea-wins with re-stamp);
+- **Chat composer invisible fix (carried from `1b0b480`)**: under the full-bleed ArkWeb viewport the native `ImmersiveTabBar` (72vp + inset) covered the web composer; `native-chat-view` now reserves `max(nativeBottom inset+72, keyboard height) !important` clearance (RNW inline padding outranks stylesheet rules hence important); verified on device via CDP and installed-build screenshot (composer bottom 620 < bar top 628);
+- **Diagnostics**: `setWebDebuggingAccess(true)` on-device CDP remote-debugging channel + relay ws close/error `console.warn` markers;
+- **Gates green**: coupling probe 36/1/20/60 resolvable (ledger updated) · vitest all pass · localunit all pass · HAP build + signing.
+
+---
+
 ## v0.0.89-hm.1 (2026-12-31)
 
 ### 中文更新说明

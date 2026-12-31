@@ -30,14 +30,51 @@ const adapterDir = join(projectRoot, 'web-adapter')
 const harmonyDir = join(projectRoot, 'harmony-app')
 const signingDir = join(harmonyDir, 'signing')
 const distDir = join(projectRoot, 'dist')
-const toolsRoot = join(projectRoot, 'tools/command-line-tools')
+// Fork adaptation: toolchain resolution order = in-repo tools/ ->
+// $ORCA_HM_TOOLS_ROOT -> /opt/harmony/command-line-tools (system-wide install).
+function resolveToolsRoot() {
+  const candidates = [
+    join(projectRoot, 'tools', 'command-line-tools'),
+    process.env.ORCA_HM_TOOLS_ROOT,
+    '/opt/harmony/command-line-tools'
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, 'sdk')) && existsSync(join(candidate, 'bin'))) {
+      return candidate
+    }
+  }
+  return candidates[0]
+}
+const toolsRoot = resolveToolsRoot()
 const sdkDir = join(toolsRoot, 'sdk')
 const binDir = join(toolsRoot, 'bin')
 const toolchainsDir = join(sdkDir, 'default/openharmony/toolchains')
 const hvigorCmd = join(binDir, process.platform === 'win32' ? 'hvigorw.bat' : 'hvigorw')
 const hdcCmd = join(toolchainsDir, process.platform === 'win32' ? 'hdc.exe' : 'hdc')
 const signToolJar = join(toolchainsDir, 'lib/hap-sign-tool.jar')
-const bundledJava = join(toolsRoot, 'tool/jre/bin', process.platform === 'win32' ? 'java.exe' : 'java')
+// Fork adaptation: java resolution order = bundled JRE ->
+// $ORCA_HM_JAVA -> /opt/harmony/jdk/<ver>/bin/java -> PATH.
+function resolveJavaCmd() {
+  const bundled = join(toolsRoot, 'tool/jre/bin', process.platform === 'win32' ? 'java.exe' : 'java')
+  if (existsSync(bundled)) {
+    return bundled
+  }
+  if (process.env.ORCA_HM_JAVA && existsSync(process.env.ORCA_HM_JAVA)) {
+    return process.env.ORCA_HM_JAVA
+  }
+  const jdkRoot = '/opt/harmony/jdk'
+  try {
+    for (const name of readdirSync(jdkRoot).sort()) {
+      const candidate = join(jdkRoot, name, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
+      if (existsSync(candidate)) {
+        return candidate
+      }
+    }
+  } catch {
+    // jdkRoot absent; fall through to PATH java
+  }
+  return 'java'
+}
 
 function parseArgs(argv) {
   let mode = 'release'
@@ -58,7 +95,8 @@ function parseArgs(argv) {
     target,
     skipWeb: argv.includes('--skip-web'),
     installOnly: argv.includes('--install-only'),
-    noLaunch: argv.includes('--no-launch')
+    noLaunch: argv.includes('--no-launch'),
+    skipVersionCheck: argv.includes('--skip-version-check')
   }
 }
 
@@ -120,8 +158,21 @@ function loadSigningConfig() {
   return null
 }
 
+// Fork adaptation: version consistency gate (hermetic: reads repo
+// files only). Runs before any build step; --skip-version-check to bypass.
+function verifyVersionState() {
+  console.log('\n[0/4] Verifying version consistency (scripts/sync-version.mjs --check)...')
+  const res = runCapture(process.execPath, ['scripts/sync-version.mjs', '--check'])
+  if (res.status !== 0) {
+    throw new Error(
+      `sync-version --check failed:\n${res.stdout || ''}${res.stderr || ''}`
+    )
+  }
+}
+
 function buildAndVerifyWeb() {
   console.log('\n[1/4] Building and verifying web-adapter bundle...')
+  runChecked(process.execPath, ['scripts/check-fork-couplings.mjs'], { cwd: projectRoot })
   runChecked(process.execPath, ['scripts/build-harmony-web.mjs'], { cwd: adapterDir })
   runChecked(
     process.execPath,
@@ -191,7 +242,7 @@ function signHapIfConfigured(unsignedHapPath, mode) {
       throw new Error(`Signing file missing: ${requiredFile}`)
     }
   }
-  const javaCmd = existsSync(bundledJava) ? bundledJava : 'java'
+  const javaCmd = resolveJavaCmd()
   console.log(`\n[3/4] Signing HAP with hap-sign-tool -> ${signedDistPath}`)
   runChecked(javaCmd, [
     '-jar',
@@ -277,6 +328,9 @@ function installOnConnectedDevice(signedInfo, opts) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2))
+  if (!opts.skipVersionCheck) {
+    verifyVersionState()
+  }
   const unsignedHapPath = opts.installOnly
     ? join(distDir, `orca-harmony-${opts.mode}-unsigned.hap`)
     : (() => {

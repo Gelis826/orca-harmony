@@ -171,6 +171,10 @@ export default defineConfig({
         mobileDir,
         'src/session/session-pane-intent.ts'
       ),
+      '@orca-upstream-bottom-search-bar': resolve(
+        mobileDir,
+        'src/components/nav-bar/BottomSearchBar.tsx'
+      ),
       '@orca-upstream-host-stack-route-match': resolve(
         mobileDir,
         'src/navigation/host-stack-route-match.ts'

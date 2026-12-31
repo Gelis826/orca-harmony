@@ -316,6 +316,9 @@ function MobileHomeTabBarImpl(
     if (!useNativeImmersiveBar || !nativeBridge) {
       return
     }
+    // Mirror bar visibility onto the root so bottom-clearance seams (chat composer)
+    // only reserve space while the native ImmersiveTabBar actually overlays the web.
+    document.documentElement.dataset.orcaNativeTabBarVisible = nativeVisible ? '1' : '0'
     const payload: HarmonyBottomTabBarState = {
       visible: nativeVisible,
       colorScheme,
@@ -339,6 +342,7 @@ function MobileHomeTabBarImpl(
     }
     return () => {
       lastSentTabBarJsonRef.current = ''
+      document.documentElement.dataset.orcaNativeTabBarVisible = '0'
       try {
         nativeBridge.setBottomTabBarJson(
           JSON.stringify({
