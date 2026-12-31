@@ -45,3 +45,9 @@ This single command automatically performs:
 - If `signing.local.json` is not configured or no device is attached over `hdc`, still complete steps 1–2 and clearly inform the user what was skipped (signing or device install).
 - Never modify files inside `orca-upstream/`; keep all HarmonyOS adaptations inside `web-adapter/` and `harmony-app/`.
 - Never commit secrets, certificates, `harmony-app/signing/`, `tools/`, `dist/`, `orca-upstream/`, or `harmony-app/entry/src/main/resources/rawfile/web/`.
+
+## Upstream Sync Anti-Drift & 30s Smoke Checklist
+
+1. **Inspect Override Drift on Every Sync**: When running `scripts/sync-upstream.mjs` (or `--check-drift <oldRef> [newRef]`), review every flagged overridden upstream file and prefer deleting obsolete shims to return to upstream native before realigning props.
+2. **Enforce Shim Props Contracts**: `tsc --noEmit` must pass including `web-adapter/src/__tests__/shim-props-contract.typecheck.ts` (compile-time check across all UI component shims with zero runtime cost).
+3. **30s Core Smoke on L2**: After syncing upstream or touching tab bar/navigation shims, verify cold-start 0 crash PLUS switch across **动态 (Feed) / 对话 (Threads) / 工作区 (Workspaces)** tabs, tap `+` once to confirm the transparent New Workspace drawer opens cleanly, and confirm bottom bar `+` button visuals have no artifacts.

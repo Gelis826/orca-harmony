@@ -322,11 +322,13 @@ declare module 'lucide-react-native' {
   export const Mic: LucideIcon
   export const MonitorSmartphone: LucideIcon
   export const Scale: LucideIcon
+  export const Search: LucideIcon
   export const Shield: LucideIcon
   export const ShieldCheck: LucideIcon
   export const SunMoon: LucideIcon
   export const Terminal: LucideIcon
   export const Wrench: LucideIcon
+  export const X: LucideIcon
   export const Zap: LucideIcon
 }
 
