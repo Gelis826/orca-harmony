@@ -156,11 +156,35 @@ export class SystemBridge {
         intensity: 90
       };
     }
+    if (kind === 'snap') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_SHARP,
+        count: 1,
+        intensity: 68
+      };
+    }
+    if (kind === 'edgeBump') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_SHARP,
+        count: 1,
+        intensity: 58
+      };
+    }
+    if (kind === 'step') {
+      return {
+        type: 'preset',
+        effectId: vibrator.HapticFeedback.EFFECT_SOFT,
+        count: 1,
+        intensity: 52
+      };
+    }
     return {
       type: 'preset',
       effectId: vibrator.HapticFeedback.EFFECT_SOFT,
       count: 1,
-      intensity: 70
+      intensity: 72
     };
   }
 
@@ -185,13 +209,19 @@ export class SystemBridge {
       // Fall back to timed vibration below
     }
     try {
-      let durationMs = 10;
+      let durationMs = 9;
       if (kind === 'heavyImpact' || kind === 'error') {
         durationMs = 24;
       } else if (kind === 'mediumImpact' || kind === 'success' || kind === 'warning') {
         durationMs = 15;
-      } else if (kind === 'edgeBump' || kind === 'step' || kind === 'snap') {
+      } else if (kind === 'lightImpact') {
+        durationMs = 12;
+      } else if (kind === 'snap') {
+        durationMs = 10;
+      } else if (kind === 'edgeBump') {
         durationMs = 8;
+      } else if (kind === 'step') {
+        durationMs = 6;
       }
       const effect: vibrator.VibrateTime = {
         type: 'time',

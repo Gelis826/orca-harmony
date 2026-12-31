@@ -43,6 +43,7 @@ const HARMONY_GEN_STORE_FS_SHIM = resolve(
   adapterDir,
   'src/shims/harmony-generation-store-file-system.ts'
 )
+const HARMONY_GLASS_SURFACE_SHIM = resolve(adapterDir, 'src/shims/harmony-glass-surface.ts')
 
 function relativeToRoot(root: string, realRoot: string, absPath: string): string | null {
   const rel = relative(root, absPath).replace(/\\/g, '/')
@@ -125,6 +126,9 @@ const harmonyTransportVitestPlugin = {
     }
     if (mStem === 'src/mobile-web-shell/generations/generation-store-file-system') {
       return HARMONY_GEN_STORE_FS_SHIM
+    }
+    if (mStem === 'src/components/glass/glass-surface') {
+      return HARMONY_GLASS_SURFACE_SHIM
     }
     return null
   }

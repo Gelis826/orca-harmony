@@ -1452,7 +1452,12 @@ struct Index {
           .alignItems(HorizontalAlign.Center)
           .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
           .hitTestBehavior(HitTestMode.Block)
-          .transition(TransitionEffect.OPACITY.animation({ duration: 220, curve: Curve.EaseOut }))
+          .transition(
+            TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 1.06, y: 1.06 })).animation({
+              duration: 220,
+              curve: Curve.EaseOut
+            })
+          )
         }
 
         if (this.renderRecoveryFailed) {

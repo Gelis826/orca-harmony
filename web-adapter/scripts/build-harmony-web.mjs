@@ -639,6 +639,10 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-mobile-appearance.ts')
   ],
   [
+    'src/components/glass/glass-surface',
+    resolve(adapterDir, 'src/shims/harmony-glass-surface.ts')
+  ],
+  [
     'src/components/nav-bar/BottomSearchBar',
     resolve(adapterDir, 'src/shims/harmony-bottom-search-bar.tsx')
   ],

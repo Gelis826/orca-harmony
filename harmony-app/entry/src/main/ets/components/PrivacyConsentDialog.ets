@@ -62,6 +62,12 @@ export struct PrivacyConsentDialog {
     return this.isLight() ? '#F5F6F8' : '#262629';
   }
 
+  private setActiveDocAnimated(nextDoc: string): void {
+    this.getUIContext().animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
+      this.activeDoc = nextDoc;
+    });
+  }
+
   private getActiveDoc(): LegalDocumentData {
     const kind: LegalDocumentKind =
       this.activeDoc === 'terms'
@@ -89,7 +95,7 @@ export struct PrivacyConsentDialog {
               .fontColor(this.accentColor())
               .padding({ right: 10, top: 4, bottom: 4 })
               .onClick(() => {
-                this.activeDoc = '';
+                this.setActiveDocAnimated('');
               })
           }
 
@@ -195,7 +201,7 @@ export struct PrivacyConsentDialog {
                   .fontWeight(FontWeight.Medium)
                   .decoration({ type: TextDecorationType.Underline, color: this.accentColor() })
                   .onClick(() => {
-                    this.activeDoc = 'privacy';
+                    this.setActiveDocAnimated('privacy');
                   })
                 Span(this.isEn() ? ', ' : '、')
                   .fontColor(this.mutedText())
@@ -204,7 +210,7 @@ export struct PrivacyConsentDialog {
                   .fontWeight(FontWeight.Medium)
                   .decoration({ type: TextDecorationType.Underline, color: this.accentColor() })
                   .onClick(() => {
-                    this.activeDoc = 'terms';
+                    this.setActiveDocAnimated('terms');
                   })
                 Span(this.isEn() ? ', and may review ' : '，并可随时查阅')
                   .fontColor(this.mutedText())
@@ -213,7 +219,7 @@ export struct PrivacyConsentDialog {
                   .fontWeight(FontWeight.Medium)
                   .decoration({ type: TextDecorationType.Underline, color: this.accentColor() })
                   .onClick(() => {
-                    this.activeDoc = 'licenses';
+                    this.setActiveDocAnimated('licenses');
                   })
                 Span(this.isEn() ? '.' : '。')
                   .fontColor(this.mutedText())

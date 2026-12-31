@@ -1,13 +1,30 @@
-import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
+import { getNativeHarmonyBridge, invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 
 export type ClipboardImage = {
   data: string
   size: { width: number; height: number }
 }
 
+function triggerCopySuccessHaptic(): void {
+  const bridge = getNativeHarmonyBridge()
+  if (!bridge) {
+    return
+  }
+  setTimeout(() => {
+    try {
+      bridge.hapticsTrigger('lightImpact')
+    } catch {
+      // Best-effort copy confirmation haptic
+    }
+  }, 0)
+}
+
 export async function setStringAsync(text: string): Promise<boolean> {
   if (isRunningInHarmonyOS()) {
     const res = await invokeHarmonyAsync('clipboard.writeText', { text })
+    if (res.ok) {
+      triggerCopySuccessHaptic()
+    }
     return res.ok
   }
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {

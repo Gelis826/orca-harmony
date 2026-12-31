@@ -11,6 +11,7 @@ import type {
 import type { NavBar as UpstreamNavBar } from '../../../orca-upstream/mobile/src/components/nav-bar/NavBar'
 import type { BottomSearchBar as UpstreamBottomSearchBar } from '@orca-upstream-bottom-search-bar'
 import type { MobileHomeTabHeader as UpstreamMobileHomeTabHeader } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabHeader'
+import type * as UpstreamGlassSurface from '../../../orca-upstream/mobile/src/components/glass/glass-surface'
 
 // Local HarmonyOS shims replacing upstream UI components
 import type HarmonyAboutScreen from '../shims/harmony-about-screen'
@@ -28,6 +29,7 @@ import type { BottomSearchBar as HarmonyBottomSearchBar } from '../shims/harmony
 import type { NavBar as HarmonyNavBar } from '../shims/harmony-nav-bar'
 import type { MobileHomeTabHeader as HarmonyMobileHomeTabHeader } from '../shims/harmony-mobile-home-tab-header'
 import type HarmonyMobileOnboardingRoute from '../shims/harmony-mobile-onboarding-route'
+import type * as HarmonyGlassSurface from '../shims/harmony-glass-surface'
 
 /**
  * Compile-time-only contract check ensuring every HarmonyOS UI component shim accepts all
@@ -123,4 +125,15 @@ export type _MobileOnboardingRouteContract = AssertTrue<
     UpstreamMobileOnboardingRouteProps,
     ComponentProps<typeof HarmonyMobileOnboardingRoute>
   >
+>
+export type _GlassSurfaceContract = AssertTrue<
+  [typeof UpstreamGlassSurface] extends [typeof HarmonyGlassSurface]
+    ? [typeof HarmonyGlassSurface] extends [typeof UpstreamGlassSurface]
+      ? true
+      : {
+          readonly __ERROR__: 'HarmonyOS glass-surface shim exposes incompatible signature'
+        }
+    : {
+        readonly __ERROR__: 'HarmonyOS glass-surface shim is missing upstream export(s)'
+      }
 >
