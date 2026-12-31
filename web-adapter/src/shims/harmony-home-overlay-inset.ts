@@ -27,12 +27,13 @@ export function resolveHomeTabBarRenderMode(opts: {
   hasNativeBridge: boolean
   isHostBar: boolean
   insideModal: boolean
+  rail?: boolean
 }): HomeTabBarRenderMode {
-  if (opts.hasNativeBridge && opts.isHostBar && !opts.insideModal) {
-    return 'native-host'
-  }
   if (opts.hasNativeBridge && opts.insideModal) {
     return 'harmony-modal-spacer'
+  }
+  if (opts.hasNativeBridge && opts.isHostBar && !opts.rail) {
+    return 'native-host'
   }
   return 'web-fallback'
 }

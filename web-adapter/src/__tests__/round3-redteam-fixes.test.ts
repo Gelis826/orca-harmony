@@ -303,6 +303,16 @@ describe('Round 3 Red-Team Fixes (R3-C1, R3-H1..H5, R3-M1..M4, R3-L1..L3)', () =
         resolveHomeTabBarRenderMode({ hasNativeBridge: true, isHostBar: false, insideModal: true })
       ).toBe('harmony-modal-spacer')
 
+      // Side rail on tablet/2in1 -> stays on Web/upstream rail layout
+      expect(
+        resolveHomeTabBarRenderMode({
+          hasNativeBridge: true,
+          isHostBar: true,
+          insideModal: false,
+          rail: true
+        })
+      ).toBe('web-fallback')
+
       // Non-Harmony browser preview -> standard Web fallback tab bar
       expect(
         resolveHomeTabBarRenderMode({ hasNativeBridge: false, isHostBar: true, insideModal: false })

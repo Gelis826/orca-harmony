@@ -47,6 +47,7 @@ import {
   subscribeVisibleHarmonyModalCount
 } from './harmony-home-overlay-inset'
 import { InsideHarmonyModalContext } from './harmony-modal'
+import { useRouteShown } from './harmony-route-shown'
 
 export { HOME_RAIL_MIN_HEIGHT, homeTabBarHeight, useHomeTabLabels, type HomeTabBadges }
 
@@ -151,11 +152,28 @@ function HarmonyModalTabBarSpacer({ bottomInset }: { bottomInset: number }) {
 export function MobileHomeTabBar(props: MobileHomeTabBarProps) {
   const hostCtx = useContext(NativeTabBarHostContext)
   const insideModal = useContext(InsideHarmonyModalContext)
+  const routeShown = useRouteShown()
+  const keyboardUp = useSoftKeyboard().visible
   const nativeBridge = getNativeHarmonyBridge()
+  // Upstream 0.0.89+ removed `HomeTabBarUnderKeyboard` from MobileHomeScreen/MobileHomeNavigation.
+  // Any non-modal, non-rail Home tab bar mounted under the native bridge IS the primary host bar.
+  const effectiveIsHostBar = hostCtx.isHostBar || (!insideModal && !props.rail)
+  const effectiveHostCtx = useMemo<NativeTabBarHostState>(
+    () =>
+      hostCtx.isHostBar
+        ? hostCtx
+        : {
+            isHostBar: effectiveIsHostBar,
+            focused: routeShown,
+            keyboardUp
+          },
+    [hostCtx, effectiveIsHostBar, routeShown, keyboardUp]
+  )
   const mode = resolveHomeTabBarRenderMode({
     hasNativeBridge: Boolean(nativeBridge),
-    isHostBar: hostCtx.isHostBar,
-    insideModal
+    isHostBar: effectiveHostCtx.isHostBar,
+    insideModal,
+    rail: props.rail
   })
 
   if (mode === 'harmony-modal-spacer') {
@@ -165,9 +183,9 @@ export function MobileHomeTabBar(props: MobileHomeTabBarProps) {
   return (
     <MobileHomeTabBarImpl
       {...props}
-      hostCtx={hostCtx}
+      hostCtx={effectiveHostCtx}
       nativeBridge={nativeBridge}
-      isPrimaryHostBar={hostCtx.isHostBar && !insideModal}
+      isPrimaryHostBar={effectiveHostCtx.isHostBar && !insideModal && !props.rail}
       useNativeImmersiveBar={mode === 'native-host'}
     />
   )

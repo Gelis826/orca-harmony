@@ -1,4 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   DividerMode,
   hdsMaterial,
@@ -6,6 +7,9 @@ import {
   HdsTabsController
 } from '@kit.UIDesignKit';
 import { BottomTabItemPayload } from '../bridge/BridgeTypes';
+
+const DOMAIN = 0x0000;
+const TAG = 'OrcaHarmony';
 
 function resolveTabIcon(id: string, selected: boolean): Resource {
   if (id === 'feed') {
@@ -101,9 +105,20 @@ export struct ImmersiveTabBar {
   @State currentIndex: number = 0;
 
   aboutToAppear(): void {
+    const hdsAvailable = isHdsTabsAvailable();
     const materialType = resolveSupportedMaterialType();
     this.resolvedMaterialType = materialType;
-    this.useNativeHdsImmersive = isHdsTabsAvailable() && materialType >= 0;
+    this.useNativeHdsImmersive = hdsAvailable && materialType >= 0;
+    hilog.info(
+      DOMAIN,
+      TAG,
+      'ImmersiveTabBar mode=%{public}s hdsAvailable=%{public}s api=%{public}d materialType=%{public}d tabCount=%{public}d',
+      this.useNativeHdsImmersive ? 'hds-immersive' : 'fallback',
+      String(hdsAvailable),
+      deviceInfo.sdkApiVersion,
+      materialType,
+      this.tabs.length
+    );
     this.syncIndexFromTabs();
   }
 
