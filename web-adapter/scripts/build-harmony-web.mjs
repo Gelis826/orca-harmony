@@ -610,10 +610,6 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-generation-store-file-system.ts')
   ],
   [
-    'src/new-workspace/NewWorkspaceOverlay',
-    resolve(adapterDir, 'src/shims/harmony-new-workspace-overlay.tsx')
-  ],
-  [
     'src/layout/side-safe-area',
     resolve(adapterDir, 'src/shims/harmony-side-safe-area.tsx')
   ],
