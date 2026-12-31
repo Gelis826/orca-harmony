@@ -1061,7 +1061,8 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         loader: 'js'
       }))
 
-      // 6. Suppress expo-router dev sitemap & pass through HarmonySafeAreaWrapper insets
+      // 6. Suppress expo-router dev sitemap, pass through HarmonySafeAreaWrapper insets,
+      //    and replace NativeStackView with ultra-light single-layer WAAPI transitions (S1).
       build.onResolve({ filter: /^\.\/views\/Sitemap$/ }, (args) => {
         if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
           return { path: resolve(mobileDir, 'web-entry/expo-router-sitemap.ts') }
@@ -1071,6 +1072,12 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
       build.onResolve({ filter: /^\.\/SafeAreaProvider$/ }, (args) => {
         if (/[\\/]expo-router[\\/]build[\\/]/.test(args.importer)) {
           return { path: resolve(adapterDir, 'src/shims/harmony-expo-safe-area-provider.tsx') }
+        }
+        return undefined
+      })
+      build.onResolve({ filter: /^\.\.?\/views\/NativeStackView$/ }, (args) => {
+        if (/[\\/]expo-router[\\/]build[\\/]react-navigation[\\/]native-stack[\\/]/.test(args.importer)) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-native-stack-view.tsx') }
         }
         return undefined
       })
@@ -1582,6 +1589,7 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-nav-bar.tsx',
     'web-adapter/src/shims/harmony-mobile-home-tab-header.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
+    'web-adapter/src/shims/harmony-native-stack-view.tsx',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
     'web-adapter/src/shims/harmony-generation-store-file-system.ts'
@@ -1611,7 +1619,8 @@ function assertCoreShimInjection(metafile) {
     'react-native-web/dist/exports/AccessibilityInfo/index.js',
     'react-native-web/dist/exports/Keyboard/index.js',
     'react-native-web/dist/exports/Share/index.js',
-    'react-native-web/dist/exports/RefreshControl/index.js'
+    'react-native-web/dist/exports/RefreshControl/index.js',
+    'expo-router/build/react-navigation/native-stack/views/NativeStackView.js'
   ]
   for (const suffix of forbiddenLeaks) {
     const leaked = allInputKeys.filter((k) => k.endsWith(suffix))

@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -410,21 +411,104 @@ function MobileHomeTabBarImpl(
 
 export const InHomeTabPaneContext = createContext<boolean>(false)
 
+export const HOME_TAB_PANE_FADE_MS = 100
+export const HOME_TAB_PANE_FROM_OPACITY = 0.72
+export const HOME_TAB_PANE_EASING = 'ease-out'
+
 export function HomeTabPane(props: {
   visible: boolean
   spinnerActive: boolean
   secondTaps: ComponentProps<typeof UpstreamHomeTabPane>['secondTaps']
   children: ReactNode
 }) {
+  const paneRef = useRef<HTMLDivElement | null>(null)
+  const wasVisibleRef = useRef<boolean>(props.visible)
+  const animRef = useRef<Animation | null>(null)
+
+  useLayoutEffect(() => {
+    const wasVisible = wasVisibleRef.current
+    wasVisibleRef.current = props.visible
+    const el = paneRef.current
+
+    const clearStyles = () => {
+      if (el) {
+        el.style.removeProperty('will-change')
+        el.style.removeProperty('opacity')
+      }
+    }
+
+    if (!props.visible) {
+      if (animRef.current) {
+        animRef.current.onfinish = null
+        animRef.current.oncancel = null
+        animRef.current.cancel()
+        animRef.current = null
+      }
+      clearStyles()
+      return
+    }
+    // Skip cold-start initial mount (visible starts true) and no-op re-renders.
+    if (wasVisible || !el || typeof el.animate !== 'function') {
+      return
+    }
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return
+      }
+    } catch {
+      // Ignore matchMedia errors on restricted runtimes
+    }
+    if (animRef.current) {
+      animRef.current.onfinish = null
+      animRef.current.oncancel = null
+      animRef.current.cancel()
+      animRef.current = null
+    }
+    // Ultra-light S4: pure opacity fade only (zero translate3d / zero transform).
+    el.style.willChange = 'opacity'
+    const anim = el.animate(
+      [{ opacity: HOME_TAB_PANE_FROM_OPACITY }, { opacity: 1 }],
+      {
+        duration: HOME_TAB_PANE_FADE_MS,
+        easing: HOME_TAB_PANE_EASING,
+        fill: 'none'
+      }
+    )
+    animRef.current = anim
+    const clear = () => {
+      if (animRef.current === anim) {
+        animRef.current = null
+      }
+      clearStyles()
+    }
+    anim.onfinish = clear
+    anim.oncancel = clear
+    return () => {
+      anim.onfinish = null
+      anim.oncancel = null
+      anim.cancel()
+      if (animRef.current === anim) {
+        animRef.current = null
+      }
+      clearStyles()
+    }
+  }, [props.visible])
+
   return (
     <InHomeTabPaneContext.Provider value={true}>
-      <UpstreamHomeTabPane
-        visible={props.visible}
-        spinnerActive={props.spinnerActive}
-        secondTaps={props.secondTaps}
-      >
-        {props.children}
-      </UpstreamHomeTabPane>
+      <View ref={paneRef as never} style={props.visible ? styles.paneFill : styles.hidden}>
+        <UpstreamHomeTabPane
+          visible={props.visible}
+          spinnerActive={props.spinnerActive}
+          secondTaps={props.secondTaps}
+        >
+          {props.children}
+        </UpstreamHomeTabPane>
+      </View>
     </InHomeTabPaneContext.Provider>
   )
 }
@@ -447,5 +531,6 @@ export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: Rea
 }
 
 const styles = StyleSheet.create({
+  paneFill: { flex: 1 },
   hidden: { display: 'none' }
 })
