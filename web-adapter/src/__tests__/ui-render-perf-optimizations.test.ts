@@ -135,7 +135,7 @@ describe('P0/P1 UI & Rendering Performance Optimizations', () => {
       const pulling = computeRefreshIndicatorVisualState(24, false, false)
       expect(pulling.visible).toBe(true)
       expect(pulling.opacity).toBe(1)
-      expect(pulling.translateY).toBeCloseTo(Math.min(52, 24 * 0.8) - 14, 4)
+      expect(pulling.translateY).toBe(Math.min(52, Math.round(24 * 0.8)) - 14)
 
       const armed = computeRefreshIndicatorVisualState(PULL_TRIGGER_PX, true, false)
       expect(armed.visible).toBe(true)

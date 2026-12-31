@@ -19,9 +19,6 @@ export interface HarmonyRefreshControlProps extends ViewProps {
 export const PULL_DEADZONE_PX = 6
 export const PULL_TRIGGER_PX = 56
 export const MAX_PULL_PX = 84
-const PULL_RESISTANCE_PX = 110
-const DISMISS_DURATION_MS = 200
-const DISMISS_FALLBACK_MS = 260
 const INDICATOR_SIZE = 36
 const INDICATOR_TEST_ID = 'orca-refresh-indicator'
 const GHOST_CLICK_GUARD_MS = 450
@@ -376,8 +373,7 @@ export function createPullRefreshGestureController(
       return
     }
 
-    const eff = Math.max(0, dy - PULL_DEADZONE_PX)
-    const damped = MAX_PULL_PX * (1 - Math.exp(-eff / PULL_RESISTANCE_PX))
+    const damped = Math.min(MAX_PULL_PX, Math.round((dy - PULL_DEADZONE_PX) * 0.45))
     currentPull = damped
     const nowArmed = damped >= PULL_TRIGGER_PX
     callbacks.onPullChange(damped, nowArmed)
@@ -518,7 +514,7 @@ export function computeRefreshIndicatorVisualState(
   const visible = refreshing || pullPx > 2
   const translateY = refreshing
     ? 14
-    : Math.min(52, pullPx * 0.8) - 14
+    : Math.min(52, Math.round(pullPx * 0.8)) - 14
   const opacity = refreshing ? 1 : Math.min(1, pullPx / 24)
   const scale = refreshing
     ? 1
@@ -582,7 +578,7 @@ function applyIndicatorDomStyles(
     return
   }
   el.style.opacity = String(visual.opacity)
-  el.style.transform = `translate3d(0, ${visual.translateY}px, 0) scale(${visual.scale})`
+  el.style.transform = `translateY(${visual.translateY}px) scale(${visual.scale})`
   el.setAttribute('data-armed', armed ? 'true' : 'false')
 }
 
@@ -606,9 +602,6 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   const indicatorRef = useRef<HTMLDivElement | null>(null)
   const cancelActivePullRef = useRef<(() => void) | null>(null)
   const syncTouchMoveBinderRef = useRef<(() => void) | null>(null)
-  const dismissAnimRef = useRef<Animation | null>(null)
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = useRef<boolean>(true)
   const visualStateRef = useRef<{ pullPx: number; armed: boolean }>({ pullPx: 0, armed: false })
   const overlayActiveRef = useRef<boolean>(refreshing)
   // Only flips on discrete hidden <-> visible transitions (0 re-renders during drag frames).
@@ -623,74 +616,8 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   const showIndicator = refreshing || overlayActive
   overlayActiveRef.current = overlayActive
 
-  const cancelDismissAnimation = () => {
-    if (dismissTimerRef.current !== null) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = null
-    }
-    if (dismissAnimRef.current) {
-      try {
-        dismissAnimRef.current.cancel()
-      } catch {
-        // Ignore already-settled animations
-      }
-      dismissAnimRef.current = null
-    }
-  }
-
-  const dismissIndicatorWithAnimation = () => {
-    if (!overlayActiveRef.current) {
-      return
-    }
-    const el = indicatorRef.current
-    if (!el || typeof el.animate !== 'function') {
-      cancelDismissAnimation()
-      overlayActiveRef.current = false
-      if (mountedRef.current) {
-        setOverlayActive(false)
-      }
-      return
-    }
-    if (dismissAnimRef.current) {
-      return
-    }
-    const fromOpacity = el.style.opacity || '1'
-    const fromTransform = el.style.transform || 'translate3d(0, 14px, 0) scale(1)'
-    const finish = () => {
-      cancelDismissAnimation()
-      overlayActiveRef.current = false
-      if (mountedRef.current) {
-        setOverlayActive(false)
-      }
-    }
-    try {
-      const anim = el.animate(
-        [
-          { opacity: fromOpacity, transform: fromTransform },
-          { opacity: '0', transform: 'translate3d(0, -14px, 0) scale(0.84)' }
-        ],
-        {
-          duration: DISMISS_DURATION_MS,
-          easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-          fill: 'forwards'
-        }
-      )
-      dismissAnimRef.current = anim
-      anim.onfinish = finish
-      dismissTimerRef.current = setTimeout(finish, DISMISS_FALLBACK_MS)
-    } catch {
-      finish()
-    }
-  }
-
   useLayoutEffect(() => {
     if (!showIndicator) {
-      return
-    }
-    if (refreshing) {
-      cancelDismissAnimation()
-    }
-    if (dismissAnimRef.current) {
       return
     }
     const { pullPx, armed } = visualStateRef.current
@@ -708,21 +635,12 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
   useEffect(() => {
     cancelActivePullRef.current?.()
     visualStateRef.current = { pullPx: 0, armed: false }
-    if (refreshing) {
-      cancelDismissAnimation()
-    } else if (overlayActiveRef.current) {
-      dismissIndicatorWithAnimation()
+    if (!refreshing && overlayActiveRef.current) {
+      overlayActiveRef.current = false
+      setOverlayActive(false)
     }
     syncTouchMoveBinderRef.current?.()
   }, [refreshing, enabled])
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      cancelDismissAnimation()
-    }
-  }, [])
 
   useEffect(() => {
     const node = wrapperRef.current
@@ -794,18 +712,13 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
         nextArmed,
         latestRef.current.refreshing
       )
-      if (!visual.visible) {
-        if (overlayActiveRef.current) {
-          dismissIndicatorWithAnimation()
-        }
-        return
+      if (visual.visible !== overlayActiveRef.current) {
+        overlayActiveRef.current = visual.visible
+        setOverlayActive(visual.visible)
       }
-      cancelDismissAnimation()
-      if (!overlayActiveRef.current) {
-        overlayActiveRef.current = true
-        setOverlayActive(true)
+      if (visual.visible) {
+        applyIndicatorDomStyles(indicatorRef.current, visual, nextArmed)
       }
-      applyIndicatorDomStyles(indicatorRef.current, visual, nextArmed)
     }
 
     const controller = createPullRefreshGestureController(
