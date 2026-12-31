@@ -501,6 +501,12 @@ describe('P1-1: HarmonyOS react-native Linking shim', () => {
     })
 
     expect(await Linking.canOpenURL('https://orca.dev')).toBe(true)
+    expect(await Linking.canOpenURL('mailto:test@example.com')).toBe(true)
+    expect(await Linking.canOpenURL('orca://pair?code=ABC')).toBe(true)
+    expect(await Linking.canOpenURL('javascript:alert(1)')).toBe(false)
+    expect(await Linking.canOpenURL('file:///etc/passwd')).toBe(false)
+    await expect(Linking.openURL('javascript:alert(1)')).rejects.toThrow()
+    await expect(Linking.openURL('file:///etc/passwd')).rejects.toThrow()
     expect(await Linking.openURL('https://orca.dev/docs')).toBe(true)
     await Linking.openSettings()
 

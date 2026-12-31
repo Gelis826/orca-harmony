@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native'
 import { ORCEA_BRAND } from '../brand/harmony-brand-config'
-import { openExternalLink } from './harmony-external-link'
+import { openExternalLink } from '../../../orca-upstream/mobile/src/platform/external-links/external-link'
 import { leaveHostRoute } from '@orca-upstream-host-route-exit'
 import { useRouteHandoff } from '@orca-upstream-route-handoff'
 import { radii, spacing, typography } from '../../../orca-upstream/mobile/src/theme/mobile-theme'
@@ -11,12 +11,11 @@ import {
 import type { Translate } from '../../../orca-upstream/mobile/src/i18n/mobile-i18n'
 import { useMobileTranslation } from '../../../orca-upstream/mobile/src/i18n/use-mobile-translation'
 import { HostUpdateNotice } from '@orca-upstream-host-update-notice'
+import type { BlockedVerdict } from '@orca-upstream-protocol-block-screen'
+
+export type { BlockedVerdict }
 
 export const ORCEA_RELEASES_URL = ORCEA_BRAND.releasesUrl
-
-export type BlockedVerdict =
-  | { readonly kind: 'blocked'; readonly reason: 'mobile-too-old' | 'bundle-shell-too-old' | 'page-route-grant-missing' | 'desktop-too-old' | 'bundle-unavailable' | 'page-route-unlisted' | 'bundle-swap-deferred' }
-  | { readonly kind: 'blocked'; readonly reason: 'bundle-incompatible'; readonly side?: 'desktop' | 'mobile' }
 
 type Props = {
   verdict: BlockedVerdict

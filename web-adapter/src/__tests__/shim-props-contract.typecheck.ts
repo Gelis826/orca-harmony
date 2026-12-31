@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType } from 'react'
+import type { ComponentProps } from 'react'
 
 // Direct upstream React UI component imports (zero transitive Node/desktop type errors)
 import type UpstreamAboutScreen from '../../../orca-upstream/mobile/src/settings/about-screen'
@@ -10,6 +10,7 @@ import type {
   HomeTabBarUnderKeyboard as UpstreamHomeTabBarUnderKeyboard
 } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabBar'
 import type { NavBar as UpstreamNavBar } from '../../../orca-upstream/mobile/src/components/nav-bar/NavBar'
+import type { BottomSearchBar as UpstreamBottomSearchBar } from '@orca-upstream-bottom-search-bar'
 import type { MobileHomeTabHeader as UpstreamMobileHomeTabHeader } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabHeader'
 
 // Local HarmonyOS shims replacing upstream UI components
@@ -54,45 +55,12 @@ type AssertShimCoversUpstream<UpstreamProps, ShimProps> =
         readonly missing: MissingKeys<UpstreamProps, ShimProps>
       }
 
-// Mirrored contracts for the 3 upstream files whose transitive imports pull desktop-only
+// Mirrored contracts for upstream files whose transitive imports pull desktop-only
 // NodeJS/@xterm/smol-toml types not installed in standalone `orca-upstream/mobile/node_modules`.
 // Re-check against upstream whenever `sync-upstream.mjs --check-drift` flags these files:
 //   - orca-upstream/mobile/src/components/host-connection/ProtocolBlockScreen.tsx:20-29
-//   - orca-upstream/mobile/src/components/nav-bar/BottomSearchBar.tsx:62-97
 //   - orca-upstream/mobile/app/mobile-onboarding.tsx:1-30
 type UpstreamProtocolBlockScreenProps = { verdict: HarmonyBlockedVerdict }
-type UpstreamBottomSearchBarButton = {
-  icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
-  accessibilityLabel: string
-  onPress: () => void
-  onLongPress?: () => void
-  accessibilityHint?: string
-  disabled?: boolean
-  badge?: number
-  plain?: boolean
-}
-type UpstreamBottomSearchBarProps = {
-  value: string
-  onChangeText: (text: string) => void
-  placeholder: string
-  bottomInset: number
-  aboveNavigationBar?: boolean
-  leading?: UpstreamBottomSearchBarButton
-  leadingWithSearch?: boolean
-  primary?: UpstreamBottomSearchBarButton
-  onCoveredHeightChange?: (height: number) => void
-  onSubmitEditing?: () => void
-  onFocus?: () => void
-  onBlur?: () => void
-  onClear?: () => void
-  hasSearch?: boolean
-  editable?: boolean
-  accessibilityLabel?: string
-  inSheet?: boolean
-  grouped?: boolean
-  hidden?: boolean
-  prominent?: boolean
-}
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 type UpstreamMobileOnboardingRouteProps = {}
 
@@ -154,7 +122,7 @@ export type _ProtocolBlockScreenContract = AssertTrue<
 >
 export type _BottomSearchBarContract = AssertTrue<
   AssertShimCoversUpstream<
-    UpstreamBottomSearchBarProps,
+    ComponentProps<typeof UpstreamBottomSearchBar>,
     ComponentProps<typeof HarmonyBottomSearchBar>
   >
 >

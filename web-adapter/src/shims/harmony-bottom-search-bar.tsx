@@ -1,4 +1,4 @@
-import { useContext } from 'react'
+import { useContext, type ComponentProps } from 'react'
 import {
   BOTTOM_SEARCH_BAR_FADE,
   bottomSearchBarHeight,
@@ -8,10 +8,7 @@ import { InHomeTabPaneContext } from './harmony-mobile-home-tab-bar'
 
 export { BOTTOM_SEARCH_BAR_FADE, bottomSearchBarHeight }
 
-type BottomSearchBarPrimary = {
-  plain?: boolean
-  [key: string]: unknown
-}
+type BottomSearchBarProps = ComponentProps<typeof UpstreamBottomSearchBar>
 
 /**
  * Inside HarmonyOS Home tabs (which sit on `colors.groupedPage` above the floating liquid-glass
@@ -20,14 +17,7 @@ type BottomSearchBarPrimary = {
  * Also normalize the primary `+` button to `plain: true` when `prominent` is injected so
  * light-mode white inner rim shadows never draw an awkward ring inside a solid dark circle.
  */
-export function BottomSearchBar(
-  props: Record<string, unknown> & {
-    inSheet?: boolean
-    grouped?: boolean
-    prominent?: boolean
-    primary?: BottomSearchBarPrimary
-  }
-) {
+export function BottomSearchBar(props: BottomSearchBarProps) {
   const inHomeTab = useContext(InHomeTabPaneContext)
   if (inHomeTab && !props.inSheet) {
     const primary = props.primary ? { ...props.primary, plain: true } : props.primary

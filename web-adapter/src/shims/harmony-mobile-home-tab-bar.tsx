@@ -7,24 +7,19 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { AgentSpinnerActiveContext } from '../../../orca-upstream/mobile/src/agents/presentation/agent-spinner-visibility'
-import { pressFeedbackStyle } from '../../../orca-upstream/mobile/src/components/controls/press-feedback'
-import { CountBadge } from '../../../orca-upstream/mobile/src/components/feedback/CountBadge'
+import {
+  HOME_RAIL_MIN_HEIGHT,
+  HomeTabPane as UpstreamHomeTabPane,
+  MobileHomeTabBar as UpstreamMobileHomeTabBar,
+  useHomeTabLabels,
+  type HomeTabBadges
+} from '@orca-upstream-mobile-home-tab-bar'
 import { useMobileTranslation } from '../../../orca-upstream/mobile/src/i18n/use-mobile-translation'
 import { useSoftKeyboard } from './harmony-keyboard-occlusion'
-import { spacing, type } from '../../../orca-upstream/mobile/src/theme/mobile-theme'
-import { themedStyleSheet, useThemedStyles } from '../../../orca-upstream/mobile/src/theme/themed-styles'
-import {
-  useMobileColorScheme,
-  useMobileColors
-} from '../../../orca-upstream/mobile/src/theme/use-mobile-color-scheme'
-import {
-  HOME_TAB_ICONS,
-  MoreIcon,
-  type HomeTabIconProps
-} from '../../../orca-upstream/mobile/src/home/tabs/home-tab-icons'
+import { spacing } from '../../../orca-upstream/mobile/src/theme/mobile-theme'
+import { useMobileColorScheme } from '../../../orca-upstream/mobile/src/theme/use-mobile-color-scheme'
 import {
   HOME_BAR_SLOTS,
   type HomeDestinationId
@@ -51,6 +46,8 @@ import {
 } from './harmony-home-overlay-inset'
 import { InsideHarmonyModalContext } from './harmony-modal'
 
+export { HOME_RAIL_MIN_HEIGHT, useHomeTabLabels, type HomeTabBadges }
+
 export {
   __resetHomeOverlayInsetForTests,
   getHomeFullBleedBottom,
@@ -62,13 +59,7 @@ export {
   subscribeHomeOverlayNeedsBottomInset
 } from './harmony-home-overlay-inset'
 
-const HOME_RAIL_TAB_HEIGHT = 56
-/** Five tabs with the gaps between them; a shorter strip keeps the bar at the bottom. */
-export const HOME_RAIL_MIN_HEIGHT = 5 * HOME_RAIL_TAB_HEIGHT + 4 * spacing.sm
-
 export const HOME_TAB_BAR_HEIGHT = 76
-
-export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
 
 let pendingHomeTabSelection: HomeBarItemId | null = null
 let activeHomeTabSelector: ((id: HomeBarItemId) => void) | null = null
@@ -117,21 +108,6 @@ function useBlockingHarmonyModal(enabled: boolean): boolean {
   return enabled && blocked
 }
 
-export function useHomeTabLabels(): Record<HomeBarItemId, string> {
-  const t = useMobileTranslation()
-  return {
-    feed: t('home.tabs.feed', 'Feed'),
-    bots: t('home.tabs.bots', 'Bots'),
-    agents: t('home.tabs.sessions', 'Threads'),
-    workspaces: t('homeSessions.segments.workspaces', 'Workspaces'),
-    usage: t('home.tabs.usage', 'Usage'),
-    activity: t('home.tabs.activity', 'Activity'),
-    automations: t('home.tabs.automations', 'Automations'),
-    tasks: t('home.sections.tasks', 'Tasks'),
-    artifacts: t('home.more.artifacts', 'Artifacts')
-  }
-}
-
 type MobileHomeTabBarProps = {
   order: readonly HomeDestinationId[]
   active: HomeTabId
@@ -168,7 +144,7 @@ function HarmonyModalTabBarSpacer({ bottomInset }: { bottomInset: number }) {
  *   and renders only a transparent clearance spacer.
  * - `HomeMoreSheet`'s embedded `PreviewTabBar` inside `<Modal>` on HarmonyOS: renders a clean
  *   gesture-bar safe-area spacer instead of leaking the raw flat Web tab bar.
- * - Non-Harmony browser preview: renders the standard Web fallback tab bar.
+ * - Non-Harmony browser preview: delegates directly to upstream `MobileHomeTabBar`.
  */
 export function MobileHomeTabBar(props: MobileHomeTabBarProps) {
   const hostCtx = useContext(NativeTabBarHostContext)
@@ -205,7 +181,6 @@ function MobileHomeTabBarImpl(
 ) {
   const { hostCtx, nativeBridge, isPrimaryHostBar, useNativeImmersiveBar } = props
   const t = useMobileTranslation()
-  const styles = useThemedStyles(stylesSheet)
   const colorScheme = useMobileColorScheme()
   const labels = useHomeTabLabels()
   // Only subscribe to other visible modals when `moreOpen` is false; tapping "More" already hides
@@ -399,73 +374,16 @@ function MobileHomeTabBarImpl(
   }
 
   return (
-    <View
-      style={
-        props.rail
-          ? styles.rail
-          : [styles.bar, { paddingBottom: Math.max(props.bottomInset, spacing.lg) }]
-      }
-      accessibilityRole="tablist"
-    >
-      {tabs.map((tab) => (
-        <TabButton
-          key={tab}
-          icon={HOME_TAB_ICONS[tab]}
-          label={labels[tab]}
-          selected={tab === props.active && !props.moreOpen}
-          rail={Boolean(props.rail)}
-          badge={props.badges[tab] ?? 0}
-          onPress={() => props.onSelect(tab)}
-        />
-      ))}
-      <TabButton
-        icon={MoreIcon}
-        label={moreLabel}
-        selected={moreSelected}
-        expanded={props.moreOpen}
-        rail={Boolean(props.rail)}
-        badge={moreBadge}
-        onPress={props.onMore}
-      />
-    </View>
-  )
-}
-
-function TabButton(props: {
-  icon: (props: HomeTabIconProps) => React.JSX.Element
-  label: string
-  selected: boolean
-  badge: number
-  onPress: () => void
-  expanded?: boolean
-  rail: boolean
-}) {
-  const colors = useMobileColors()
-  const styles = useThemedStyles(stylesSheet)
-  const Icon = props.icon
-  const tint = props.selected ? colors.accentBlue : colors.textMuted
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityLabel={props.badge > 0 ? `${props.label}, ${props.badge}` : props.label}
-      accessibilityState={{
-        selected: props.selected,
-        ...(props.expanded !== undefined && { expanded: props.expanded })
-      }}
-      onPress={props.onPress}
-      style={({ pressed }) => [
-        props.rail ? styles.railTab : styles.tab,
-        pressFeedbackStyle('button', pressed, { fill: colors.translucentFill, reduceMotion: false })
-      ]}
-    >
-      <View style={styles.icon}>
-        <Icon size={24} color={tint} active={props.selected} />
-        <TabBadge count={props.badge} />
-      </View>
-      <Text style={[styles.label, { color: tint }]} numberOfLines={1}>
-        {props.label}
-      </Text>
-    </Pressable>
+    <UpstreamMobileHomeTabBar
+      order={props.order}
+      active={props.active}
+      bottomInset={props.bottomInset}
+      badges={props.badges}
+      moreOpen={props.moreOpen}
+      onSelect={props.onSelect}
+      onMore={props.onMore}
+      rail={props.rail}
+    />
   )
 }
 
@@ -476,20 +394,16 @@ export function HomeTabPane(props: {
   spinnerActive: boolean
   children: ReactNode
 }) {
-  const styles = useThemedStyles(stylesSheet)
   return (
     <InHomeTabPaneContext.Provider value={true}>
-      <View style={props.visible ? styles.fill : styles.hidden}>
-        <AgentSpinnerActiveContext value={props.spinnerActive}>
-          {props.children}
-        </AgentSpinnerActiveContext>
-      </View>
+      <UpstreamHomeTabPane visible={props.visible} spinnerActive={props.spinnerActive}>
+        {props.children}
+      </UpstreamHomeTabPane>
     </InHomeTabPaneContext.Provider>
   )
 }
 
 export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: ReactNode }) {
-  const styles = useThemedStyles(stylesSheet)
   const keyboardUp = useSoftKeyboard().visible
   const hostValue = useMemo<NativeTabBarHostState>(
     () => ({
@@ -506,51 +420,6 @@ export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: Rea
   )
 }
 
-function TabBadge({ count }: { count: number }) {
-  const styles = useThemedStyles(stylesSheet)
-  const colors = useMobileColors()
-  if (count <= 0) {
-    return null
-  }
-  return (
-    <View style={styles.badgeAnchor} pointerEvents="none">
-      <CountBadge count={count} ringColor={colors.bgBase} />
-    </View>
-  )
-}
-
-const stylesSheet = themedStyleSheet((colors) => ({
-  bar: {
-    flexDirection: 'row',
-    paddingTop: 6,
-    paddingHorizontal: spacing.xs,
-    backgroundColor: colors.bgBase,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    gap: 3,
-    paddingTop: 2
-  },
-  rail: { flex: 1, justifyContent: 'center', gap: spacing.sm },
-  railTab: {
-    height: HOME_RAIL_TAB_HEIGHT,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3
-  },
-  icon: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
-  label: type.tabLabel,
-  badgeAnchor: {
-    position: 'absolute',
-    top: -6,
-    left: 16,
-    right: -36,
-    alignItems: 'flex-start'
-  },
-  fill: { flex: 1 },
+const styles = StyleSheet.create({
   hidden: { display: 'none' }
-}))
+})

@@ -337,9 +337,12 @@ export class SystemBridge {
 
   // ---- External Links & Settings ----
 
+  private static readonly ALLOWED_EXTERNAL_URL_SCHEME_RE: RegExp = /^(https?|mailto|orca):/i;
+
   async openExternalUrl(rawUrl: string): Promise<OpenedPayload> {
     const trimmed = rawUrl.trim();
-    if (trimmed.length === 0) {
+    if (trimmed.length === 0 || !SystemBridge.ALLOWED_EXTERNAL_URL_SCHEME_RE.test(trimmed)) {
+      hilog.warn(DOMAIN, TAG, 'openExternalUrl refused disallowed scheme: %{public}s', trimmed);
       return { opened: false };
     }
     try {

@@ -27,9 +27,62 @@ declare module '@orca-upstream-bottom-search-bar' {
   import type { ComponentType } from 'react'
   export const BOTTOM_SEARCH_BAR_FADE: number
   export function bottomSearchBarHeight(bottomInset: number): number
-  export const BottomSearchBar: ComponentType<
-    Record<string, unknown> & { inSheet?: boolean; grouped?: boolean; prominent?: boolean }
-  >
+  export type BottomSearchBarButton = {
+    icon: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
+    accessibilityLabel: string
+    onPress: () => void
+    onLongPress?: () => void
+    accessibilityHint?: string
+    disabled?: boolean
+    badge?: number
+    plain?: boolean
+  }
+  export type BottomSearchBarProps = {
+    value: string
+    onChangeText: (text: string) => void
+    placeholder: string
+    bottomInset: number
+    aboveNavigationBar?: boolean
+    leading?: BottomSearchBarButton
+    leadingWithSearch?: boolean
+    primary?: BottomSearchBarButton
+    onCoveredHeightChange?: (height: number) => void
+    onSubmitEditing?: () => void
+    onFocus?: () => void
+    onBlur?: () => void
+    onClear?: () => void
+    hasSearch?: boolean
+    editable?: boolean
+    accessibilityLabel?: string
+    inSheet?: boolean
+    grouped?: boolean
+    hidden?: boolean
+    prominent?: boolean
+  }
+  export const BottomSearchBar: ComponentType<BottomSearchBarProps>
+}
+
+// Mirrored type contract for `orca-upstream/mobile/src/components/host-connection/ProtocolBlockScreen.tsx:20-25`
+// because importing the upstream file directly drags desktop-only `NodeJS.Platform` / `node:fs` types
+// into standalone `web-adapter/tsconfig.json`. Re-check on `sync-upstream.mjs --check-drift`.
+declare module '@orca-upstream-protocol-block-screen' {
+  export type BlockedVerdict =
+    | {
+        readonly kind: 'blocked'
+        readonly reason:
+          | 'mobile-too-old'
+          | 'bundle-shell-too-old'
+          | 'page-route-grant-missing'
+          | 'desktop-too-old'
+          | 'bundle-unavailable'
+          | 'page-route-unlisted'
+          | 'bundle-swap-deferred'
+      }
+    | {
+        readonly kind: 'blocked'
+        readonly reason: 'bundle-incompatible'
+        readonly side?: 'desktop' | 'mobile'
+      }
 }
 
 declare module '@orca-upstream-nav-bar' {
@@ -78,6 +131,37 @@ declare module '@orca-upstream-mobile-home-tab-header' {
     tabTitle: MobileHomeTabTitleState
     trailing?: ReactNode
     computer?: unknown
+  }>
+}
+
+declare module '@orca-upstream-mobile-home-tab-bar' {
+  import type { ComponentType, ReactNode } from 'react'
+  import type { HomeDestinationId } from '../../../orca-upstream/mobile/src/home/tabs/home-tab-order'
+  import type {
+    HomeBarItemId,
+    HomeTabId
+  } from '../../../orca-upstream/mobile/src/home/tabs/home-tabs'
+  export const HOME_RAIL_MIN_HEIGHT: number
+  export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
+  export function useHomeTabLabels(): Record<HomeBarItemId, string>
+  export const MobileHomeTabBar: ComponentType<{
+    order: readonly HomeDestinationId[]
+    active: HomeTabId
+    bottomInset: number
+    badges: HomeTabBadges
+    moreOpen: boolean
+    onSelect: (id: HomeBarItemId) => void
+    onMore: () => void
+    rail?: boolean
+  }>
+  export const HomeTabPane: ComponentType<{
+    visible: boolean
+    spinnerActive: boolean
+    children: ReactNode
+  }>
+  export const HomeTabBarUnderKeyboard: ComponentType<{
+    focused: boolean
+    children: ReactNode
   }>
 }
 

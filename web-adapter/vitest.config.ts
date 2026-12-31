@@ -22,7 +22,8 @@ const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
   'src/pairing/mobile-host-device-key-migration',
   'src/host-credentials/reported-device-label-store',
   'src/diagnostics/native-diagnostics-operations',
-  'src/diagnostics/use-troubleshoot-diagnostics'
+  'src/diagnostics/use-troubleshoot-diagnostics',
+  'src/host-credentials/host-device-token-store'
 ])
 
 const HARMONY_TRANSPORT_RN_SHIM = resolve(adapterDir, 'src/shims/harmony-transport-react-native.ts')
@@ -42,7 +43,6 @@ const HARMONY_GEN_STORE_FS_SHIM = resolve(
   adapterDir,
   'src/shims/harmony-generation-store-file-system.ts'
 )
-const HARMONY_DEVICE_TOKEN_SHIM = resolve(adapterDir, 'src/shims/harmony-device-token-store.ts')
 
 function relativeToRoot(root: string, realRoot: string, absPath: string): string | null {
   const rel = relative(root, absPath).replace(/\\/g, '/')
@@ -122,9 +122,6 @@ const harmonyTransportVitestPlugin = {
     }
     if (mStem === 'src/mobile-web-shell/generations/generation-store-file-system') {
       return HARMONY_GEN_STORE_FS_SHIM
-    }
-    if (mStem === 'src/host-credentials/host-device-token-store') {
-      return HARMONY_DEVICE_TOKEN_SHIM
     }
     return null
   }
@@ -210,6 +207,10 @@ export default defineConfig({
       '@orca-upstream-connector-share-contract': resolve(
         upstreamRoot,
         'src/shared/connector-share-contract.ts'
+      ),
+      '@orca-upstream-mobile-home-tab-bar': resolve(
+        mobileDir,
+        'src/home/tabs/MobileHomeTabBar.tsx'
       ),
       '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
       'lucide-react-native': resolve(mobileDir, 'node_modules/lucide-react-native'),

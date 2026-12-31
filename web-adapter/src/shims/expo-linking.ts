@@ -120,20 +120,26 @@ export function useLinkingURL(): string | null {
   return useURL()
 }
 
+export const ALLOWED_EXTERNAL_URL_SCHEME_RE = /^(https?|mailto|orca):/i
+
 export async function canOpenURL(url: string): Promise<boolean> {
-  return Boolean(url && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url))
+  return Boolean(url && ALLOWED_EXTERNAL_URL_SCHEME_RE.test(url.trim()))
 }
 
 export async function openURL(url: string): Promise<boolean> {
   if (!url) {
     throw new Error('Cannot open empty URL')
   }
+  const trimmed = url.trim()
+  if (!ALLOWED_EXTERNAL_URL_SCHEME_RE.test(trimmed)) {
+    throw new Error(`[expo-linking] Refused external URL outside allowed schemes: ${trimmed}`)
+  }
   if (isRunningInHarmonyOS()) {
-    const res = await invokeHarmonyAsync('system.openExternalUrl', { url })
+    const res = await invokeHarmonyAsync('system.openExternalUrl', { url: trimmed })
     return res.opened
   }
   if (typeof window !== 'undefined' && typeof window.open === 'function') {
-    window.open(url, '_blank', 'noopener,noreferrer')
+    window.open(trimmed, '_blank', 'noopener,noreferrer')
     return true
   }
   return false

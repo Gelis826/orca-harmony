@@ -478,6 +478,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/home/MobileHomeAppUpdateCard',
   'src/home/bots/home-shared-agents',
   'src/host-credentials/host-credential-cleanup',
+  'src/host-credentials/host-device-token-store',
   'src/i18n/ui-language-preference',
   'src/layout/side-rail',
   'src/navigation/open-on-app-stack',
@@ -525,6 +526,7 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/platform/accessibility/accessibility-announcer',
   'src/platform/audio-capture/dictation-capture',
   'src/platform/clipboard/clipboard',
+  'src/platform/external-links/external-link',
   'src/platform/haptics/haptics',
   'src/platform/media-picking/media-picker',
   'src/platform/shell-storage/shell-storage',
@@ -574,10 +576,6 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/harmony-route-shown.ts')
   ],
   [
-    'src/platform/external-links/external-link',
-    resolve(adapterDir, 'src/shims/harmony-external-link.ts')
-  ],
-  [
     'src/platform/image-actions/image-actions',
     resolve(adapterDir, 'src/shims/harmony-image-actions.ts')
   ],
@@ -592,10 +590,6 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
   [
     'src/mobile-web-shell/routing/page-owns-host-area',
     resolve(adapterDir, 'src/shims/harmony-page-owns-host-area.ts')
-  ],
-  [
-    'src/host-credentials/host-device-token-store',
-    resolve(adapterDir, 'src/shims/harmony-device-token-store.ts')
   ],
   [
     'src/transport/encryption/mobile-relay-client-platform',
@@ -670,18 +664,6 @@ export const HARMONY_SOURCE_OVERRIDES = new Map([
     resolve(adapterDir, 'src/shims/orca-gzip-utf8-codec.ts')
   ],
   [
-    'modules/orca-crash-capture/src/index',
-    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
-  ],
-  [
-    'modules/orca-play-store-presence/src/index',
-    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
-  ],
-  [
-    'modules/orca-reserved-regions/src/index',
-    resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
-  ],
-  [
     'modules/orca-mobile-web-shell/src/index',
     resolve(adapterDir, 'src/shims/harmony-native-module-stubs.ts')
   ]
@@ -712,6 +694,7 @@ export const HARMONY_TRANSPORT_PLATFORM_MODULES = new Set([
   'src/pairing/mobile-device-key-registration',
   'src/pairing/mobile-host-device-key-migration',
   'src/host-credentials/reported-device-label-store',
+  'src/host-credentials/host-device-token-store',
   'src/query/native-query-persistence'
 ])
 
@@ -1357,6 +1340,10 @@ function createBuildOptions(
       '@orca-upstream-mobile-home-tab-header': resolve(
         mobileDir,
         'src/home/tabs/MobileHomeTabHeader.tsx'
+      ),
+      '@orca-upstream-mobile-home-tab-bar': resolve(
+        mobileDir,
+        'src/home/tabs/MobileHomeTabBar.tsx'
       ),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,
