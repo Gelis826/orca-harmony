@@ -12,6 +12,7 @@
     "isolatedModules": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "paths": {
+      "#shared/*": ["../orca-upstream/src/shared/*"],
       "react": ["../orca-upstream/mobile/node_modules/@types/react/index.d.ts"],
       "react/*": ["../orca-upstream/mobile/node_modules/@types/react/*"],
       "react-native": ["../orca-upstream/mobile/node_modules/react-native/types_generated/index.d.ts"],

@@ -8,7 +8,7 @@ import {
 import { useRouteShown } from './harmony-route-shown'
 
 export type BackClaim = (() => boolean) | null
-export type BackClaimPlacement = 'top' | 'default-pop'
+export type BackClaimPlacement = 'top' | 'default-pop' | 'screen-guard'
 
 type RegisteredClaim = {
   id: number

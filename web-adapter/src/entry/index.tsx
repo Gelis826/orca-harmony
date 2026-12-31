@@ -162,6 +162,8 @@ subscribeHarmonyEvent('keyboardHeightChange', ({ height }) => {
 if (initialState.bridgeVersion !== 'web-fallback') {
   publishShellKeyboardSource({
     read: () => latestKeyboardHeight,
+    motionMs: () => undefined,
+    move: () => undefined,
     subscribe: (listener) => {
       keyboardListeners.add(listener)
       return () => {

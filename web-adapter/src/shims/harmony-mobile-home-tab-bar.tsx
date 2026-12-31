@@ -5,12 +5,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode
 } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   HOME_RAIL_MIN_HEIGHT,
+  homeTabBarHeight,
   HomeTabPane as UpstreamHomeTabPane,
   MobileHomeTabBar as UpstreamMobileHomeTabBar,
   useHomeTabLabels,
@@ -46,7 +48,7 @@ import {
 } from './harmony-home-overlay-inset'
 import { InsideHarmonyModalContext } from './harmony-modal'
 
-export { HOME_RAIL_MIN_HEIGHT, useHomeTabLabels, type HomeTabBadges }
+export { HOME_RAIL_MIN_HEIGHT, homeTabBarHeight, useHomeTabLabels, type HomeTabBadges }
 
 export {
   __resetHomeOverlayInsetForTests,
@@ -191,9 +193,10 @@ function MobileHomeTabBarImpl(
   const tabs: HomeBarItemId[] = ['feed', ...props.order.slice(0, HOME_BAR_SLOTS)]
   const moreLabel = t('home.tabs.more', 'More')
   const moreSelected = props.moreOpen || inMore.some((id) => id === props.active)
-  const badgeInMore = (id: HomeDestinationId) => (inMore.includes(id) ? (props.badges[id] ?? 0) : 0)
-  // Activity counts the same asks as Threads and Bots, so they never add up.
-  const moreBadge = Math.max(badgeInMore('activity'), badgeInMore('agents') + badgeInMore('bots'))
+  const countsInMore = inMore.map((id) => props.badges[id] ?? 0).filter((count) => count > 0)
+  // Threads and Bots both count a bot's chat; Activity counts every ask once, so it stands in for a sum.
+  const askedInMore = countsInMore.length > 1 ? (props.badges.activity ?? 0) : 0
+  const moreBadge = Math.max(0, askedInMore, ...countsInMore)
 
   const [nativeBottomInset, setNativeBottomInset] = useState<number>(() => {
     const initial = getHarmonyInitialState()
@@ -392,11 +395,16 @@ export const InHomeTabPaneContext = createContext<boolean>(false)
 export function HomeTabPane(props: {
   visible: boolean
   spinnerActive: boolean
+  secondTaps: ComponentProps<typeof UpstreamHomeTabPane>['secondTaps']
   children: ReactNode
 }) {
   return (
     <InHomeTabPaneContext.Provider value={true}>
-      <UpstreamHomeTabPane visible={props.visible} spinnerActive={props.spinnerActive}>
+      <UpstreamHomeTabPane
+        visible={props.visible}
+        spinnerActive={props.spinnerActive}
+        secondTaps={props.secondTaps}
+      >
         {props.children}
       </UpstreamHomeTabPane>
     </InHomeTabPaneContext.Provider>

@@ -485,7 +485,6 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/navigation/route-modal',
   'src/navigation/use-app-return',
   'src/navigation/use-app-screen-focus',
-  'src/navigation/use-back-from-edge-only',
   'src/navigation/use-hold-screen',
   'src/notifications/mobile-notifications',
   'src/onboarding/home-onboarding',
@@ -949,8 +948,26 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         }))
       }
 
-      // 3. Intercept relative imports inside orca-upstream to route around Route-A nested-shell `.web.*` files
-      //    and apply HarmonyOS shared/mobile source overrides.
+      // 3. Intercept relative & `#shared/*` imports inside orca-upstream to route around Route-A
+      //    nested-shell `.web.*` files and apply HarmonyOS shared/mobile source overrides.
+      build.onResolve({ filter: /^#shared\// }, (args) => {
+        if (!args.importer) {
+          return undefined
+        }
+        const normImporter = args.importer.replace(/\\/g, '/')
+        if (!normImporter.includes('/orca-upstream/')) {
+          return undefined
+        }
+        const sharedStem = `src/shared/${args.path.slice('#shared/'.length)}`.replace(
+          /(\.web)?\.(tsx?|jsx?)$/,
+          ''
+        )
+        const sharedOverride = HARMONY_UPSTREAM_SHARED_OVERRIDES.get(sharedStem)
+        if (sharedOverride) {
+          return { path: sharedOverride }
+        }
+        return undefined
+      })
       build.onResolve({ filter: /^\./ }, (args) => {
         if (!args.importer || !args.resolveDir) {
           return undefined

@@ -3,19 +3,41 @@ import type { MobileRelayEndpoint } from '../../../orca-upstream/src/shared/remo
 import {
   RELAY_DIRECTOR_RETRY_AFTER_MAX_MS,
   RelayDirectorHttpError,
-  RelayDirectorResolveTimeoutError,
-  RelayResolveTimeoutBudget,
   relayDirectorRetryAfterMs,
   resolveRelayEndpoint as upstreamResolveRelayEndpoint
 } from '../../../orca-upstream/src/shared/remote-runtime/relay/client/relay-director-resolve'
 import { parseRetryAfterHeaderMs } from '../../../orca-upstream/src/shared/network/retry-after-header'
 import { invokeHarmonyAsync, isRunningInHarmonyOS } from '../bridge/harmony-bridge-client'
 
+export class RelayDirectorResolveTimeoutError extends Error {
+  readonly name = 'RelayDirectorResolveTimeoutError'
+
+  constructor(readonly timeoutMs: number) {
+    super(`relay director resolve timed out after ${timeoutMs}ms`)
+  }
+}
+
+// Mirror upstream timeout budget so `instanceof RelayDirectorResolveTimeoutError` stays consistent
+// across HarmonyOS hedged resolves (upstream no longer exports the error class directly).
+export class RelayResolveTimeoutBudget {
+  private widened = false
+
+  get timeoutMs(): number {
+    return this.widened ? 10_000 : 5_000
+  }
+
+  succeeded(): void {
+    this.widened = false
+  }
+
+  failed(error: unknown): void {
+    this.widened ||= error instanceof RelayDirectorResolveTimeoutError
+  }
+}
+
 export {
   RELAY_DIRECTOR_RETRY_AFTER_MAX_MS,
   RelayDirectorHttpError,
-  RelayDirectorResolveTimeoutError,
-  RelayResolveTimeoutBudget,
   relayDirectorRetryAfterMs
 }
 

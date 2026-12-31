@@ -1,11 +1,9 @@
 import {
   receiveBinaryAsBase64 as upstreamReceiveBinaryAsBase64,
-  websocketPayloadToUint8,
-  websocketPayloadToUint8Sync,
   websocketPayloadToUint8SyncOrAsync
 } from '../../../orca-upstream/mobile/src/transport/encryption/websocket-payload-bytes'
 
-export { websocketPayloadToUint8, websocketPayloadToUint8Sync, websocketPayloadToUint8SyncOrAsync }
+export { websocketPayloadToUint8SyncOrAsync }
 
 /**
  * Ensures ArkWeb/Chromium delivers binary WebSocket frames directly as `ArrayBuffer` instead of

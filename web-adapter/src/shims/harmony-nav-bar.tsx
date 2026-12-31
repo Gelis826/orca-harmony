@@ -3,6 +3,8 @@ import { View } from 'react-native'
 import {
   NavBar as UpstreamNavBar,
   NAV_BAR_HEIGHT,
+  navBarDividerOpacity,
+  navBarHeightAt,
   NavBarRefreshLine,
   NavBarSubtitleText,
   NavBarTitleButton,
@@ -16,6 +18,8 @@ import {
 
 export {
   NAV_BAR_HEIGHT,
+  navBarDividerOpacity,
+  navBarHeightAt,
   NavBarRefreshLine,
   NavBarSubtitleText,
   NavBarTitleButton,

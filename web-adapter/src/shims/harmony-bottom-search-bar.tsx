@@ -13,15 +13,12 @@ type BottomSearchBarProps = ComponentProps<typeof UpstreamBottomSearchBar>
 /**
  * Inside HarmonyOS Home tabs (which sit on `colors.groupedPage` above the floating liquid-glass
  * `HdsTabs` capsule), ensure `BottomSearchBar` fades into `groupedPage` instead of solid white
- * `bgBase` and shares Feed's unified floating `prominent` rim treatment.
- * Also normalize the primary `+` button to `plain: true` when `prominent` is injected so
- * light-mode white inner rim shadows never draw an awkward ring inside a solid dark circle.
+ * `bgBase` and shares Feed's unified floating `prominent` treatment.
  */
 export function BottomSearchBar(props: BottomSearchBarProps) {
   const inHomeTab = useContext(InHomeTabPaneContext)
   if (inHomeTab && !props.inSheet) {
-    const primary = props.primary ? { ...props.primary, plain: true } : props.primary
-    return <UpstreamBottomSearchBar {...props} grouped prominent primary={primary} />
+    return <UpstreamBottomSearchBar {...props} grouped prominent />
   }
   return <UpstreamBottomSearchBar {...props} />
 }

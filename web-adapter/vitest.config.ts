@@ -101,6 +101,9 @@ const harmonyTransportVitestPlugin = {
       return null
     }
     const cleanImporter = importer.split('?')[0]!
+    if (source === '#shared/remote-runtime/relay/client/relay-director-resolve') {
+      return HARMONY_RELAY_RESOLVE_SHIM
+    }
     if (!source.startsWith('.')) {
       return null
     }
@@ -129,6 +132,9 @@ const harmonyTransportVitestPlugin = {
 
 export default defineConfig({
   root: adapterDir,
+  define: {
+    __DEV__: false
+  },
   plugins: [harmonyTransportVitestPlugin],
   oxc: {
     tsconfig: {
@@ -140,6 +146,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '#shared': resolve(upstreamRoot, 'src/shared'),
       react: resolve(mobileDir, 'node_modules/react'),
       'react-dom': resolve(mobileDir, 'node_modules/react-dom'),
       'react-native-web': resolve(mobileDir, 'node_modules/react-native-web'),
@@ -231,7 +238,7 @@ export default defineConfig({
   test: {
     server: {
       deps: {
-        inline: ['expo-router', 'react-native-safe-area-context', 'lucide-react-native', 'react-native-svg']
+        inline: ['expo-router', 'react-native-safe-area-context', 'react-native-reanimated', 'react-native-worklets', 'lucide-react-native', 'react-native-svg']
       }
     },
     environment: 'node',

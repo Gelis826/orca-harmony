@@ -105,8 +105,12 @@ describe('Phase 1 HarmonyOS audit fixes', () => {
   const originalUA = globalThis.navigator?.userAgent ?? ''
 
   beforeEach(() => {
-    const g = globalThis as unknown as { window?: Record<string, unknown> }
+    const g = globalThis as unknown as {
+      window?: Record<string, unknown>
+      document?: Record<string, unknown>
+    }
     g.window = { innerWidth: 390, innerHeight: 844 }
+    g.document = { addEventListener: () => {}, removeEventListener: () => {} }
     __resetHarmonyBridgeForTests()
     __resetMemFsForTests()
     __resetAppStateForTests()
@@ -121,6 +125,7 @@ describe('Phase 1 HarmonyOS audit fixes', () => {
     __resetHarmonyKeyboardForTests()
     publishShellKeyboardSource(null)
     delete (globalThis as unknown as { window?: unknown }).window
+    delete (globalThis as unknown as { document?: unknown }).document
     Object.defineProperty(globalThis.navigator, 'userAgent', {
       value: originalUA,
       configurable: true
@@ -172,6 +177,8 @@ describe('Phase 1 HarmonyOS audit fixes', () => {
       const subs = new Set<(h: number) => void>()
       publishShellKeyboardSource({
         read: () => currentHeight,
+        motionMs: () => undefined,
+        move: () => undefined,
         subscribe: (fn) => {
           subs.add(fn)
           return () => subs.delete(fn)

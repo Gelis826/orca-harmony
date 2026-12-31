@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import {
   currentSoftKeyboardHeight,
+  keyboardMotion,
+  keyboardMotionMs,
   measuredSoftKeyboardHeight,
   publishShellKeyboardSource,
   subscribeSoftKeyboard,
   useKeyboardOcclusion,
+  type KeyboardMotion,
   type ShellKeyboardSource
 } from '../../../orca-upstream/mobile/src/platform/keyboard/keyboard-occlusion.web'
 
@@ -14,6 +17,11 @@ const CLOSED: SoftKeyboardState = { height: 0, visible: false }
 
 /** No-op on HarmonyOS ArkWeb: interactive iOS keyboard drag suppression does not apply. */
 export function setInteractiveKeyboardDragActive(_active: boolean): void {}
+
+/** HarmonyOS ArkWeb receives discrete keyboard height changes without a separate move clock. */
+export function keyboardMove(): { startedAt: number; ms: number } | undefined {
+  return undefined
+}
 
 export function useSoftKeyboard(): SoftKeyboardState {
   const [keyboard, setKeyboard] = useState<SoftKeyboardState>(() => {
@@ -35,9 +43,12 @@ export function useSoftKeyboard(): SoftKeyboardState {
 
 export {
   currentSoftKeyboardHeight,
+  keyboardMotion,
+  keyboardMotionMs,
   measuredSoftKeyboardHeight,
   publishShellKeyboardSource,
   subscribeSoftKeyboard,
   useKeyboardOcclusion,
+  type KeyboardMotion,
   type ShellKeyboardSource
 }

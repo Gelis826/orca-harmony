@@ -4,6 +4,7 @@ import {
   BackHandler,
   Easing,
   Image,
+  Linking,
   Text,
   View,
   type LayoutChangeEvent
@@ -161,14 +162,16 @@ function MobileOnboardingFlow({
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.brandRow}>
-        <Image
-          source={{ uri: ORCEA_BRAND.appIconUrl }}
-          style={{ width: 24, height: 24, borderRadius: 6 }}
-          resizeMode="cover"
-          accessibilityLabel={ORCEA_BRAND.appName}
-        />
-        <Text style={styles.brandName}>{ORCEA_BRAND.appName}</Text>
+      <View style={styles.bar}>
+        <View style={styles.brand}>
+          <Image
+            source={{ uri: ORCEA_BRAND.appIconUrl }}
+            style={{ width: 24, height: 24, borderRadius: 6 }}
+            resizeMode="cover"
+            accessibilityLabel={ORCEA_BRAND.appName}
+          />
+          <Text style={styles.brandName}>{ORCEA_BRAND.appName}</Text>
+        </View>
         {steps.length > 1 ? (
           <View
             accessible
@@ -208,6 +211,8 @@ function MobileOnboardingFlow({
                 active={index === activeIndex}
                 busyChoice={busyChoice}
                 error={error}
+                notificationsBlocked={false}
+                onOpenSettings={() => void Linking.openSettings()}
                 onSessionChoice={(view) => void chooseSessionView(view)}
                 onNotificationChoice={(choice) => void chooseNotifications(choice)}
               />

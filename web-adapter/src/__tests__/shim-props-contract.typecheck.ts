@@ -6,8 +6,7 @@ import type { NotificationOnboardingPreview as UpstreamNotificationOnboardingPre
 import type { SideSafeArea as UpstreamSideSafeArea } from '../../../orca-upstream/mobile/src/layout/side-safe-area'
 import type {
   MobileHomeTabBar as UpstreamMobileHomeTabBar,
-  HomeTabPane as UpstreamHomeTabPane,
-  HomeTabBarUnderKeyboard as UpstreamHomeTabBarUnderKeyboard
+  HomeTabPane as UpstreamHomeTabPane
 } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabBar'
 import type { NavBar as UpstreamNavBar } from '../../../orca-upstream/mobile/src/components/nav-bar/NavBar'
 import type { BottomSearchBar as UpstreamBottomSearchBar } from '@orca-upstream-bottom-search-bar'
@@ -23,8 +22,7 @@ import type {
 import type { SideSafeArea as HarmonySideSafeArea } from '../shims/harmony-side-safe-area'
 import type {
   MobileHomeTabBar as HarmonyMobileHomeTabBar,
-  HomeTabPane as HarmonyHomeTabPane,
-  HomeTabBarUnderKeyboard as HarmonyHomeTabBarUnderKeyboard
+  HomeTabPane as HarmonyHomeTabPane
 } from '../shims/harmony-mobile-home-tab-bar'
 import type { BottomSearchBar as HarmonyBottomSearchBar } from '../shims/harmony-bottom-search-bar'
 import type { NavBar as HarmonyNavBar } from '../shims/harmony-nav-bar'
@@ -94,12 +92,6 @@ export type _HomeTabPaneContract = AssertTrue<
   AssertShimCoversUpstream<
     ComponentProps<typeof UpstreamHomeTabPane>,
     ComponentProps<typeof HarmonyHomeTabPane>
-  >
->
-export type _HomeTabBarUnderKeyboardContract = AssertTrue<
-  AssertShimCoversUpstream<
-    ComponentProps<typeof UpstreamHomeTabBarUnderKeyboard>,
-    ComponentProps<typeof HarmonyHomeTabBarUnderKeyboard>
   >
 >
 export type _NavBarContract = AssertTrue<

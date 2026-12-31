@@ -35,7 +35,6 @@ declare module '@orca-upstream-bottom-search-bar' {
     accessibilityHint?: string
     disabled?: boolean
     badge?: number
-    plain?: boolean
   }
   export type BottomSearchBarProps = {
     value: string
@@ -55,9 +54,11 @@ declare module '@orca-upstream-bottom-search-bar' {
     editable?: boolean
     accessibilityLabel?: string
     inSheet?: boolean
+    roomBelow?: number
     grouped?: boolean
     hidden?: boolean
     prominent?: boolean
+    inColumn?: boolean
   }
   export const BottomSearchBar: ComponentType<BottomSearchBarProps>
 }
@@ -89,6 +90,8 @@ declare module '@orca-upstream-nav-bar' {
   import type { ComponentType, ReactNode } from 'react'
   import type { StyleProp, ViewStyle } from 'react-native'
   export const NAV_BAR_HEIGHT: number
+  export function navBarHeightAt(textScale: number): number
+  export function navBarDividerOpacity(scrollY: unknown): unknown
   export type NavBarScrollProps = {
     ref: (node: unknown) => void
     onScroll: unknown
@@ -96,7 +99,7 @@ declare module '@orca-upstream-nav-bar' {
   }
   export function useNavBarScrollDivider(): {
     dividerOpacity: unknown
-    reset: () => void
+    list: { current: unknown }
     scrollProps: NavBarScrollProps
   }
   export const NavBar: ComponentType<{
@@ -122,7 +125,7 @@ declare module '@orca-upstream-mobile-home-tab-header' {
   import type { ComponentType, ReactNode } from 'react'
   export type MobileHomeTabTitleState = {
     dividerOpacity: unknown
-    reset: () => void
+    list: { current: unknown }
     scrollProps: unknown
   }
   export function useMobileHomeTabTitle(): MobileHomeTabTitleState
@@ -130,6 +133,7 @@ declare module '@orca-upstream-mobile-home-tab-header' {
     title?: string
     tabTitle: MobileHomeTabTitleState
     trailing?: ReactNode
+    note?: ReactNode
     computer?: unknown
   }>
 }
@@ -142,6 +146,7 @@ declare module '@orca-upstream-mobile-home-tab-bar' {
     HomeTabId
   } from '../../../orca-upstream/mobile/src/home/tabs/home-tabs'
   export const HOME_RAIL_MIN_HEIGHT: number
+  export function homeTabBarHeight(bottomInset: number): number
   export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
   export function useHomeTabLabels(): Record<HomeBarItemId, string>
   export const MobileHomeTabBar: ComponentType<{
@@ -157,10 +162,7 @@ declare module '@orca-upstream-mobile-home-tab-bar' {
   export const HomeTabPane: ComponentType<{
     visible: boolean
     spinnerActive: boolean
-    children: ReactNode
-  }>
-  export const HomeTabBarUnderKeyboard: ComponentType<{
-    focused: boolean
+    secondTaps: unknown
     children: ReactNode
   }>
 }
@@ -385,6 +387,7 @@ declare module 'lucide-react-native' {
     strokeWidth?: number
     fill?: string
   }>
+  export const ArrowUp: LucideIcon
   export const ArrowUpRight: LucideIcon
   export const Bell: LucideIcon
   export const Bug: LucideIcon
@@ -398,6 +401,7 @@ declare module 'lucide-react-native' {
   export const Files: LucideIcon
   export const Folder: LucideIcon
   export const Globe: LucideIcon
+  export const Hourglass: LucideIcon
   export const Info: LucideIcon
   export const LifeBuoy: LucideIcon
   export const ListTodo: LucideIcon
@@ -405,6 +409,7 @@ declare module 'lucide-react-native' {
   export const MessageSquare: LucideIcon
   export const Mic: LucideIcon
   export const MonitorSmartphone: LucideIcon
+  export const RotateCcw: LucideIcon
   export const Scale: LucideIcon
   export const Search: LucideIcon
   export const Shield: LucideIcon
@@ -431,6 +436,8 @@ declare module 'react-native-svg' {
     fillRule?: string
     stroke?: string
     strokeWidth?: number
+    strokeLinecap?: string
+    strokeLinejoin?: string
   }>
   export const G: ComponentType<{ transform?: string; children?: ReactNode }>
   export const Defs: ComponentType<{ children?: ReactNode }>

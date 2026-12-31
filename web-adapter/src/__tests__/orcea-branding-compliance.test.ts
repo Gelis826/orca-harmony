@@ -12,6 +12,21 @@ vi.mock('react-native-safe-area-context', async () => {
     useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 })
   }
 })
+vi.mock('react-native-reanimated', async () => {
+  const R = await import('react')
+  const View = ({ children, ...rest }: Record<string, unknown> & { children?: React.ReactNode }) =>
+    R.createElement('div', rest, children)
+  return {
+    default: { View },
+    useSharedValue: <T,>(v: T) => ({ value: v, get: () => v, set: () => {} }),
+    useAnimatedStyle: () => ({}),
+    withTiming: (v: number) => v,
+    withSpring: (v: number) => v,
+    Easing: { bezier: () => (t: number) => t, out: () => (t: number) => t, ease: (t: number) => t },
+    ReduceMotion: { System: 'system', Always: 'always', Never: 'never' }
+  }
+})
+vi.mock('react-native-worklets', () => ({}))
 vi.mock('lucide-react-native', async () => {
   const R = await import('react')
   const Icon = (props: Record<string, unknown>) =>
