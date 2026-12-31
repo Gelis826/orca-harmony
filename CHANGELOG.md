@@ -9,23 +9,27 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ### 中文更新说明
 - **上游同步（`main` / `b5194577ee`）**：
-  - 零侵入同步官方 `stablyai/orca` 至 `main` 最新提交 `b5194577ee2ea8a955f0c700b09c14afc28a9acf`（最新 `android-v*` 标签仍为 `android-v0.0.89`），`harmony-version.json` 强锁定新 `upstreamCommit`，版本升至 `0.0.89.2`（`versionCode: 8902` / `b8902`），`oh-package.json5` 同步至 `0.0.89-hm.2`；
-  - 保留既有 PC 沉浸式窗口、浅/深双态图标及 Shim 减法收口成果（活跃 override 保持 32 项）；
-  - 打包升级至 48 路由（47 按需代码分割，新增 `artifact` / `artifacts`）、327 资源 / 204 JS，boot static 3.48 MB，total 22.22 MB，React Compiler 编译 4,154 个文件（1,725 个记忆化文件）。
-- **最小化适配**：
-  - `build-harmony-web.mjs`：新增 `#shared/*` 路径拦截以确保 `HARMONY_UPSTREAM_SHARED_OVERRIDES` 不被分包绕过，并移除 `FORCE_NATIVE_OVER_WEB` 中上游已删除的 `src/navigation/use-back-from-edge-only`；
-  - `harmony-route-shown.ts` / `harmony-back-claim.ts` / `harmony-nav-bar.tsx` / `harmony-keyboard-occlusion.ts` / `harmony-mobile-home-tab-bar.tsx` / `harmony-bottom-search-bar.tsx` / `harmony-mobile-onboarding-route.tsx` / `harmony-relay-director-resolve.ts` / `harmony-websocket-payload-bytes.ts`：对齐上游新增导出、Props（`RouteBesideHostListContext`、`RouteLeftContext`、`screen-guard`、`navBarHeightAt`、`navBarDividerOpacity`、`keyboardMotion`/`keyboardMotionMs`/`keyboardMove`、`homeTabBarHeight`、`secondTaps`、`notificationsBlocked`/`onOpenSettings`、`RelayResolveTimeoutBudget`）并移除已废弃的 `plain` / 未导出符号；
-  - `entry/index.tsx`、`tsconfig.json`、`vitest.config.ts`、`ambient.d.ts` 与测试/契约文件同步补齐 `#shared/*` 别名、新 `ShellKeyboardSource` 字段、缺失 `lucide-react-native` / `react-native-svg` 声明及移除已删除的 `HomeTabBarUnderKeyboard` 契约检查。
+  - 零侵入同步官方 `stablyai/orca` 至 `main` 最新提交 `b5194577ee2ea8a955f0c700b09c14afc28a9acf`（最新 `android-v*` 标签仍为 `android-v0.0.89`），强锁定 `harmony-version.json` 的 `upstreamCommit`，版本升至 `0.0.89.2`（`versionCode: 8902` / `b8902`），`oh-package.json5` 同步至 `0.0.89-hm.2`；
+  - 打包升级至 48 路由（47 按需代码分割，新增 `artifact` / `artifacts`）、327 资源 / 204 JS（boot static 3.48 MB，total 22.22 MB），React Compiler 编译 4,154 个文件（1,725 个记忆化文件）；
+  - 最小化对齐 `#shared/*` 路径拦截、新导出/Props（`RouteBesideHostListContext`、`RouteLeftContext`、`screen-guard`、`navBarHeightAt`、`navBarDividerOpacity`、`keyboardMotion`/`keyboardMotionMs`/`keyboardMove`、`homeTabBarHeight`、`secondTaps`、`notificationsBlocked`/`onOpenSettings`、`RelayResolveTimeoutBudget`）及移除上游已废弃的 `plain` / `use-back-from-edge-only` / `HomeTabBarUnderKeyboard`。
+- **架构稳健精修与防漂移防线**：
+  - 稳定性与兼容性精修包（`f73b14a`）：优化 `bindSheet`、异步 I/O、LRU rawfile 缓存与 overscroll 表现；
+  - 首页交互修复（`50ef78b`）：恢复 `NewWorkspaceOverlay` 并消除深色 `+` 按钮白边；
+  - 新增同步防漂移体系（`3758f87`）：`sync-upstream.mjs --check-drift`、`shim-props-contract.typecheck.ts` 零运行时 Props 契约检查与 30s 核心冒烟清单。
+- **Shim 减法收口（37 → 32）**：
+  - 退役 5 项冗余 override（活跃 override 从 37 降至 32），下沉 URL scheme 白名单校验并瘦身 `MobileHomeTabBar`（`f5c1639`），持续保留 PC 沉浸式窗口与浅/深双态图标。
 
 ### English What's Changed
 - **Upstream Sync (`main` / `b5194577ee`)**:
   - Zero-invasively synced official `stablyai/orca` to `main` HEAD `b5194577ee2ea8a955f0c700b09c14afc28a9acf` (latest `android-v*` tag remains `android-v0.0.89`), pinning `upstreamCommit` in `harmony-version.json` and bumping `versionName` to `0.0.89.2` (`versionCode: 8902` / `b8902`) and `oh-package.json5` to `0.0.89-hm.2`;
-  - Preserves PC immersive window decor, dual-theme icons, and previous shim-reduction gains (32 active overrides unchanged);
-  - Bundles 48 routes (47 code-split, adding `artifact` and `artifacts`), 327 assets / 204 JS, 3.48 MB boot static / 22.22 MB total, with React Compiler transforming 4,154 files (1,725 memoized).
-- **Minimal Adaptation**:
-  - `build-harmony-web.mjs`: intercepted `#shared/*` imports for `HARMONY_UPSTREAM_SHARED_OVERRIDES` and removed deleted `src/navigation/use-back-from-edge-only` from `FORCE_NATIVE_OVER_WEB`;
-  - Realigned shims (`harmony-route-shown.ts`, `harmony-back-claim.ts`, `harmony-nav-bar.tsx`, `harmony-keyboard-occlusion.ts`, `harmony-mobile-home-tab-bar.tsx`, `harmony-bottom-search-bar.tsx`, `harmony-mobile-onboarding-route.tsx`, `harmony-relay-director-resolve.ts`, `harmony-websocket-payload-bytes.ts`) with upstream exports, props, and removed deprecated symbols;
-  - Updated `entry/index.tsx`, `tsconfig.json`, `vitest.config.ts`, `ambient.d.ts`, `shim-props-contract.typecheck.ts`, and unit tests for `#shared/*` resolution, new `ShellKeyboardSource` fields, and `react-native-reanimated` / icon declarations.
+  - Bundles 48 routes (47 code-split, adding `artifact` and `artifacts`), 327 assets / 204 JS (3.48 MB boot static / 22.22 MB total), with React Compiler transforming 4,154 files (1,725 memoized);
+  - Minimally realigned `#shared/*` override resolution, new exports/props (`RouteBesideHostListContext`, `RouteLeftContext`, `screen-guard`, `navBarHeightAt`, `navBarDividerOpacity`, `keyboardMotion`/`keyboardMotionMs`/`keyboardMove`, `homeTabBarHeight`, `secondTaps`, `notificationsBlocked`/`onOpenSettings`, `RelayResolveTimeoutBudget`), and dropped removed upstream symbols (`plain`, `use-back-from-edge-only`, `HomeTabBarUnderKeyboard`).
+- **Stability Polish & Anti-Drift Guardrails**:
+  - Stability & compatibility polish pack (`f73b14a`): refined `bindSheet`, async I/O, LRU rawfile cache, and overscroll behavior;
+  - Home drawer & button fix (`50ef78b`): restored `NewWorkspaceOverlay` and removed the white rim on the dark `+` button;
+  - Added upstream anti-drift guardrails (`3758f87`): `sync-upstream.mjs --check-drift`, compile-time `shim-props-contract.typecheck.ts`, and the 30s core smoke checklist.
+- **Shim Reduction (37 → 32)**:
+  - Retired 5 obsolete overrides (active overrides reduced from 37 to 32), sank the URL scheme allowlist, and thinned `MobileHomeTabBar` (`f5c1639`), while preserving PC immersive window decor and dual-theme icons.
 
 ---
 
