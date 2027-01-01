@@ -245,22 +245,10 @@ export function startHarmonyPointerInputBridge(): () => void {
   // Start in 'mouse' only on dedicated 2in1 PCs or when a mouse/touchpad is already confirmed.
   applyInputModeDataset(initial.deviceType === '2in1' || initialHasMouse ? 'mouse' : 'touch')
 
-  const unsubPointer = subscribeHarmonyEvent('pointerDeviceChange', (next) => {
-    applyPointerDeviceDataset(next)
-    if (!next.hasMouseOrTouchpad && currentInputMode === 'mouse') {
-      applyInputModeDataset('touch')
-    }
-  })
-
-  const unsubWindowEnv = subscribeHarmonyEvent('windowEnvChange', (next) => {
-    applyWindowModeDataset(next)
-  })
-
-  const unsubNativeMouseNav = subscribeHarmonyEvent('mouseNav', ({ direction }) => {
-    if (direction === 'back' || direction === 'forward') {
-      handleMouseSideNav(direction)
-    }
-  })
+  let wheelAttached = false
+  let pointerListenersAttached = false
+  let currentDeviceType = initial.deviceType ?? 'phone'
+  let shiftScrollerCache = new WeakMap<EventTarget, HTMLElement | null>()
 
   const onPointerActivity = (event: PointerEvent) => {
     const now = performance.now()
@@ -275,18 +263,42 @@ export function startHarmonyPointerInputBridge(): () => void {
     if (nextMode && nextMode !== currentInputMode) {
       applyInputModeDataset(nextMode)
     }
-    if (nextMode === 'mouse' && document.documentElement.dataset.orcaHasMouse !== 'true') {
-      // Self-heal if a mouse/trackpad event arrives before hotplug IPC finishes.
-      document.documentElement.dataset.orcaHasMouse = 'true'
-      document.documentElement.dataset.orcaHasPointerDevice = 'true'
+    if (nextMode === 'mouse') {
+      if (document.documentElement.dataset.orcaHasMouse !== 'true') {
+        // Self-heal if a mouse/trackpad event arrives before hotplug IPC finishes.
+        document.documentElement.dataset.orcaHasMouse = 'true'
+        document.documentElement.dataset.orcaHasPointerDevice = 'true'
+      }
+      attachPointerListeners()
     }
   }
 
   const onWheel = (event: WheelEvent) => {
-    if (!event.shiftKey || event.deltaY === 0 || event.deltaX !== 0) {
+    if (!event.shiftKey) {
+      detachWheel()
       return
     }
-    const scroller = findHorizontalScrollAncestor(event.target)
+    if (event.deltaY === 0 || event.deltaX !== 0) {
+      return
+    }
+    const target = event.target
+    let scroller: HTMLElement | null = null
+    if (target && (typeof target === 'object' || typeof target === 'function')) {
+      if (shiftScrollerCache.has(target)) {
+        const cached = shiftScrollerCache.get(target) ?? null
+        if (cached === null || cached.isConnected !== false) {
+          scroller = cached
+        } else {
+          shiftScrollerCache.delete(target)
+        }
+      }
+      if (scroller === null && !shiftScrollerCache.has(target)) {
+        scroller = findHorizontalScrollAncestor(target)
+        shiftScrollerCache.set(target, scroller)
+      }
+    } else {
+      scroller = findHorizontalScrollAncestor(target)
+    }
     if (!scroller) {
       return
     }
@@ -348,7 +360,49 @@ export function startHarmonyPointerInputBridge(): () => void {
     }
   }
 
+  const attachWheel = () => {
+    if (wheelAttached) {
+      return
+    }
+    wheelAttached = true
+    document.addEventListener('wheel', onWheel, { passive: false })
+  }
+
+  const detachWheel = () => {
+    if (!wheelAttached) {
+      return
+    }
+    wheelAttached = false
+    document.removeEventListener('wheel', onWheel)
+    shiftScrollerCache = new WeakMap<EventTarget, HTMLElement | null>()
+  }
+
+  const attachPointerListeners = () => {
+    if (pointerListenersAttached) {
+      return
+    }
+    pointerListenersAttached = true
+    document.addEventListener('pointermove', onPointerActivity, { capture: true, passive: true })
+    document.addEventListener('mouseup', onMouseSideButton, { capture: true })
+    document.addEventListener('auxclick', onMouseSideButton, { capture: true })
+    document.addEventListener('contextmenu', onContextMenu, false)
+  }
+
+  const detachPointerListeners = () => {
+    if (!pointerListenersAttached) {
+      return
+    }
+    pointerListenersAttached = false
+    document.removeEventListener('pointermove', onPointerActivity, { capture: true })
+    document.removeEventListener('mouseup', onMouseSideButton, { capture: true })
+    document.removeEventListener('auxclick', onMouseSideButton, { capture: true })
+    document.removeEventListener('contextmenu', onContextMenu, false)
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Shift' || event.shiftKey) {
+      attachWheel()
+    }
     if (event.key === 'F5' || ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'r')) {
       if (triggerActiveHarmonyRefresh()) {
         event.preventDefault()
@@ -357,13 +411,51 @@ export function startHarmonyPointerInputBridge(): () => void {
     }
   }
 
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (!event.shiftKey) {
+      detachWheel()
+    }
+  }
+
+  const onWindowBlur = () => {
+    detachWheel()
+  }
+
+  const onVisibilityChange = () => {
+    detachWheel()
+  }
+
+  const unsubPointer = subscribeHarmonyEvent('pointerDeviceChange', (next) => {
+    applyPointerDeviceDataset(next)
+    if (next.hasMouseOrTouchpad || currentDeviceType === '2in1') {
+      attachPointerListeners()
+    } else {
+      detachPointerListeners()
+      if (currentInputMode === 'mouse') {
+        applyInputModeDataset('touch')
+      }
+    }
+  })
+
+  const unsubWindowEnv = subscribeHarmonyEvent('windowEnvChange', (next) => {
+    currentDeviceType = next.deviceType ?? currentDeviceType
+    applyWindowModeDataset(next)
+  })
+
+  const unsubNativeMouseNav = subscribeHarmonyEvent('mouseNav', ({ direction }) => {
+    if (direction === 'back' || direction === 'forward') {
+      handleMouseSideNav(direction)
+    }
+  })
+
   document.addEventListener('pointerdown', onPointerActivity, { capture: true, passive: true })
-  document.addEventListener('pointermove', onPointerActivity, { capture: true, passive: true })
-  document.addEventListener('wheel', onWheel, { passive: false })
-  document.addEventListener('mouseup', onMouseSideButton, { capture: true })
-  document.addEventListener('auxclick', onMouseSideButton, { capture: true })
-  document.addEventListener('contextmenu', onContextMenu, false)
+  if (initial.deviceType === '2in1' || initialHasMouse) {
+    attachPointerListeners()
+  }
   document.addEventListener('keydown', onKeyDown, true)
+  document.addEventListener('keyup', onKeyUp, true)
+  window.addEventListener('blur', onWindowBlur)
+  document.addEventListener('visibilitychange', onVisibilityChange)
 
   return () => {
     bridgeInstalled = false
@@ -373,13 +465,13 @@ export function startHarmonyPointerInputBridge(): () => void {
     unsubPointer()
     unsubWindowEnv()
     unsubNativeMouseNav()
+    detachWheel()
+    detachPointerListeners()
     document.removeEventListener('pointerdown', onPointerActivity, { capture: true })
-    document.removeEventListener('pointermove', onPointerActivity, { capture: true })
-    document.removeEventListener('wheel', onWheel)
-    document.removeEventListener('mouseup', onMouseSideButton, { capture: true })
-    document.removeEventListener('auxclick', onMouseSideButton, { capture: true })
-    document.removeEventListener('contextmenu', onContextMenu, false)
     document.removeEventListener('keydown', onKeyDown, true)
+    document.removeEventListener('keyup', onKeyUp, true)
+    window.removeEventListener('blur', onWindowBlur)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
   }
 }
 

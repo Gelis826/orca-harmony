@@ -18,16 +18,51 @@ type AccessibilityEventName =
 
 type AccessibilityListener = (...args: unknown[]) => void
 
-const reduceMotionListeners = new Map<AccessibilityListener, (e: MediaQueryListEvent) => void>()
+interface ReduceMotionEntry {
+  media: MediaQueryList
+  wrapped: (e: MediaQueryListEvent) => void
+}
+
+const reduceMotionListeners = new Map<AccessibilityListener, ReduceMotionEntry>()
+let cachedReducedMotionMedia: MediaQueryList | null = null
+let cachedMediaWindow: Window | null = null
+let cachedMatchMediaFn: typeof window.matchMedia | null = null
 
 function getReducedMotionMedia(): MediaQueryList | null {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    cachedReducedMotionMedia = null
+    cachedMediaWindow = null
+    cachedMatchMediaFn = null
     return null
   }
+  if (
+    cachedMediaWindow === window &&
+    cachedMatchMediaFn === window.matchMedia &&
+    cachedReducedMotionMedia !== null
+  ) {
+    return cachedReducedMotionMedia
+  }
   try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)')
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    cachedMediaWindow = window
+    cachedMatchMediaFn = window.matchMedia
+    cachedReducedMotionMedia = media
+    return media
   } catch {
+    cachedReducedMotionMedia = null
+    cachedMediaWindow = null
+    cachedMatchMediaFn = null
     return null
+  }
+}
+
+function detachReduceMotionEntry(handler: AccessibilityListener, entry: ReduceMotionEntry): void {
+  if (reduceMotionListeners.get(handler) !== entry) {
+    return
+  }
+  reduceMotionListeners.delete(handler)
+  if (typeof entry.media.removeEventListener === 'function') {
+    entry.media.removeEventListener('change', entry.wrapped)
   }
 }
 
@@ -83,20 +118,19 @@ export const AccessibilityInfo = {
     if (eventName === 'reduceMotionChanged') {
       const media = getReducedMotionMedia()
       if (media && typeof handler === 'function') {
+        const existing = reduceMotionListeners.get(handler)
+        if (existing) {
+          detachReduceMotionEntry(handler, existing)
+        }
         const wrapped = (event: MediaQueryListEvent) => handler(event.matches)
-        reduceMotionListeners.set(handler, wrapped)
+        const entry: ReduceMotionEntry = { media, wrapped }
+        reduceMotionListeners.set(handler, entry)
         if (typeof media.addEventListener === 'function') {
           media.addEventListener('change', wrapped)
         }
         return {
           remove: () => {
-            const stored = reduceMotionListeners.get(handler)
-            if (stored) {
-              reduceMotionListeners.delete(handler)
-              if (typeof media.removeEventListener === 'function') {
-                media.removeEventListener('change', stored)
-              }
-            }
+            detachReduceMotionEntry(handler, entry)
           }
         }
       }
@@ -109,13 +143,9 @@ export const AccessibilityInfo = {
     handler: AccessibilityListener
   ): void {
     if (eventName === 'reduceMotionChanged') {
-      const media = getReducedMotionMedia()
-      const stored = reduceMotionListeners.get(handler)
-      if (media && stored) {
-        reduceMotionListeners.delete(handler)
-        if (typeof media.removeEventListener === 'function') {
-          media.removeEventListener('change', stored)
-        }
+      const entry = reduceMotionListeners.get(handler)
+      if (entry) {
+        detachReduceMotionEntry(handler, entry)
       }
     }
   }

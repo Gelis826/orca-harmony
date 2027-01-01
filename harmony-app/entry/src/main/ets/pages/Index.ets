@@ -818,6 +818,9 @@ struct Index {
         left: insets.left,
         nativeBottom: insets.bottom
       });
+      if (this.keyboardHeight > 0) {
+        this.bridge.updateKeyboardHeight(this.effectiveWebKeyboardHeightVp());
+      }
     } catch (err) {
       hilog.warn(DOMAIN, TAG, 'measureSafeAreaFromWindow failed: %{public}s', JSON.stringify(err));
     }
@@ -838,6 +841,9 @@ struct Index {
         left: parsed.left,
         nativeBottom: parsed.bottom
       });
+      if (this.keyboardHeight > 0) {
+        this.bridge.updateKeyboardHeight(this.effectiveWebKeyboardHeightVp());
+      }
     } catch {
       // Ignore malformed JSON
     }
@@ -961,8 +967,18 @@ struct Index {
     }
   }
 
+  private currentWebBottomPaddingVp(): number {
+    return this.nativeTabBar.visible || this.nativeTabBar.fullBleedBottom ? 0 : this.safeBottomVp;
+  }
+
+  private effectiveWebKeyboardHeightVp(): number {
+    return this.keyboardHeight > 0
+      ? Math.max(0, this.keyboardHeight - this.currentWebBottomPaddingVp())
+      : 0;
+  }
+
   onKeyboardChanged(): void {
-    this.bridge?.updateKeyboardHeight(this.keyboardHeight);
+    this.bridge?.updateKeyboardHeight(this.effectiveWebKeyboardHeightVp());
   }
 
   onColorSchemeChanged(): void {
@@ -1067,6 +1083,9 @@ struct Index {
           tabs: parsed.tabs,
           fullBleedBottom: nextFullBleed
         };
+        if (this.keyboardHeight > 0) {
+          this.bridge?.updateKeyboardHeight(this.effectiveWebKeyboardHeightVp());
+        }
       }
     } catch {
       // Ignore malformed tab bar state JSON
@@ -1531,16 +1550,11 @@ struct Index {
         .height('100%')
         .padding({
           top: this.safeTopVp,
-          bottom:
-            this.nativeTabBar.visible ||
-            this.nativeTabBar.fullBleedBottom ||
-            this.keyboardHeight > 0
-              ? 0
-              : this.safeBottomVp
+          bottom: this.currentWebBottomPaddingVp()
         })
         .backgroundColor(this.colorScheme === 'light' ? '#FFFFFF' : '#0A0A0A')
 
-        if (this.nativeTabBar.visible && this.nativeTabBar.tabs.length > 0) {
+        if (this.nativeTabBar.tabs.length > 0) {
           ImmersiveTabBar({
             tabs: this.nativeTabBar.tabs,
             colorScheme: this.nativeTabBar.colorScheme,
@@ -1549,13 +1563,8 @@ struct Index {
               this.bridge?.dispatchBottomTabPress(tabId);
             }
           })
+            .visibility(this.nativeTabBar.visible ? Visibility.Visible : Visibility.None)
             .hitTestBehavior(this.nativeTabBar.visible ? HitTestMode.Transparent : HitTestMode.None)
-            .transition(
-              TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 14 })).animation({
-                duration: 180,
-                curve: Curve.EaseOut
-              })
-            )
         }
 
         if (this.splashVisible && !this.renderRecoveryFailed) {
