@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "dev.orca.hm",
     "vendor": "gelis",
-    "versionCode": 8903,
-    "versionName": "0.0.89.3",
+    "versionCode": 8904,
+    "versionName": "0.0.89.4",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

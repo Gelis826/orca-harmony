@@ -5,6 +5,18 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.89-hm.4 (2027-01-01)
+
+### 中文更新说明
+- **PC / 平板沉浸式窗口三键避让修复（`7f74d81`）**：按各页眉实际几何尺寸计算右上角窗口控制区避让间距，修复双栏左侧栏挤压重叠、居中列表 `...` 按钮偏左及右侧双倍留白。
+- **聊天本地图片预览修复**：新增 `harmony-remote-chat-image-url` 薄包装覆盖，仅对严格匹配 `https://orca.harmony.local/__sandbox-media/<32位hex>` 的本地沙盒图片放行直显，其余外部 URL 与 Markdown 图片维持上游安全门禁不变。
+
+### English What's Changed
+- **PC / Tablet Window Decor Clearance (`7f74d81`)**: Computed exact top-right clearance per header geometry to fix split-view sidebar squeezing, misaligned `...` buttons in centered lists, and doubled right-side padding.
+- **Local Chat Image Preview Fix**: Added a thin `harmony-remote-chat-image-url` shared override exempting only exact `https://orca.harmony.local/__sandbox-media/<32-hex>` sandbox URLs in `classifyRemoteImageRefBlock()` so user-sent photos preview immediately, keeping all external URLs and Markdown images gated.
+
+---
+
 ## v0.0.89-hm.3 (2027-01-01)
 
 ### 中文更新说明

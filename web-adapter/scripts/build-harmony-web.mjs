@@ -679,6 +679,10 @@ export const HARMONY_UPSTREAM_SHARED_OVERRIDES = new Map([
   [
     'src/shared/remote-runtime/relay/client/relay-director-resolve',
     resolve(adapterDir, 'src/shims/harmony-relay-director-resolve.ts')
+  ],
+  [
+    'src/shared/native-chat/media/remote-chat-image-url',
+    resolve(adapterDir, 'src/shims/harmony-remote-chat-image-url.ts')
   ]
 ])
 
