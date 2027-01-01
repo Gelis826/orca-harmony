@@ -185,6 +185,14 @@ export function startHarmonyFallbackKeyboardAvoidance(): () => void {
   let paddedEl: HTMLElement | null = null
   let savedPaddingBottom = ''
   let savedBoxSizing = ''
+  let focusOutTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearFocusOutTimer = () => {
+    if (focusOutTimer !== null) {
+      clearTimeout(focusOutTimer)
+      focusOutTimer = null
+    }
+  }
 
   const restore = () => {
     if (!paddedEl) {
@@ -240,18 +248,24 @@ export function startHarmonyFallbackKeyboardAvoidance(): () => void {
   })
 
   const onFocusIn = () => {
+    clearFocusOutTimer()
     if (latestHeight > 0) {
       sync()
     }
   }
   const onFocusOut = () => {
-    setTimeout(sync, 0)
+    clearFocusOutTimer()
+    focusOutTimer = setTimeout(() => {
+      focusOutTimer = null
+      sync()
+    }, 0)
   }
 
   document.addEventListener('focusin', onFocusIn, true)
   document.addEventListener('focusout', onFocusOut, true)
 
   return () => {
+    clearFocusOutTimer()
     restore()
     unsubKeyboard()
     document.removeEventListener('focusin', onFocusIn, true)

@@ -26,6 +26,7 @@ const eventListeners = new Map<HarmonyEventName, Set<(payload: unknown) => void>
 const wsBinaryListeners = new Set<(socketId: string, data: ArrayBuffer) => void>()
 let activeWsMessagePort: MessagePort | null = null
 let wsPortReadySent = false
+let wsPortSupportsTransfer = true
 let wsPortWindowListener: ((event: MessageEvent) => void) | null = null
 let wsPortWindowTarget: Window | null = null
 let nextCallSeq = 1
@@ -85,6 +86,7 @@ export function decodeHarmonyWsBinaryFrame(
 
 function closeActiveWsMessagePort(): void {
   wsPortReadySent = false
+  wsPortSupportsTransfer = true
   if (!activeWsMessagePort) {
     return
   }
@@ -129,12 +131,31 @@ export function sendHarmonyWsBinaryFrame(
   } catch {
     return false
   }
+  if (!wsPortSupportsTransfer) {
+    try {
+      activeWsMessagePort.postMessage(framed)
+      return true
+    } catch {
+      closeActiveWsMessagePort()
+      return false
+    }
+  }
   try {
-    activeWsMessagePort.postMessage(framed)
+    activeWsMessagePort.postMessage(framed, [framed])
     return true
   } catch {
-    closeActiveWsMessagePort()
-    return false
+    if (framed.byteLength === 0) {
+      closeActiveWsMessagePort()
+      return false
+    }
+    try {
+      activeWsMessagePort.postMessage(framed)
+      wsPortSupportsTransfer = false
+      return true
+    } catch {
+      closeActiveWsMessagePort()
+      return false
+    }
   }
 }
 
@@ -573,6 +594,7 @@ export function __resetHarmonyBridgeForTests(): void {
   eventListeners.clear()
   wsBinaryListeners.clear()
   closeActiveWsMessagePort()
+  wsPortSupportsTransfer = true
   if (wsPortWindowTarget && wsPortWindowListener && typeof wsPortWindowTarget.removeEventListener === 'function') {
     wsPortWindowTarget.removeEventListener('message', wsPortWindowListener)
   }

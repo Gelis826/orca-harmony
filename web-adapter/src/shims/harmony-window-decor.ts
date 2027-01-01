@@ -27,6 +27,7 @@ const TOP_EDGE_TOLERANCE_PX = 16
 const RIGHT_EDGE_TOLERANCE_PX = 16
 const MIN_DRAG_BAND_HEIGHT_PX = 52
 const DRAG_MOVE_THRESHOLD_PX = 5
+const DRAG_REGION_DEBOUNCE_MS = 150
 const WINDOW_STATUS_MAXIMIZE = 2
 const WINDOW_STATUS_FLOATING = 4
 const WINDOW_STATUS_SPLIT_SCREEN = 5
@@ -521,6 +522,9 @@ function collectSafeTopDragRegions(): HarmonyDragRegionRect[] {
  * 1) Reports safe non-interactive top drag rects to native `Web.onTouch` (primary low-latency path).
  * 2) Retains a pointer-type-gated JS fallback (`pointerType === 'mouse'`, >=5px threshold) and
  *    double-click maximize/recover strictly guarded by `inFreeWindowMode` and modal count === 0.
+ *
+ * Lazily activates `MutationObserver` and drag listeners only while `canDragCurrentWindow()` and
+ * `rect.decorHidden === true` so phones and fullscreen tablets incur zero background overhead.
  */
 export function startHarmonyWindowDecorDragBridge(): () => void {
   ensureTitleButtonSubscription()
@@ -531,10 +535,12 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
   }
   dragBridgeInstalled = true
 
+  let active = false
   let pendingDrag: { startX: number; startY: number; pointerId: number } | null = null
   let lastPointerDownType: string = ''
   let lastStatusAtPointerDown = -1
   let dblClickTimer: ReturnType<typeof setTimeout> | null = null
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let reportRafId = 0
   let mo: MutationObserver | null = null
 
@@ -549,10 +555,18 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     }
   }
 
-  const pushDragRegionsNow = () => {
-    reportRafId = 0
-    const regions = collectSafeTopDragRegions()
-    const json = JSON.stringify(regions)
+  const cancelScheduledPush = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    if (reportRafId && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(reportRafId)
+      reportRafId = 0
+    }
+  }
+
+  const sendDragRegionsJson = (json: string) => {
     if (json === lastReportedDragRegionsJson) {
       return
     }
@@ -564,7 +578,17 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     }
   }
 
+  const pushDragRegionsNow = () => {
+    reportRafId = 0
+    const regions = collectSafeTopDragRegions()
+    sendDragRegionsJson(JSON.stringify(regions))
+  }
+
   const schedulePushDragRegions = () => {
+    if (debounceTimer !== null) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
     if (reportRafId) {
       return
     }
@@ -573,6 +597,26 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     } else {
       pushDragRegionsNow()
     }
+  }
+
+  const scheduleDebouncedPushDragRegions = () => {
+    if (!active || debounceTimer !== null) {
+      return
+    }
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null
+      if (!active) {
+        return
+      }
+      schedulePushDragRegions()
+    }, DRAG_REGION_DEBOUNCE_MS)
+  }
+
+  const onMutations = () => {
+    if (!active || debounceTimer !== null || reportRafId !== 0) {
+      return
+    }
+    scheduleDebouncedPushDragRegions()
   }
 
   const onPointerDown = (event: PointerEvent) => {
@@ -652,38 +696,40 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     }, 160)
   }
 
-  const unsubModal = subscribeVisibleHarmonyModalCount(schedulePushDragRegions)
-  const unsubTitle = subscribeHarmonyEvent('titleButtonRectChange', schedulePushDragRegions)
-  const unsubWindowEnv = subscribeHarmonyEvent('windowEnvChange', schedulePushDragRegions)
-
-  if (typeof MutationObserver !== 'undefined' && document.body) {
-    mo = new MutationObserver(schedulePushDragRegions)
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-orca-no-drag'] })
+  const activate = () => {
+    if (active) {
+      return
+    }
+    active = true
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      mo = new MutationObserver(onMutations)
+      mo.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'data-orca-no-drag']
+      })
+    }
+    document.addEventListener('pointerdown', onPointerDown, false)
+    document.addEventListener('pointermove', onPointerMove, false)
+    document.addEventListener('pointerup', clearPendingDrag, false)
+    document.addEventListener('pointercancel', clearPendingDrag, false)
+    window.addEventListener('resize', schedulePushDragRegions)
+    window.addEventListener('blur', clearPendingDrag, false)
+    document.addEventListener('dblclick', onDblClick, false)
+    schedulePushDragRegions()
   }
 
-  document.addEventListener('pointerdown', onPointerDown, false)
-  document.addEventListener('pointermove', onPointerMove, false)
-  document.addEventListener('pointerup', clearPendingDrag, false)
-  document.addEventListener('pointercancel', clearPendingDrag, false)
-  window.addEventListener('resize', schedulePushDragRegions)
-  window.addEventListener('blur', clearPendingDrag, false)
-  document.addEventListener('dblclick', onDblClick, false)
-
-  schedulePushDragRegions()
-
-  return () => {
-    dragBridgeInstalled = false
+  const deactivate = (clearNativeRegions: boolean) => {
+    if (!active) {
+      return
+    }
+    active = false
     pendingDrag = null
     clearDblClickTimer()
-    lastReportedDragRegionsJson = ''
-    if (reportRafId && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(reportRafId)
-      reportRafId = 0
-    }
-    unsubModal()
-    unsubTitle()
-    unsubWindowEnv()
+    cancelScheduledPush()
     mo?.disconnect()
+    mo = null
     document.removeEventListener('pointerdown', onPointerDown, false)
     document.removeEventListener('pointermove', onPointerMove, false)
     document.removeEventListener('pointerup', clearPendingDrag, false)
@@ -691,6 +737,41 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     window.removeEventListener('resize', schedulePushDragRegions)
     window.removeEventListener('blur', clearPendingDrag, false)
     document.removeEventListener('dblclick', onDblClick, false)
+    if (clearNativeRegions && lastReportedDragRegionsJson && lastReportedDragRegionsJson !== '[]') {
+      sendDragRegionsJson('[]')
+    }
+  }
+
+  const syncActiveState = () => {
+    const eligible = getCurrentTitleButtonRect().decorHidden && canDragCurrentWindow(currentWindowEnv)
+    if (eligible) {
+      if (!active) {
+        activate()
+      } else {
+        schedulePushDragRegions()
+      }
+    } else {
+      deactivate(true)
+    }
+  }
+
+  const unsubModal = subscribeVisibleHarmonyModalCount(() => {
+    if (active) {
+      schedulePushDragRegions()
+    }
+  })
+  const unsubTitle = subscribeHarmonyEvent('titleButtonRectChange', syncActiveState)
+  const unsubWindowEnv = subscribeHarmonyEvent('windowEnvChange', syncActiveState)
+
+  syncActiveState()
+
+  return () => {
+    dragBridgeInstalled = false
+    deactivate(false)
+    lastReportedDragRegionsJson = ''
+    unsubModal()
+    unsubTitle()
+    unsubWindowEnv()
   }
 }
 
