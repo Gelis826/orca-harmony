@@ -42,6 +42,7 @@ export const STORAGE_KEY_MEMORY_WARNING = 'orcaMemoryWarning';
 export const STORAGE_KEY_WINDOW_ENV = 'orcaWindowEnv';
 export const STORAGE_KEY_POINTER_DEVICE = 'orcaPointerDevice';
 export const STORAGE_KEY_DECOR_HIDDEN = 'orcaDecorHidden';
+export const STORAGE_KEY_WINDOW_STATUS_CHANGE_AT = 'orcaWindowStatusChangeAt';
 
 const INPUT_DEVICE_DEBOUNCE_MS = 120;
 
@@ -748,6 +749,9 @@ export default class EntryAbility extends UIAbility {
   ): void {
     const statusChanged = this.currentWindowStatus !== status;
     this.currentWindowStatus = status;
+    if (statusChanged) {
+      AppStorage.setOrCreate(STORAGE_KEY_WINDOW_STATUS_CHANGE_AT, Date.now());
+    }
     const isFloating = status === window.WindowStatusType.FLOATING;
     const shouldFullScreen = !isFloating && !this.shouldHideWindowDecor(status);
     if (forceLayoutPolicy || statusChanged) {

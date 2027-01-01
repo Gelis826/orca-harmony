@@ -56,6 +56,7 @@ export class SystemBridge {
   private windowDecorHidden: boolean = false;
   private inFreeWindowMode: boolean = false;
   private windowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
+  private lastWindowStatusChangeAtMs: number = 0;
   private dragRegions: Array<DragRegionRectPayload> = [];
   private rcpSession: rcp.Session | null = null;
   private rcpUnavailable: boolean = false;
@@ -103,11 +104,20 @@ export class SystemBridge {
   }
 
   updateWindowEnvState(inFreeWindowMode: boolean, windowStatus: number, decorHidden: boolean): void {
+    if (this.windowStatus !== (windowStatus as window.WindowStatusType)) {
+      this.lastWindowStatusChangeAtMs = Date.now();
+    }
     this.inFreeWindowMode = inFreeWindowMode;
     this.windowStatus = windowStatus as window.WindowStatusType;
     this.windowDecorHidden = decorHidden;
     if (!decorHidden || !this.canDragOrMaximizeWindow()) {
       this.dragRegions = [];
+    }
+  }
+
+  noteWindowStatusChanged(timestampMs: number): void {
+    if (Number.isFinite(timestampMs) && timestampMs > this.lastWindowStatusChangeAtMs) {
+      this.lastWindowStatusChangeAtMs = timestampMs;
     }
   }
 
@@ -308,7 +318,37 @@ export class SystemBridge {
   }
 
   toggleWindowMaximize(): void {
-    if (!this.mainWindow || !this.canDragOrMaximizeWindow()) {
+    if (!this.mainWindow) {
+      return;
+    }
+    // On 2in1 PC, AceAppBar (hidden-decor container) already handles double-click maximize/recover natively.
+    // Calling maximize/recover again here bounces a just-maximized window straight back via recover().
+    if (deviceInfo.deviceType === '2in1') {
+      return;
+    }
+    const now = Date.now();
+    if (
+      this.lastWindowStatusChangeAtMs > 0 &&
+      now >= this.lastWindowStatusChangeAtMs &&
+      now - this.lastWindowStatusChangeAtMs < 650
+    ) {
+      hilog.info(
+        DOMAIN,
+        TAG,
+        'Skipped toggleWindowMaximize: system already changed window status %{public}dms ago',
+        now - this.lastWindowStatusChangeAtMs
+      );
+      return;
+    }
+    let liveFree = this.inFreeWindowMode;
+    try {
+      if (deviceInfo.deviceType === 'tablet') {
+        liveFree = this.mainWindow.isInFreeWindowMode();
+      }
+    } catch {
+      liveFree = this.inFreeWindowMode;
+    }
+    if (!liveFree || !this.windowDecorHidden) {
       return;
     }
     try {
@@ -317,6 +357,7 @@ export class SystemBridge {
         status === window.WindowStatusType.MAXIMIZE ||
         status === window.WindowStatusType.FULL_SCREEN
       ) {
+        this.lastWindowStatusChangeAtMs = now;
         this.mainWindow.recover().catch((err: Object) => {
           hilog.warn(DOMAIN, TAG, 'window.recover failed: %{public}s', JSON.stringify(err));
         });
@@ -324,6 +365,7 @@ export class SystemBridge {
         status === window.WindowStatusType.FLOATING ||
         status === window.WindowStatusType.SPLIT_SCREEN
       ) {
+        this.lastWindowStatusChangeAtMs = now;
         this.mainWindow
           .maximize(window.MaximizePresentation.EXIT_IMMERSIVE)
           .catch((err: Object) => {

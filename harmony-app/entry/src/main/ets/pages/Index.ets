@@ -43,7 +43,8 @@ import {
   STORAGE_KEY_RESUME_SIGNAL,
   STORAGE_KEY_SAFE_AREA,
   STORAGE_KEY_TITLE_BUTTON_RECT,
-  STORAGE_KEY_WINDOW_ENV
+  STORAGE_KEY_WINDOW_ENV,
+  STORAGE_KEY_WINDOW_STATUS_CHANGE_AT
 } from '../entryability/EntryAbility';
 
 const TAG = 'OrcaIndexPage';
@@ -165,6 +166,7 @@ struct Index {
     '{"deviceType":"phone","inFreeWindowMode":false,"windowStatus":0,"decorHidden":false}';
   @StorageProp(STORAGE_KEY_POINTER_DEVICE) @Watch('onPointerDeviceChanged') pointerDeviceJson: string =
     '{"hasPointerDevice":false,"hasMouseOrTouchpad":false}';
+  @StorageProp(STORAGE_KEY_WINDOW_STATUS_CHANGE_AT) @Watch('onWindowStatusChangeAtUpdated') windowStatusChangeAt: number = 0;
   @StorageProp(STORAGE_KEY_KEYBOARD_HEIGHT) @Watch('onKeyboardChanged') keyboardHeight: number = 0;
   @StorageProp(STORAGE_KEY_COLOR_SCHEME) @Watch('onColorSchemeChanged') colorScheme: string = 'dark';
   @StorageProp(STORAGE_KEY_DEEP_LINK) @Watch('onDeepLinkChanged') deepLink: string = '';
@@ -890,6 +892,12 @@ struct Index {
       }
     } catch {
       // Ignore malformed pointerDevice JSON
+    }
+  }
+
+  onWindowStatusChangeAtUpdated(): void {
+    if (this.windowStatusChangeAt > 0) {
+      this.bridge?.noteWindowStatusChanged(this.windowStatusChangeAt);
     }
   }
 

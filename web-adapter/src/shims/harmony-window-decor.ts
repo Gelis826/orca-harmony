@@ -532,11 +532,21 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
   dragBridgeInstalled = true
 
   let pendingDrag: { startX: number; startY: number; pointerId: number } | null = null
+  let lastPointerDownType: string = ''
+  let lastStatusAtPointerDown = -1
+  let dblClickTimer: ReturnType<typeof setTimeout> | null = null
   let reportRafId = 0
   let mo: MutationObserver | null = null
 
   const clearPendingDrag = () => {
     pendingDrag = null
+  }
+
+  const clearDblClickTimer = () => {
+    if (dblClickTimer !== null) {
+      clearTimeout(dblClickTimer)
+      dblClickTimer = null
+    }
   }
 
   const pushDragRegionsNow = () => {
@@ -566,6 +576,8 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
   }
 
   const onPointerDown = (event: PointerEvent) => {
+    lastPointerDownType = event.pointerType
+    lastStatusAtPointerDown = currentWindowEnv?.windowStatus ?? -1
     if (event.pointerType !== 'mouse' || event.button !== 0 || event.detail !== 1) {
       pendingDrag = null
       return
@@ -604,10 +616,16 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
 
   const onDblClick = (event: MouseEvent) => {
     pendingDrag = null
+    clearDblClickTimer()
     if (event.button !== 0) {
       return
     }
-    if (document.documentElement?.dataset?.orcaInput && document.documentElement.dataset.orcaInput !== 'mouse') {
+    // 2in1 AceAppBar already handles double-click maximize/recover natively; calling toggleWindowMaximize()
+    // from Web causes a double-toggle bounce (maximize -> immediate recover).
+    if (currentWindowEnv?.deviceType === '2in1') {
+      return
+    }
+    if (lastPointerDownType && lastPointerDownType !== 'mouse') {
       return
     }
     if (!isWithinTopDragZone(event.clientX, event.clientY)) {
@@ -616,11 +634,22 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     if (isInteractiveDecorTarget(event.target)) {
       return
     }
-    try {
-      getNativeHarmonyBridge()?.toggleWindowMaximize()
-    } catch {
-      // Ignore bridge errors on unsupported window states
-    }
+    const statusBefore = lastStatusAtPointerDown >= 0
+      ? lastStatusAtPointerDown
+      : (currentWindowEnv?.windowStatus ?? -1)
+    // Defer slightly so tablet AceAppBar (if it handles double-click natively) finishes transitioning first.
+    dblClickTimer = setTimeout(() => {
+      dblClickTimer = null
+      const statusNow = currentWindowEnv?.windowStatus ?? -1
+      if (statusBefore >= 0 && statusNow !== statusBefore) {
+        return
+      }
+      try {
+        getNativeHarmonyBridge()?.toggleWindowMaximize()
+      } catch {
+        // Ignore bridge errors on unsupported window states
+      }
+    }, 160)
   }
 
   const unsubModal = subscribeVisibleHarmonyModalCount(schedulePushDragRegions)
@@ -645,6 +674,7 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
   return () => {
     dragBridgeInstalled = false
     pendingDrag = null
+    clearDblClickTimer()
     lastReportedDragRegionsJson = ''
     if (reportRafId && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(reportRafId)

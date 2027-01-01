@@ -364,6 +364,10 @@ export class OrcaHarmonyBridge {
     }
   }
 
+  noteWindowStatusChanged(timestampMs: number): void {
+    this.systemBridge.noteWindowStatusChanged(timestampMs);
+  }
+
   updatePointerDevice(state: PointerDevicePayload): void {
     this.pointerDevice = state;
     if (this.pageReady) {
