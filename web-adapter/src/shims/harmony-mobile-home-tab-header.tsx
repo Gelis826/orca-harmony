@@ -30,8 +30,16 @@ export function MobileHomeTabHeader(
     return <UpstreamMobileHomeTabHeader {...props} />
   }
 
+  const create =
+    rightClearance > 0 && props.create ? (
+      <View style={{ paddingRight: rightClearance, flexDirection: 'row', alignItems: 'center' }}>
+        {props.create}
+      </View>
+    ) : (
+      props.create
+    )
   const trailing =
-    rightClearance > 0 && props.trailing ? (
+    rightClearance > 0 && !props.create && props.trailing ? (
       <View style={{ paddingRight: rightClearance, flexDirection: 'row', alignItems: 'center' }}>
         {props.trailing}
       </View>
@@ -41,7 +49,7 @@ export function MobileHomeTabHeader(
 
   return (
     <View ref={hostRef as never} style={{ width: '100%' }}>
-      <UpstreamMobileHomeTabHeader {...props} trailing={trailing} />
+      <UpstreamMobileHomeTabHeader {...props} trailing={trailing} create={create} />
     </View>
   )
 }

@@ -515,7 +515,9 @@ export const FORCE_NATIVE_OVER_WEB = new Set([
   'src/layout/reserved-regions',
   'src/layout/use-fold-split',
   'src/layout/use-shell-side-rail',
+  'src/navigation/home-tab-request',
   'src/navigation/host-stack',
+  'src/navigation/open-beside',
   'src/navigation/restore/launch-place-session',
   'src/navigation/route-handoff',
   'src/navigation/use-workspace-peer-route-support',
@@ -1375,6 +1377,22 @@ function createBuildOptions(
       '@orca-upstream-mobile-home-tab-bar': resolve(
         mobileDir,
         'src/home/tabs/MobileHomeTabBar.tsx'
+      ),
+      '@orca-upstream-settings-screen-frame': resolve(
+        mobileDir,
+        'src/settings/settings-screen-frame.tsx'
+      ),
+      '@orca-upstream-mobile-settings-menu': resolve(
+        mobileDir,
+        'src/settings/mobile-settings-menu.tsx'
+      ),
+      '@orca-upstream-mobile-onboarding-page': resolve(
+        mobileDir,
+        'src/onboarding/MobileOnboardingPage.tsx'
+      ),
+      '@orca-upstream-mobile-onboarding-plan': resolve(
+        mobileDir,
+        'src/onboarding/mobile-onboarding-plan.ts'
       ),
       '@orca-upstream-host-stack-navigation': resolve(
         mobileDir,

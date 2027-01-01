@@ -43,7 +43,9 @@ export function NavBar(props: ComponentProps<typeof UpstreamNavBar>) {
     return <UpstreamNavBar {...props} />
   }
   const needsTrailingClearance =
-    rightClearance > 0 && props.trailing !== undefined && props.trailing !== null && props.trailing !== false
+    rightClearance > 0 &&
+    ((props.trailing !== undefined && props.trailing !== null && props.trailing !== false) ||
+      (props.create !== undefined && props.create !== null && props.create !== false))
 
   return (
     <View ref={hostRef as never} style={{ width: '100%' }}>

@@ -17,8 +17,8 @@ import {
   MobileOnboardingPage,
   type MobileOnboardingBusyChoice,
   type NotificationOnboardingChoice
-} from '../../../orca-upstream/mobile/src/onboarding/MobileOnboardingPage'
-import { parseMobileOnboardingSteps } from '../../../orca-upstream/mobile/src/onboarding/mobile-onboarding-plan'
+} from '@orca-upstream-mobile-onboarding-page'
+import { parseMobileOnboardingSteps } from '@orca-upstream-mobile-onboarding-plan'
 import { PUSH_CURVE, PUSH_SLIDE_MS } from '../../../orca-upstream/mobile/src/navigation/push-motion'
 import { useReduceMotion } from '../../../orca-upstream/mobile/src/platform/accessibility/use-reduced-motion'
 import { mobileOnboardingStylesSheet } from '../../../orca-upstream/mobile/src/onboarding/mobile-onboarding-styles'

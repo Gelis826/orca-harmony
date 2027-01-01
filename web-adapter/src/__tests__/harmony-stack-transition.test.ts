@@ -480,7 +480,6 @@ describe('S1 v2 single-layer opaque card stack transition', () => {
       useRouteShown: () => currentRouteShown
     }))
     vi.doMock('@orca-upstream-mobile-home-tab-bar', () => ({
-      HOME_RAIL_MIN_HEIGHT: 260,
       homeTabBarHeight: (inset: number) => 56 + inset,
       HomeTabPane: ({ children }: { children: React.ReactNode }) => children,
       MobileHomeTabBar: () => null,

@@ -72,6 +72,23 @@ vi.mock('@orca-upstream-host-update-notice', async () => {
     HostUpdateNotice: () => R.createElement('div', null, 'host-update')
   }
 })
+vi.mock('@orca-upstream-settings-screen-frame', async () => {
+  const R = await import('react')
+  return {
+    SettingsNavBar: ({ title }: { title: string }) => R.createElement('div', null, title),
+    SettingsScreen: ({ title, children }: { title: string; children?: React.ReactNode }) =>
+      R.createElement('div', null, R.createElement('h1', null, title), children),
+    SettingsSection: ({
+      title,
+      children
+    }: {
+      title?: string
+      children?: React.ReactNode
+    }) => R.createElement('section', null, title ? R.createElement('h2', null, title) : null, children),
+    SettingsNote: ({ children }: { children?: React.ReactNode }) =>
+      R.createElement('p', null, children)
+  }
+})
 vi.mock('@orca-upstream-host-route-exit', () => ({
   leaveHostRoute: () => {}
 }))

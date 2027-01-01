@@ -224,6 +224,10 @@ export default defineConfig({
         mobileDir,
         'src/home/tabs/MobileHomeTabBar.tsx'
       ),
+      '@orca-upstream-settings-screen-frame': resolve(
+        mobileDir,
+        'src/settings/settings-screen-frame.tsx'
+      ),
       '@react-native-async-storage/async-storage': resolve(adapterDir, 'src/shims/async-storage.ts'),
       'lucide-react-native': resolve(mobileDir, 'node_modules/lucide-react-native'),
       'react-native-svg': resolve(

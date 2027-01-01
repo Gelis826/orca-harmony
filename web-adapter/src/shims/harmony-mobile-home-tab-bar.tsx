@@ -11,7 +11,6 @@ import {
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
-  HOME_RAIL_MIN_HEIGHT,
   homeTabBarHeight,
   HomeTabPane as UpstreamHomeTabPane,
   MobileHomeTabBar as UpstreamMobileHomeTabBar,
@@ -53,7 +52,7 @@ import {
   POP_TAB_BAR_REVEAL_DELAY_MS
 } from './harmony-stack-transition-state'
 
-export { HOME_RAIL_MIN_HEIGHT, homeTabBarHeight, useHomeTabLabels, type HomeTabBadges }
+export { homeTabBarHeight, useHomeTabLabels, type HomeTabBadges }
 
 export {
   __resetHomeOverlayInsetForTests,

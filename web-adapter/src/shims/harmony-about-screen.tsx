@@ -35,7 +35,7 @@ import { useMobileColors } from '../../../orca-upstream/mobile/src/theme/use-mob
 import {
   SettingsScreen,
   SettingsSection
-} from '../../../orca-upstream/mobile/src/settings/settings-screen-frame'
+} from '@orca-upstream-settings-screen-frame'
 
 function GithubIcon({ size = 18, color }: { size?: number; color?: string }) {
   const colors = useMobileColors()

@@ -374,7 +374,6 @@ describe('Round 3 Red-Team Fixes (R3-C1, R3-H1..H5, R3-M1..M4, R3-L1..L3)', () =
         InsideHarmonyModalContext: React.createContext(false)
       }))
       vi.doMock('@orca-upstream-mobile-home-tab-bar', () => ({
-        HOME_RAIL_MIN_HEIGHT: 260,
         homeTabBarHeight: (inset: number) => 56 + inset,
         HomeTabPane: ({ children }: { children: React.ReactNode }) => children,
         MobileHomeTabBar: upstreamTabBarSpy,

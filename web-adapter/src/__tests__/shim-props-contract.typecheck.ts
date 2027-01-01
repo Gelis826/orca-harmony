@@ -1,16 +1,15 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 // Direct upstream React UI component imports (zero transitive Node/desktop type errors)
-import type UpstreamAboutScreen from '../../../orca-upstream/mobile/src/settings/about-screen'
 import type { NotificationOnboardingPreview as UpstreamNotificationOnboardingPreview } from '../../../orca-upstream/mobile/src/onboarding/NotificationOnboardingPreview'
 import type { SideSafeArea as UpstreamSideSafeArea } from '../../../orca-upstream/mobile/src/layout/side-safe-area'
 import type {
   MobileHomeTabBar as UpstreamMobileHomeTabBar,
   HomeTabPane as UpstreamHomeTabPane
 } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabBar'
-import type { NavBar as UpstreamNavBar } from '../../../orca-upstream/mobile/src/components/nav-bar/NavBar'
+import type { NavBar as UpstreamNavBar } from '@orca-upstream-nav-bar'
 import type { BottomSearchBar as UpstreamBottomSearchBar } from '@orca-upstream-bottom-search-bar'
-import type { MobileHomeTabHeader as UpstreamMobileHomeTabHeader } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabHeader'
+import type { MobileHomeTabHeader as UpstreamMobileHomeTabHeader } from '@orca-upstream-mobile-home-tab-header'
 import type { NativeStackView as UpstreamNativeStackView } from 'expo-router/build/react-navigation/native-stack/views/NativeStackView'
 import type * as UpstreamGlassSurface from '../../../orca-upstream/mobile/src/components/glass/glass-surface'
 
@@ -62,6 +61,16 @@ type AssertShimCoversUpstream<UpstreamProps, ShimProps> =
 // Re-check against upstream whenever `sync-upstream.mjs --check-drift` flags these files:
 //   - orca-upstream/mobile/src/components/host-connection/ProtocolBlockScreen.tsx:20-29
 //   - orca-upstream/mobile/app/mobile-onboarding.tsx:1-30
+//   - orca-upstream/mobile/src/home/tabs/MobileHomeTabHeader.tsx:31-42
+//   - orca-upstream/mobile/src/components/nav-bar/NavBar.tsx:96-120
+//   - orca-upstream/mobile/src/settings/about-screen.tsx:31-45
+type UpstreamAboutScreenProps = {
+  onBack: () => void
+  openExternal: (url: string) => Promise<unknown>
+  versionLabel: string
+  onVersionPress?: () => void
+  children?: ReactNode
+}
 type UpstreamProtocolBlockScreenProps = { verdict: HarmonyBlockedVerdict }
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 type UpstreamMobileOnboardingRouteProps = {}
@@ -70,7 +79,7 @@ type UpstreamMobileOnboardingRouteProps = {}
 type AssertTrue<T extends true> = T
 export type _AboutScreenContract = AssertTrue<
   AssertShimCoversUpstream<
-    ComponentProps<typeof UpstreamAboutScreen>,
+    UpstreamAboutScreenProps,
     ComponentProps<typeof HarmonyAboutScreen>
   >
 >

@@ -110,6 +110,8 @@ declare module '@orca-upstream-nav-bar' {
     subtitle?: ReactNode
     center?: ReactNode
     trailing?: ReactNode
+    trailingInBar?: boolean
+    create?: ReactNode
     accessory?: ReactNode
     style?: StyleProp<ViewStyle>
     grouped?: boolean
@@ -133,6 +135,7 @@ declare module '@orca-upstream-mobile-home-tab-header' {
     title?: string
     tabTitle: MobileHomeTabTitleState
     trailing?: ReactNode
+    create?: ReactNode
     note?: ReactNode
     computer?: unknown
   }>
@@ -145,7 +148,6 @@ declare module '@orca-upstream-mobile-home-tab-bar' {
     HomeBarItemId,
     HomeTabId
   } from '../../../orca-upstream/mobile/src/home/tabs/home-tabs'
-  export const HOME_RAIL_MIN_HEIGHT: number
   export function homeTabBarHeight(bottomInset: number): number
   export type HomeTabBadges = Partial<Record<HomeBarItemId, number>>
   export function useHomeTabLabels(): Record<HomeBarItemId, string>
@@ -538,6 +540,78 @@ declare module '@orca-upstream-notification-permissions' {
 declare module '@orca-upstream-session-view-preferences' {
   export type MobileSessionView = 'chat' | 'terminal'
   export function saveDefaultSessionView(view: MobileSessionView): Promise<void>
+}
+
+declare module '@orca-upstream-settings-screen-frame' {
+  import type { ComponentType, ReactNode } from 'react'
+  export const SettingsNavBar: ComponentType<{
+    title: string
+    onBack: () => void
+    trailing?: ReactNode
+    center?: ReactNode
+  }>
+  export const SettingsScreen: ComponentType<{
+    title: string
+    onBack: () => void
+    trailing?: ReactNode
+    center?: ReactNode
+    children: ReactNode
+    overlays?: ReactNode
+  }>
+  export const SettingsSection: ComponentType<{
+    title?: string
+    trailing?: ReactNode
+    footer?: ReactNode
+    first?: boolean
+    separatorInset?: number
+    radioGroup?: boolean
+    children: ReactNode
+  }>
+  export const SettingsNote: ComponentType<{
+    children: ReactNode
+    alert?: boolean
+    error?: boolean
+  }>
+}
+
+declare module '@orca-upstream-mobile-settings-menu' {
+  import type { ComponentType } from 'react'
+  export type MobileSettingsMenuItem = {
+    id: string
+    label: string
+    icon: ComponentType<{ size?: number; color?: string }>
+    onPress: () => void
+    route?: string
+    value?: string
+    external?: boolean
+  }
+  export const MobileSettingsSection: ComponentType<{
+    items: MobileSettingsMenuItem[]
+    first?: boolean
+  }>
+}
+
+declare module '@orca-upstream-mobile-onboarding-page' {
+  import type { ComponentType } from 'react'
+  import type { MobileSessionView } from '@orca-upstream-session-view-preferences'
+  export type NotificationOnboardingChoice = 'enable' | 'skip'
+  export type MobileOnboardingBusyChoice = MobileSessionView | NotificationOnboardingChoice | null
+  export const MobileOnboardingPage: ComponentType<{
+    step: 'session-view' | 'notifications'
+    width: number
+    active: boolean
+    busyChoice: MobileOnboardingBusyChoice
+    error: string | null
+    onSessionChoice: (view: MobileSessionView) => void
+    onNotificationChoice: (choice: NotificationOnboardingChoice) => void
+    notificationsBlocked: boolean
+    onOpenSettings: () => void
+  }>
+}
+
+declare module '@orca-upstream-mobile-onboarding-plan' {
+  export type MobileOnboardingStep = 'session-view' | 'notifications'
+  export function parseMobileOnboardingSteps(raw: string | undefined): MobileOnboardingStep[]
 }
 
 declare module '*/build-harmony-web.mjs' {
