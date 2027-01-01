@@ -5,6 +5,34 @@ All notable HarmonyOS NEXT releases of **Orca HarmonyOS NEXT** are documented he
 
 ---
 
+## v0.0.89-hm.3 (2027-01-01)
+
+### 中文更新说明
+- **上游同步（`main` / `7d632756ff`）**：
+  - 零侵入同步官方 `stablyai/orca` 至 `main` 最新提交 `7d632756fff52f2646bc663f9eda3abcf172b887`，版本号升至 `0.0.89.3`（`versionCode: 8903` / `b8903`），`oh-package.json5` 同步至 `0.0.89-hm.3`；
+  - 打包 48 路由（47 按需代码分割）、327 资源 / 201 JS（总计 22.48 MB），启用 React Compiler；
+  - 适配上游新增导出与路径别名（`home-tab-request`、`open-beside`、`@orca-upstream-settings-screen-frame`、`@orca-upstream-mobile-settings-menu`、`@orca-upstream-mobile-onboarding-page` / `plan`、`trailingInBar`、`create`、`route`），移除已废弃的 `HOME_RAIL_MIN_HEIGHT`，补齐单测与 Props 契约类型检查。
+- **转场动效、底栏回归与 UI 质感**：
+  - 修复上游移除 `HomeTabBarUnderKeyboard` 后原生 `HdsTabs` 底栏退化问题（`82f01f5`），并新增回归锁测试与 `hilog` 门禁（`bd6ba7c`）；
+  - 上线 S1 v2 单层不透明卡片推拉转场与会话页按需预热（`73e8a22`），消除栈切页闪烁；
+  - 恢复零模糊边缘高光表面（`harmony-glass-surface.ts`），优化触觉反馈与隐私弹窗过渡细节（`38cc786`）。
+- **WebSocket 链路性能**：
+  - 将 `ws.send` 出站路径切换至双向 `WebMessagePort` 零序列化通道（`bd6ba7c`），降低中继消息跨桥开销。
+
+### English What's Changed
+- **Upstream Sync (`main` / `7d632756ff`)**:
+  - Zero-invasively synced official `stablyai/orca` to `main` HEAD `7d632756fff52f2646bc663f9eda3abcf172b887`, bumping `versionName` to `0.0.89.3` (`versionCode: 8903` / `b8903`) and `oh-package.json5` to `0.0.89-hm.3`;
+  - Bundles 48 routes (47 code-split), 327 assets / 201 JS (22.48 MB total) with React Compiler enabled;
+  - Realigned `FORCE_NATIVE_OVER_WEB` and aliases (`home-tab-request`, `open-beside`, `@orca-upstream-settings-screen-frame`, `@orca-upstream-mobile-settings-menu`, `@orca-upstream-mobile-onboarding-page` / `plan`), updated props (`trailingInBar`, `create`, `route`), removed deprecated `HOME_RAIL_MIN_HEIGHT`, and updated tests and props contract typechecks.
+- **Transitions, Native Tab Bar Regression & UI Polish**:
+  - Restored native `HdsTabs` tab bar after upstream removed `HomeTabBarUnderKeyboard` (`82f01f5`), locked by regression tests and an `hilog` gate (`bd6ba7c`);
+  - Landed S1 v2 single-layer opaque card stack transitions and session warmup (`73e8a22`) for flicker-free push/pop navigation;
+  - Restored zero-blur edge highlight surfaces (`harmony-glass-surface.ts`) and refined haptics and privacy dialog transitions (`38cc786`).
+- **WebSocket Pipeline Performance**:
+  - Routed outbound `ws.send` over a bidirectional `WebMessagePort` channel (`bd6ba7c`) to reduce JSBridge overhead on relay traffic.
+
+---
+
 ## v0.0.89-hm.2 (2026-12-31)
 
 ### 中文更新说明
