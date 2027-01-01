@@ -7,6 +7,7 @@ import {
 import type { NativeOrcaHarmonyBridge } from '../bridge/harmony-bridge-protocol'
 import {
   __resetHarmonyWindowDecorForTests,
+  computeElementTopRightClearance,
   computeTitleButtonRightClearance,
   getCurrentTitleButtonRect,
   startHarmonyWindowDecorDragBridge
@@ -127,5 +128,60 @@ describe('HarmonyOS PC freeform window decor (Plan A)', () => {
     const stop = startHarmonyWindowDecorDragBridge()
     expect(typeof stop).toBe('function')
     stop()
+  })
+
+  it('computes accurate top-right decor clearance across phone, freeform, centered, and split layouts', () => {
+    const tabletDecor = { right: 14, top: 10, width: 104, height: 28, decorHidden: true } // full = 126
+    const phoneDecor = { right: 0, top: 0, width: 0, height: 0, decorHidden: false }
+
+    // 1. Phone portrait (no window decor buttons) -> always 0 clearance
+    expect(
+      computeElementTopRightClearance({ top: 0, right: 390, width: 390, height: 54 }, 390, phoneDecor, 16)
+    ).toBe(0)
+
+    // 2. Fullscreen 2-pane split: left sidebar NavBar (340vp wide in 1520vp window) -> 0 clearance
+    expect(
+      computeElementTopRightClearance({ top: 0, right: 340, width: 340, height: 54 }, 1520, tabletDecor, 16)
+    ).toBe(0)
+
+    // 3. Fullscreen 2-pane split during push transition (`translate3d(100%, 0, 0)`) -> never false-positive!
+    expect(
+      computeElementTopRightClearance({ top: 0, right: 1860, width: 340, height: 54 }, 1520, tabletDecor, 16)
+    ).toBe(0)
+
+    // 4. Fullscreen 2-pane split: right detail pane NavBar (touches window right edge, BAR_INSET=16) -> 126 - 16 = 110
+    expect(
+      computeElementTopRightClearance({ top: 0, right: 1520, width: 1180, height: 54 }, 1520, tabletDecor, 16)
+    ).toBe(110)
+
+    // 5. Fullscreen single-column centered Threads tab (720vp col in 1520vp window, outer right = 400 + 16) -> 0 clearance
+    expect(
+      computeElementTopRightClearance({ top: 9, right: 1104, width: 44, height: 44 }, 1520, tabletDecor)
+    ).toBe(0)
+
+    // 6. Freeform medium window centered Threads tab (720vp col in 1136vp window, outer right = 208 + 16) -> 0 clearance
+    expect(
+      computeElementTopRightClearance({ top: 9, right: 912, width: 44, height: 44 }, 1136, tabletDecor)
+    ).toBe(0)
+
+    // 7. Narrow freeform window centered Threads tab (720vp col in 800vp window, outer right = 40 + 16 = 56) -> 126 - 56 = 70
+    expect(
+      computeElementTopRightClearance({ top: 9, right: 744, width: 44, height: 44 }, 800, tabletDecor)
+    ).toBe(70)
+
+    // 8. Very narrow freeform window (500vp wide, full-width col with 16vp screenInset) -> 126 - 16 = 110
+    expect(
+      computeElementTopRightClearance({ top: 9, right: 484, width: 44, height: 44 }, 500, tabletDecor)
+    ).toBe(110)
+
+    // 9. Larger font scale vertically centers button slightly below 16px but still inside decor band (10 + 28 = 38)
+    expect(
+      computeElementTopRightClearance({ top: 20, right: 484, width: 44, height: 44 }, 500, tabletDecor)
+    ).toBe(110)
+
+    // 10. Lower sheet / modal header below top decor band -> 0 clearance
+    expect(
+      computeElementTopRightClearance({ top: 64, right: 500, width: 500, height: 54 }, 500, tabletDecor, 16)
+    ).toBe(0)
   })
 })

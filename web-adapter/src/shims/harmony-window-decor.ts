@@ -78,11 +78,115 @@ export function getCurrentTitleButtonRect(): HarmonyTitleButtonRect {
   return currentRect ?? EMPTY_TITLE_BUTTON_RECT
 }
 
+export interface DecorBoxBounds {
+  top: number
+  right: number
+  width: number
+  height: number
+}
+
+export interface TopRightDecorClearanceOptions {
+  /**
+   * Built-in horizontal right padding (in vp / CSS px) already inside the measured element
+   * (e.g. `NavBar`'s `BAR_INSET = 16`). Subtracted from the required clearance so we never
+   * double-count it and leave an oversized gap next to the floating 3-button controls.
+   */
+  existingRightInset?: number
+  /**
+   * Optional container ref observed with `ResizeObserver` alongside `ref`. Useful when
+   * `ref` points to a compact trailing action slot whose own size never changes on pane/column
+   * layout updates, while its outer header bar resizes.
+   */
+  observeRef?: RefObject<unknown>
+  /**
+   * When `false`, skips measurement and returns `0` (e.g. when a header has no trailing actions).
+   */
+  enabled?: boolean
+}
+
 export function computeTitleButtonRightClearance(rect: HarmonyTitleButtonRect): number {
   if (!rect.decorHidden || rect.width <= 0) {
     return 0
   }
   return Math.ceil(rect.width + rect.right + CLEARANCE_GAP_PX)
+}
+
+/**
+ * Computes the extra right padding (in vp / CSS px) a header element needs so its trailing
+ * controls clear the floating HarmonyOS PC/freeform top-right 3-button controls.
+ *
+ * Returns `0` when:
+ * - the system title bar is visible (`!rect.decorHidden`) or button width is `<= 0`
+ * - the element has zero size or lies below the top title-button band (sheets/modals/lower panes)
+ * - the element is translated off-screen past the right viewport edge (e.g. push transitions)
+ * - the element's right edge ends far enough left of the 3-button zone (e.g. split left sidebar
+ *   or centered `maxWidth` column with sufficient natural right margin)
+ */
+export function computeElementTopRightClearance(
+  box: DecorBoxBounds,
+  viewportWidth: number,
+  rect: HarmonyTitleButtonRect,
+  existingRightInset = 0
+): number {
+  const fullClearance = computeTitleButtonRightClearance(rect)
+  if (fullClearance <= 0 || viewportWidth <= 0) {
+    return 0
+  }
+  if (box.width <= 0 || box.height <= 0) {
+    return 0
+  }
+  const topBandLimit = Math.max(TOP_EDGE_TOLERANCE_PX, rect.top + rect.height)
+  if (box.top > topBandLimit || box.top + box.height <= 0) {
+    return 0
+  }
+  const outerRightSpace = viewportWidth - box.right
+  if (outerRightSpace < -RIGHT_EDGE_TOLERANCE_PX) {
+    return 0
+  }
+  const safeOuterRightSpace = Math.max(0, outerRightSpace)
+  const safeExistingInset = Math.max(0, existingRightInset)
+  return Math.max(0, Math.ceil(fullClearance - safeOuterRightSpace - safeExistingInset))
+}
+
+/**
+ * Measures an element's layout box in viewport coordinates using the `offsetParent` chain so
+ * CSS `transform` animations (such as stack push `translate3d(100%, 0, 0)`) never corrupt
+ * top-right decor clearance detection during mount or transition frames.
+ */
+function measureLayoutBox(el: HTMLElement): DecorBoxBounds | null {
+  if (typeof el.offsetWidth !== 'number' || typeof el.offsetHeight !== 'number') {
+    if (typeof el.getBoundingClientRect === 'function') {
+      const box = el.getBoundingClientRect()
+      return {
+        top: box.top,
+        right: box.right,
+        width: box.width,
+        height: box.height
+      }
+    }
+    return null
+  }
+  const width = el.offsetWidth
+  const height = el.offsetHeight
+  let left = 0
+  let top = 0
+  let node: HTMLElement | null = el
+  while (node) {
+    left += node.offsetLeft || 0
+    top += node.offsetTop || 0
+    const parent = node.offsetParent as HTMLElement | null
+    if (parent) {
+      left += (parent.clientLeft || 0) - (parent.scrollLeft || 0)
+      top += (parent.clientTop || 0) - (parent.scrollTop || 0)
+    }
+    node = parent
+  }
+  return {
+    top,
+    right: left + width,
+    width,
+    height
+  }
 }
 
 export function applyTitleButtonRectCssVars(rect: HarmonyTitleButtonRect): void {
@@ -117,35 +221,47 @@ export function useHarmonyTitleButtonRect(): HarmonyTitleButtonRect {
 }
 
 /**
- * Computes whether a header element sits at the top-right edge of the HarmonyOS PC/freeform
- * window where the system 3-button controls float, and returns the exact right clearance in px.
- * Returns `0` for left-sidebar headers in wide split-pane layout, modal headers, and phones.
+ * Computes the exact extra right clearance (in vp / CSS px) a header element needs to avoid
+ * overlapping the floating HarmonyOS PC/freeform top-right 3-button controls.
+ * Returns `0` for left-sidebar headers in wide split-pane layout, centered max-width columns
+ * that do not reach the 3-button zone, modal/sheet headers below the top band, and phones.
  */
-export function useTopRightWindowDecorClearance(ref: RefObject<unknown>): number {
+export function useTopRightWindowDecorClearance(
+  ref: RefObject<unknown>,
+  options?: TopRightDecorClearanceOptions
+): number {
   const titleButtonRect = useHarmonyTitleButtonRect()
-  const rightClearance = computeTitleButtonRightClearance(titleButtonRect)
-  const [touchesTopRight, setTouchesTopRight] = useState(false)
+  const enabled = options?.enabled ?? true
+  const existingRightInset = options?.existingRightInset ?? 0
+  const observeRef = options?.observeRef
+  const fullClearance = computeTitleButtonRightClearance(titleButtonRect)
+  const [clearance, setClearance] = useState(0)
 
   useEffect(() => {
-    if (rightClearance <= 0 || typeof window === 'undefined') {
-      setTouchesTopRight(false)
+    if (!enabled || fullClearance <= 0 || typeof window === 'undefined') {
+      setClearance((prev) => (prev === 0 ? prev : 0))
       return
     }
     const node = ref.current
-    if (!node || typeof (node as { getBoundingClientRect?: unknown }).getBoundingClientRect !== 'function') {
-      setTouchesTopRight(false)
+    if (!node) {
+      setClearance((prev) => (prev === 0 ? prev : 0))
       return
     }
     const element = node as HTMLElement
 
     const measure = () => {
-      const box = element.getBoundingClientRect()
-      const hit =
-        box.width > 0 &&
-        box.height > 0 &&
-        box.top <= TOP_EDGE_TOLERANCE_PX &&
-        window.innerWidth - box.right <= RIGHT_EDGE_TOLERANCE_PX
-      setTouchesTopRight((prev) => (prev === hit ? prev : hit))
+      const box = measureLayoutBox(element)
+      if (!box) {
+        setClearance((prev) => (prev === 0 ? prev : 0))
+        return
+      }
+      const next = computeElementTopRightClearance(
+        box,
+        window.innerWidth,
+        titleButtonRect,
+        existingRightInset
+      )
+      setClearance((prev) => (prev === next ? prev : next))
     }
 
     measure()
@@ -158,6 +274,10 @@ export function useTopRightWindowDecorClearance(ref: RefObject<unknown>): number
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(measure)
       ro.observe(element)
+      const observedNode = observeRef?.current
+      if (observedNode && observedNode !== element && typeof Element !== 'undefined' && observedNode instanceof Element) {
+        ro.observe(observedNode)
+      }
     }
 
     return () => {
@@ -167,9 +287,16 @@ export function useTopRightWindowDecorClearance(ref: RefObject<unknown>): number
       window.removeEventListener('resize', measure)
       ro?.disconnect()
     }
-  }, [ref, rightClearance, titleButtonRect.top, titleButtonRect.height])
+  }, [
+    ref,
+    observeRef,
+    enabled,
+    existingRightInset,
+    fullClearance,
+    titleButtonRect
+  ])
 
-  return touchesTopRight ? rightClearance : 0
+  return enabled && fullClearance > 0 ? clearance : 0
 }
 
 const INTERACTIVE_TAGS = new Set([

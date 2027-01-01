@@ -18,29 +18,42 @@ export { useMobileHomeTabTitle, type MobileHomeTabTitleState }
  * On phones and non-freeform tablets (`!decorHidden`), renders `UpstreamMobileHomeTabHeader`
  * directly with zero extra wrapper nodes. On PC / freeform windows, keeps the header's
  * `groupedPage` backdrop and bottom divider full-bleed behind the floating 3-button controls
- * while shifting trailing actions (such as Feed's Settings gear) left of `getTitleButtonRect()`.
+ * while measuring the actual trailing action slot (which may sit inside a centered `maxWidth`
+ * column on wide windows or inside a left split pane) so buttons shift only by the exact
+ * amount that actually overlaps `getTitleButtonRect()`.
  */
 export function MobileHomeTabHeader(
   props: ComponentProps<typeof UpstreamMobileHomeTabHeader>
 ) {
   const hostRef = useRef<unknown>(null)
+  const actionRef = useRef<unknown>(null)
   const { decorHidden } = useHarmonyTitleButtonRect()
-  const rightClearance = useTopRightWindowDecorClearance(hostRef)
+  const hasCreate = Boolean(props.create)
+  const hasTrailing = Boolean(props.trailing)
+  const hasAction = hasCreate || hasTrailing
+  const rightClearance = useTopRightWindowDecorClearance(actionRef, {
+    observeRef: hostRef,
+    enabled: decorHidden && hasAction
+  })
   if (!decorHidden) {
     return <UpstreamMobileHomeTabHeader {...props} />
   }
 
-  const create =
-    rightClearance > 0 && props.create ? (
-      <View style={{ paddingRight: rightClearance, flexDirection: 'row', alignItems: 'center' }}>
-        {props.create}
-      </View>
-    ) : (
-      props.create
-    )
+  const actionStyle =
+    rightClearance > 0
+      ? { paddingRight: rightClearance, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 }
+      : { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 8 }
+
+  const create = hasCreate ? (
+    <View ref={actionRef as never} style={actionStyle}>
+      {props.create}
+    </View>
+  ) : (
+    props.create
+  )
   const trailing =
-    rightClearance > 0 && !props.create && props.trailing ? (
-      <View style={{ paddingRight: rightClearance, flexDirection: 'row', alignItems: 'center' }}>
+    !hasCreate && hasTrailing ? (
+      <View ref={actionRef as never} style={actionStyle}>
         {props.trailing}
       </View>
     ) : (
