@@ -52,6 +52,7 @@ function installMockWindow(bridge?: Partial<NativeOrcaHarmonyBridge>): Window {
       hideSplashScreen: () => {},
       startWindowMoving: () => {},
       toggleWindowMaximize: () => {},
+    setWindowDragRegionsJson: () => {},
       fileReadSync: () => null,
       fileWriteSync: () => true,
       fileStatJson: () => '{"exists":false,"isDirectory":false,"size":0,"modificationTime":null}',

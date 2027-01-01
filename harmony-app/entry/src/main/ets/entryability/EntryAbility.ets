@@ -4,12 +4,15 @@ import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
+import { inputDevice } from '@kit.InputKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   AppResumeSignalPayload,
   MemoryWarningSignalPayload,
+  PointerDevicePayload,
   SafeAreaInsetsPayload,
-  TitleButtonRectPayload
+  TitleButtonRectPayload,
+  WindowEnvPayload
 } from '../bridge/BridgeTypes';
 
 const TAG = 'OrcaEntryAbility';
@@ -36,6 +39,11 @@ export const STORAGE_KEY_APPEARANCE_PREF = 'orcaAppearancePreference';
 export const STORAGE_KEY_FONT_SIZE_SCALE = 'orcaFontSizeScale';
 export const STORAGE_KEY_RESUME_SIGNAL = 'orcaResumeSignal';
 export const STORAGE_KEY_MEMORY_WARNING = 'orcaMemoryWarning';
+export const STORAGE_KEY_WINDOW_ENV = 'orcaWindowEnv';
+export const STORAGE_KEY_POINTER_DEVICE = 'orcaPointerDevice';
+export const STORAGE_KEY_DECOR_HIDDEN = 'orcaDecorHidden';
+
+const INPUT_DEVICE_DEBOUNCE_MS = 120;
 
 export default class EntryAbility extends UIAbility {
   private mainWindow: window.Window | null = null;
@@ -53,9 +61,19 @@ export default class EntryAbility extends UIAbility {
   private contentLoaded: boolean = false;
   private windowDecorHidden: boolean = false;
   private inFreeWindowMode: boolean = false;
+  private hasPointerDevice: boolean = false;
+  private hasMouseOrTouchpad: boolean = false;
+  private inputDeviceTimer: number = -1;
+  private inputDeviceRefreshSeq: number = 0;
+  private inputDeviceListenerRegistered: boolean = false;
   private insetResyncTimer: number = -1;
   private lastSafeAreaJson: string = '';
   private lastTitleButtonRectJson: string = '';
+  private lastWindowEnvJson: string = '';
+  private lastPointerDeviceJson: string = '';
+  private readonly inputDeviceChangeHandler = (_data: inputDevice.DeviceListener): void => {
+    this.scheduleInputDeviceRefresh();
+  };
 
   private clampFontSizeScale(raw: number | undefined): number {
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) {
@@ -131,6 +149,11 @@ export default class EntryAbility extends UIAbility {
       STORAGE_KEY_FONT_SIZE_SCALE,
       this.clampFontSizeScale(this.context.config.fontSizeScale)
     );
+    this.hasPointerDevice = Boolean(this.context.config.hasPointerDevice);
+    this.hasMouseOrTouchpad = false;
+    this.publishDecorHiddenState();
+    this.publishWindowEnv();
+    this.publishPointerDevice();
 
     this.captureDeepLinkFromWant(want);
     this.captureNotificationTapFromWant(want);
@@ -165,6 +188,11 @@ export default class EntryAbility extends UIAbility {
         this.clampFontSizeScale(newConfig.fontSizeScale)
       );
     }
+    if (newConfig.hasPointerDevice !== undefined) {
+      this.hasPointerDevice = Boolean(newConfig.hasPointerDevice);
+      this.publishPointerDevice();
+      this.scheduleInputDeviceRefresh();
+    }
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
@@ -177,6 +205,9 @@ export default class EntryAbility extends UIAbility {
     this.inFreeWindowMode = false;
     this.lastSafeAreaJson = '';
     this.lastTitleButtonRectJson = '';
+    this.lastWindowEnvJson = '';
+    this.lastPointerDeviceJson = '';
+    this.startInputDeviceObserver();
 
     // Paint the native window background synchronously BEFORE loadContent to eliminate white cold-start flashes.
     const initialScheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
@@ -360,17 +391,22 @@ export default class EntryAbility extends UIAbility {
 
   onDestroy(): void {
     this.clearInsetResyncTimer();
+    this.stopInputDeviceObserver();
     this.cancelBackgroundGrace();
   }
 
   onWindowStageDestroy(): void {
     this.clearInsetResyncTimer();
+    this.stopInputDeviceObserver();
     this.cancelBackgroundGrace();
     this.contentLoaded = false;
     this.windowDecorHidden = false;
     this.inFreeWindowMode = false;
     this.lastSafeAreaJson = '';
     this.lastTitleButtonRectJson = '';
+    this.lastWindowEnvJson = '';
+    this.lastPointerDeviceJson = '';
+    this.publishDecorHiddenState();
     if (this.mainWindow) {
       try {
         this.mainWindow.off('avoidAreaChange');
@@ -469,10 +505,130 @@ export default class EntryAbility extends UIAbility {
       return (
         this.inFreeWindowMode &&
         (status === window.WindowStatusType.FLOATING ||
-          status === window.WindowStatusType.MAXIMIZE)
+          status === window.WindowStatusType.MAXIMIZE ||
+          status === window.WindowStatusType.SPLIT_SCREEN)
       );
     }
     return false;
+  }
+
+  private publishDecorHiddenState(): void {
+    AppStorage.setOrCreate(STORAGE_KEY_DECOR_HIDDEN, this.windowDecorHidden);
+  }
+
+  private publishWindowEnv(): void {
+    const payload: WindowEnvPayload = {
+      deviceType: deviceInfo.deviceType || 'phone',
+      inFreeWindowMode: this.inFreeWindowMode,
+      windowStatus: Number(this.currentWindowStatus),
+      decorHidden: this.windowDecorHidden
+    };
+    const json = JSON.stringify(payload);
+    if (json === this.lastWindowEnvJson) {
+      return;
+    }
+    this.lastWindowEnvJson = json;
+    AppStorage.setOrCreate(STORAGE_KEY_WINDOW_ENV, json);
+  }
+
+  private publishPointerDevice(): void {
+    const payload: PointerDevicePayload = {
+      hasPointerDevice: this.hasPointerDevice,
+      hasMouseOrTouchpad: this.hasMouseOrTouchpad
+    };
+    const json = JSON.stringify(payload);
+    if (json === this.lastPointerDeviceJson) {
+      return;
+    }
+    this.lastPointerDeviceJson = json;
+    AppStorage.setOrCreate(STORAGE_KEY_POINTER_DEVICE, json);
+  }
+
+  private clearInputDeviceTimer(): void {
+    if (this.inputDeviceTimer !== -1) {
+      clearTimeout(this.inputDeviceTimer);
+      this.inputDeviceTimer = -1;
+    }
+  }
+
+  private startInputDeviceObserver(): void {
+    if (!canIUse('SystemCapability.MultimodalInput.Input.InputDevice')) {
+      return;
+    }
+    if (!this.inputDeviceListenerRegistered) {
+      try {
+        inputDevice.on('change', this.inputDeviceChangeHandler);
+        this.inputDeviceListenerRegistered = true;
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'inputDevice.on(change) skipped: %{public}s', JSON.stringify(err));
+      }
+    }
+    this.scheduleInputDeviceRefresh();
+  }
+
+  private stopInputDeviceObserver(): void {
+    this.clearInputDeviceTimer();
+    this.inputDeviceRefreshSeq += 1;
+    if (this.inputDeviceListenerRegistered) {
+      this.inputDeviceListenerRegistered = false;
+      try {
+        inputDevice.off('change', this.inputDeviceChangeHandler);
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'inputDevice.off(change) skipped: %{public}s', JSON.stringify(err));
+      }
+    }
+  }
+
+  private scheduleInputDeviceRefresh(): void {
+    if (!canIUse('SystemCapability.MultimodalInput.Input.InputDevice')) {
+      return;
+    }
+    this.clearInputDeviceTimer();
+    this.inputDeviceTimer = setTimeout(() => {
+      this.inputDeviceTimer = -1;
+      void this.refreshMouseOrTouchpadAsync();
+    }, INPUT_DEVICE_DEBOUNCE_MS);
+  }
+
+  private async refreshMouseOrTouchpadAsync(): Promise<void> {
+    const seq = ++this.inputDeviceRefreshSeq;
+    let foundMouse = false;
+    try {
+      const ids: Array<number> = await inputDevice.getDeviceList();
+      for (let i = 0; i < ids.length; i++) {
+        if (seq !== this.inputDeviceRefreshSeq) {
+          return;
+        }
+        try {
+          const info = await inputDevice.getDeviceInfo(ids[i]);
+          if (info && Array.isArray(info.sources)) {
+            for (let j = 0; j < info.sources.length; j++) {
+              const src = info.sources[j];
+              if (src === 'mouse' || src === 'touchpad') {
+                foundMouse = true;
+                break;
+              }
+            }
+          }
+          if (foundMouse) {
+            break;
+          }
+        } catch {
+          // Skip transient removed device ID
+        }
+      }
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'refreshMouseOrTouchpadAsync skipped: %{public}s', JSON.stringify(err));
+      return;
+    }
+    if (seq !== this.inputDeviceRefreshSeq) {
+      return;
+    }
+    this.hasMouseOrTouchpad = foundMouse;
+    if (foundMouse) {
+      this.hasPointerDevice = true;
+    }
+    this.publishPointerDevice();
   }
 
   private applyDecorButtonStyle(win: window.Window, scheme: string): void {
@@ -543,6 +699,7 @@ export default class EntryAbility extends UIAbility {
     if (!this.contentLoaded || !this.isFreeformDecorDevice()) {
       return;
     }
+    const prevDecorHidden = this.windowDecorHidden;
     this.refreshFreeWindowMode(win);
     const shouldHide = this.shouldHideWindowDecor(this.currentWindowStatus);
     try {
@@ -556,11 +713,17 @@ export default class EntryAbility extends UIAbility {
         }
         const scheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
         this.applyDecorButtonStyle(win, scheme);
+      } else if (prevDecorHidden) {
+        // Restore transparent system bars when leaving free-window / PC mode so multitasking cards have no black top strip.
+        const scheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
+        this.applySystemBarColors(scheme);
       }
     } catch (err) {
       this.windowDecorHidden = false;
       hilog.warn(DOMAIN, TAG, 'setWindowDecorVisible skipped: %{public}s', JSON.stringify(err));
     }
+    this.publishDecorHiddenState();
+    this.publishWindowEnv();
     this.refreshTitleButtonRect(win);
   }
 
@@ -589,7 +752,12 @@ export default class EntryAbility extends UIAbility {
     const shouldFullScreen = !isFloating && !this.shouldHideWindowDecor(status);
     if (forceLayoutPolicy || statusChanged) {
       this.applyLayoutFullScreenPolicy(win, shouldFullScreen);
+      if (statusChanged && !this.windowDecorHidden) {
+        const scheme = AppStorage.get<string>(STORAGE_KEY_COLOR_SCHEME) ?? 'dark';
+        this.applySystemBarColors(scheme);
+      }
     }
+    this.publishWindowEnv();
   }
 
   private syncWindowStatus(win: window.Window, forceLayoutPolicy: boolean): void {

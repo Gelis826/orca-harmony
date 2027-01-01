@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { View } from 'react-native'
 import {
   NavBar as UpstreamNavBar,
@@ -35,8 +35,11 @@ const NAV_BAR_HORIZONTAL_INSET = 16
  *
  * When the system title bar is visible (all phones and non-freeform tablets), renders
  * `UpstreamNavBar` directly with zero extra wrapper nodes. When hidden on PC / freeform
- * windows and this `NavBar` overlaps the top-right 3-button zone with trailing actions, pads
- * the right side of the bar chrome by the exact residual overlap (excluding `BAR_INSET`).
+ * windows and this `NavBar` overlaps the top-right 3-button zone with trailing actions, applies
+ * the exact residual right clearance ONLY to the trailing flex slot inside `styles.bar` so:
+ * - Centered titles (e.g. Account page) remain dead-center relative to the full bar width.
+ * - `NavBarButtonGroup` keeps its intact shared glass capsule for multi-button trailing actions.
+ * - The header backdrop, bottom hairline, and `accessory` stay full-bleed behind the 3 buttons.
  */
 export function NavBar(props: ComponentProps<typeof UpstreamNavBar>) {
   const hostRef = useRef<unknown>(null)
@@ -48,21 +51,40 @@ export function NavBar(props: ComponentProps<typeof UpstreamNavBar>) {
     enabled: decorHidden && hasTrailingAction,
     existingRightInset: NAV_BAR_HORIZONTAL_INSET
   })
+  const needsTrailingClearance = decorHidden && rightClearance > 0 && hasTrailingAction
+
+  useLayoutEffect(() => {
+    const host = hostRef.current as HTMLElement | null
+    if (!host || typeof host.querySelector !== 'function') {
+      return
+    }
+    const barRow = host.querySelector('[data-nav-bar] > div:first-child') as HTMLElement | null
+    const trailingSlot = barRow?.lastElementChild as HTMLElement | null
+    if (!trailingSlot) {
+      return
+    }
+    if (needsTrailingClearance) {
+      trailingSlot.style.paddingRight = `${rightClearance}px`
+      trailingSlot.dataset.orcaNavClearance = String(rightClearance)
+      return () => {
+        trailingSlot.style.paddingRight = ''
+        delete trailingSlot.dataset.orcaNavClearance
+      }
+    }
+    if (trailingSlot.dataset.orcaNavClearance) {
+      trailingSlot.style.paddingRight = ''
+      delete trailingSlot.dataset.orcaNavClearance
+    }
+    return undefined
+  }, [needsTrailingClearance, rightClearance])
+
   if (!decorHidden) {
     return <UpstreamNavBar {...props} />
   }
-  const needsTrailingClearance = rightClearance > 0 && hasTrailingAction
 
   return (
     <View ref={hostRef as never} style={{ width: '100%' }}>
-      <UpstreamNavBar
-        {...props}
-        style={
-          needsTrailingClearance
-            ? [props.style, { paddingRight: rightClearance }]
-            : props.style
-        }
-      />
+      <UpstreamNavBar {...props} />
     </View>
   )
 }

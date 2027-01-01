@@ -101,6 +101,7 @@ function installTestBridge(): TestBridgeState {
     hideSplashScreen: () => {},
     startWindowMoving: () => {},
     toggleWindowMaximize: () => {},
+    setWindowDragRegionsJson: () => {},
     fileReadSync: () => null,
     fileWriteSync: (uri, b64) => {
       writeCalls.push({ uri, b64 })

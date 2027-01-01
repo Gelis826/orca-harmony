@@ -52,6 +52,7 @@ export struct PastePromptSheet {
           .labelStyle({ maxLines: 1, minFontSize: 12, maxFontSize: 18, overflow: TextOverflow.Ellipsis })
           .fontColor(this.isLight() ? '#333333' : '#E0E0E0')
           .backgroundColor(this.isLight() ? '#EBEBEB' : '#2C2C2E')
+          .hoverEffect(HoverEffect.Highlight)
           .onClick(() => {
             this.onCancel();
           })

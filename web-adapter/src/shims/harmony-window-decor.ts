@@ -4,7 +4,15 @@ import {
   getNativeHarmonyBridge,
   subscribeHarmonyEvent
 } from '../bridge/harmony-bridge-client'
-import type { HarmonyTitleButtonRect } from '../bridge/harmony-bridge-protocol'
+import type {
+  HarmonyDragRegionRect,
+  HarmonyTitleButtonRect,
+  HarmonyWindowEnv
+} from '../bridge/harmony-bridge-protocol'
+import {
+  getVisibleHarmonyModalCount,
+  subscribeVisibleHarmonyModalCount
+} from './harmony-home-overlay-inset'
 
 const EMPTY_TITLE_BUTTON_RECT: HarmonyTitleButtonRect = Object.freeze({
   right: 0,
@@ -18,12 +26,17 @@ const CLEARANCE_GAP_PX = 8
 const TOP_EDGE_TOLERANCE_PX = 16
 const RIGHT_EDGE_TOLERANCE_PX = 16
 const MIN_DRAG_BAND_HEIGHT_PX = 52
-const DRAG_MOVE_THRESHOLD_PX = 4
+const DRAG_MOVE_THRESHOLD_PX = 5
+const WINDOW_STATUS_MAXIMIZE = 2
+const WINDOW_STATUS_FLOATING = 4
+const WINDOW_STATUS_SPLIT_SCREEN = 5
 
 let currentRect: HarmonyTitleButtonRect | null = null
+let currentWindowEnv: HarmonyWindowEnv | null = null
 const rectListeners = new Set<() => void>()
 let bridgeSubscribed = false
 let dragBridgeInstalled = false
+let lastReportedDragRegionsJson = ''
 
 function normalizeTitleButtonRect(raw: Partial<HarmonyTitleButtonRect> | null | undefined): HarmonyTitleButtonRect {
   if (!raw || !raw.decorHidden) {
@@ -56,6 +69,15 @@ function ensureTitleButtonSubscription(): void {
   if (currentRect === null) {
     currentRect = normalizeTitleButtonRect(getHarmonyInitialState().titleButtonRect)
   }
+  if (currentWindowEnv === null) {
+    const init = getHarmonyInitialState()
+    currentWindowEnv = {
+      deviceType: init.deviceType ?? 'phone',
+      inFreeWindowMode: Boolean(init.inFreeWindowMode),
+      windowStatus: init.windowStatus ?? 0,
+      decorHidden: Boolean(init.decorHidden ?? init.titleButtonRect?.decorHidden)
+    }
+  }
   if (bridgeSubscribed) {
     return
   }
@@ -71,6 +93,25 @@ function ensureTitleButtonSubscription(): void {
       listener()
     }
   })
+  subscribeHarmonyEvent('windowEnvChange', (nextEnv) => {
+    currentWindowEnv = nextEnv
+  })
+}
+
+export function canDragCurrentWindow(env?: HarmonyWindowEnv | null): boolean {
+  const target = env ?? currentWindowEnv
+  if (!target || !target.decorHidden) {
+    return false
+  }
+  const isFree = target.inFreeWindowMode || target.deviceType === '2in1'
+  if (!isFree) {
+    return false
+  }
+  return (
+    target.windowStatus === WINDOW_STATUS_FLOATING ||
+    target.windowStatus === WINDOW_STATUS_MAXIMIZE ||
+    target.windowStatus === WINDOW_STATUS_SPLIT_SCREEN
+  )
 }
 
 export function getCurrentTitleButtonRect(): HarmonyTitleButtonRect {
@@ -349,7 +390,17 @@ export function isInteractiveDecorTarget(target: EventTarget | null): boolean {
     }
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
       const cursor = window.getComputedStyle(el).cursor
-      if (cursor === 'pointer' || cursor === 'text' || cursor === 'col-resize' || cursor === 'ew-resize') {
+      if (
+        cursor === 'pointer' ||
+        cursor === 'text' ||
+        cursor === 'col-resize' ||
+        cursor === 'ew-resize' ||
+        cursor === 'grab' ||
+        cursor === 'grabbing' ||
+        cursor === 'move' ||
+        cursor === 'ns-resize' ||
+        cursor === 'row-resize'
+      ) {
         return true
       }
     }
@@ -363,6 +414,12 @@ function isWithinTopDragZone(clientX: number, clientY: number): boolean {
   if (!rect.decorHidden) {
     return false
   }
+  if (getVisibleHarmonyModalCount() > 0) {
+    return false
+  }
+  if (currentWindowEnv && !canDragCurrentWindow(currentWindowEnv)) {
+    return false
+  }
   const bandHeight = Math.max(MIN_DRAG_BAND_HEIGHT_PX, rect.top + rect.height + 6)
   if (clientY < 0 || clientY > bandHeight) {
     return false
@@ -374,11 +431,96 @@ function isWithinTopDragZone(clientX: number, clientY: number): boolean {
   return true
 }
 
+const INTERACTIVE_TOP_BAR_SELECTOR =
+  'a,button,input,select,textarea,summary,label,[role="button"],[role="link"],[role="menuitem"],[role="option"],[role="radio"],[role="checkbox"],[role="switch"],[role="tab"],[role="textbox"],[role="combobox"],[role="slider"],[role="spinbutton"],[data-orca-no-drag],[contenteditable="true"],[tabindex]:not([tabindex="-1"])'
+
+export function subtractHorizontalIntervals(
+  start: number,
+  end: number,
+  blocked: Array<{ left: number; right: number }>
+): Array<{ left: number; right: number }> {
+  if (end <= start) {
+    return []
+  }
+  const sorted = blocked
+    .filter((b) => b.right > start && b.left < end)
+    .map((b) => ({ left: Math.max(start, b.left), right: Math.min(end, b.right) }))
+    .sort((a, b) => a.left - b.left)
+  const merged: Array<{ left: number; right: number }> = []
+  for (const item of sorted) {
+    const prev = merged[merged.length - 1]
+    if (!prev || item.left > prev.right) {
+      merged.push({ ...item })
+    } else if (item.right > prev.right) {
+      prev.right = item.right
+    }
+  }
+  const free: Array<{ left: number; right: number }> = []
+  let cursor = start
+  for (const block of merged) {
+    if (block.left - cursor >= 12) {
+      free.push({ left: cursor, right: block.left })
+    }
+    cursor = Math.max(cursor, block.right)
+  }
+  if (end - cursor >= 12) {
+    free.push({ left: cursor, right: end })
+  }
+  return free
+}
+
+function collectSafeTopDragRegions(): HarmonyDragRegionRect[] {
+  const rect = getCurrentTitleButtonRect()
+  if (
+    !rect.decorHidden ||
+    getVisibleHarmonyModalCount() > 0 ||
+    (currentWindowEnv && !canDragCurrentWindow(currentWindowEnv)) ||
+    typeof document === 'undefined' ||
+    typeof window === 'undefined'
+  ) {
+    return []
+  }
+  const bandHeight = Math.max(MIN_DRAG_BAND_HEIGHT_PX, rect.top + rect.height + 6)
+  const rightClearance = computeTitleButtonRightClearance(rect)
+  const maxRight = Math.max(0, Math.floor(window.innerWidth - rightClearance))
+  if (maxRight <= 12) {
+    return []
+  }
+  const blocked: Array<{ left: number; right: number }> = []
+  const candidates = document.querySelectorAll(INTERACTIVE_TOP_BAR_SELECTOR)
+  for (let i = 0; i < candidates.length; i += 1) {
+    const el = candidates[i] as HTMLElement
+    if (!el || typeof el.getBoundingClientRect !== 'function') {
+      continue
+    }
+    const box = el.getBoundingClientRect()
+    if (box.width <= 0 || box.height <= 0) {
+      continue
+    }
+    if (box.top >= bandHeight || box.bottom <= 0) {
+      continue
+    }
+    if (box.left >= maxRight || box.right <= 0) {
+      continue
+    }
+    blocked.push({
+      left: Math.floor(box.left) - 4,
+      right: Math.ceil(box.right) + 4
+    })
+  }
+  return subtractHorizontalIntervals(0, maxRight, blocked).map((seg) => ({
+    x: seg.left,
+    y: 0,
+    width: seg.right - seg.left,
+    height: bandHeight
+  }))
+}
+
 /**
- * Installs a lightweight global pointer listener for HarmonyOS PC / freeform windows when the
- * native title bar is hidden (`setWindowDecorVisible(false)`):
- * - Dragging (>= 4px) on non-interactive empty space in the top 52px bar invokes `startWindowMoving()`.
- * - Double-clicking non-interactive empty space in the top 52px bar invokes `toggleWindowMaximize()`.
+ * Installs top-bar drag & maximize coordination for HarmonyOS freeform / PC mode windows:
+ * 1) Reports safe non-interactive top drag rects to native `Web.onTouch` (primary low-latency path).
+ * 2) Retains a pointer-type-gated JS fallback (`pointerType === 'mouse'`, >=5px threshold) and
+ *    double-click maximize/recover strictly guarded by `inFreeWindowMode` and modal count === 0.
  */
 export function startHarmonyWindowDecorDragBridge(): () => void {
   ensureTitleButtonSubscription()
@@ -389,14 +531,42 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
   }
   dragBridgeInstalled = true
 
-  let pendingDrag: { startX: number; startY: number } | null = null
+  let pendingDrag: { startX: number; startY: number; pointerId: number } | null = null
+  let reportRafId = 0
+  let mo: MutationObserver | null = null
 
   const clearPendingDrag = () => {
     pendingDrag = null
   }
 
-  const onMouseDown = (event: MouseEvent) => {
-    if (event.button !== 0 || event.detail !== 1) {
+  const pushDragRegionsNow = () => {
+    reportRafId = 0
+    const regions = collectSafeTopDragRegions()
+    const json = JSON.stringify(regions)
+    if (json === lastReportedDragRegionsJson) {
+      return
+    }
+    lastReportedDragRegionsJson = json
+    try {
+      getNativeHarmonyBridge()?.setWindowDragRegionsJson?.(json)
+    } catch {
+      // Ignore bridge errors on unsupported window states
+    }
+  }
+
+  const schedulePushDragRegions = () => {
+    if (reportRafId) {
+      return
+    }
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      reportRafId = window.requestAnimationFrame(pushDragRegionsNow)
+    } else {
+      pushDragRegionsNow()
+    }
+  }
+
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.detail !== 1) {
       pendingDrag = null
       return
     }
@@ -408,14 +578,14 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
       pendingDrag = null
       return
     }
-    pendingDrag = { startX: event.clientX, startY: event.clientY }
+    pendingDrag = { startX: event.clientX, startY: event.clientY, pointerId: event.pointerId }
   }
 
-  const onMouseMove = (event: MouseEvent) => {
-    if (!pendingDrag) {
+  const onPointerMove = (event: PointerEvent) => {
+    if (!pendingDrag || event.pointerId !== pendingDrag.pointerId) {
       return
     }
-    if ((event.buttons & 1) === 0) {
+    if ((event.buttons & 1) === 0 || event.pointerType !== 'mouse') {
       pendingDrag = null
       return
     }
@@ -437,6 +607,9 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     if (event.button !== 0) {
       return
     }
+    if (document.documentElement?.dataset?.orcaInput && document.documentElement.dataset.orcaInput !== 'mouse') {
+      return
+    }
     if (!isWithinTopDragZone(event.clientX, event.clientY)) {
       return
     }
@@ -450,18 +623,42 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
     }
   }
 
-  document.addEventListener('mousedown', onMouseDown, false)
-  document.addEventListener('mousemove', onMouseMove, false)
-  document.addEventListener('mouseup', clearPendingDrag, false)
+  const unsubModal = subscribeVisibleHarmonyModalCount(schedulePushDragRegions)
+  const unsubTitle = subscribeHarmonyEvent('titleButtonRectChange', schedulePushDragRegions)
+  const unsubWindowEnv = subscribeHarmonyEvent('windowEnvChange', schedulePushDragRegions)
+
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    mo = new MutationObserver(schedulePushDragRegions)
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-orca-no-drag'] })
+  }
+
+  document.addEventListener('pointerdown', onPointerDown, false)
+  document.addEventListener('pointermove', onPointerMove, false)
+  document.addEventListener('pointerup', clearPendingDrag, false)
+  document.addEventListener('pointercancel', clearPendingDrag, false)
+  window.addEventListener('resize', schedulePushDragRegions)
   window.addEventListener('blur', clearPendingDrag, false)
   document.addEventListener('dblclick', onDblClick, false)
+
+  schedulePushDragRegions()
 
   return () => {
     dragBridgeInstalled = false
     pendingDrag = null
-    document.removeEventListener('mousedown', onMouseDown, false)
-    document.removeEventListener('mousemove', onMouseMove, false)
-    document.removeEventListener('mouseup', clearPendingDrag, false)
+    lastReportedDragRegionsJson = ''
+    if (reportRafId && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(reportRafId)
+      reportRafId = 0
+    }
+    unsubModal()
+    unsubTitle()
+    unsubWindowEnv()
+    mo?.disconnect()
+    document.removeEventListener('pointerdown', onPointerDown, false)
+    document.removeEventListener('pointermove', onPointerMove, false)
+    document.removeEventListener('pointerup', clearPendingDrag, false)
+    document.removeEventListener('pointercancel', clearPendingDrag, false)
+    window.removeEventListener('resize', schedulePushDragRegions)
     window.removeEventListener('blur', clearPendingDrag, false)
     document.removeEventListener('dblclick', onDblClick, false)
   }
@@ -469,6 +666,8 @@ export function startHarmonyWindowDecorDragBridge(): () => void {
 
 export function __resetHarmonyWindowDecorForTests(): void {
   currentRect = null
+  currentWindowEnv = null
+  lastReportedDragRegionsJson = ''
   rectListeners.clear()
   bridgeSubscribed = false
   dragBridgeInstalled = false

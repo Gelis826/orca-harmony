@@ -31,37 +31,43 @@ function syncNativeBackClaimFlag(): void {
   }
 }
 
+export function dispatchHarmonyBackAction(options?: { allowBackgroundAtRoot?: boolean }): boolean {
+  if (claimStack.length === 0) {
+    // Self-heal any stale native backClaimActive flag so root swipe-to-home stays native.
+    syncNativeBackClaimFlag()
+  }
+  // Dispatch LIFO: 'top' claims (modals, drawers, sheets) win over 'default-pop'.
+  const ordered = [
+    ...claimStack.filter((c) => c.placement === 'top').reverse(),
+    ...claimStack.filter((c) => c.placement === 'default-pop').reverse()
+  ]
+  for (const claim of ordered) {
+    try {
+      if (claim.handler()) {
+        return true
+      }
+    } catch {
+      // Continue to next claim
+    }
+  }
+  const pathname = typeof window !== 'undefined' ? window.location?.pathname ?? '/' : '/'
+  const isAtRoot = pathname === '/' || pathname === '' || pathname === '/index.html'
+  if (!isAtRoot && typeof window !== 'undefined' && window.history.length > 1) {
+    window.history.back()
+    return true
+  }
+  if (options?.allowBackgroundAtRoot !== false && isRunningInHarmonyOS()) {
+    void invokeHarmonyAsync('system.moveToBackground', {}).catch(() => {})
+    return true
+  }
+  return false
+}
+
 function ensureBackEventListener(): void {
   if (eventWired) return
   eventWired = true
   subscribeHarmonyEvent('backPress', () => {
-    if (claimStack.length === 0) {
-      // Self-heal any stale native backClaimActive flag so root swipe-to-home stays native.
-      syncNativeBackClaimFlag()
-    }
-    // Dispatch LIFO: 'top' claims (modals, drawers, sheets) win over 'default-pop'.
-    const ordered = [
-      ...claimStack.filter((c) => c.placement === 'top').reverse(),
-      ...claimStack.filter((c) => c.placement === 'default-pop').reverse()
-    ]
-    for (const claim of ordered) {
-      try {
-        if (claim.handler()) {
-          return
-        }
-      } catch {
-        // Continue to next claim
-      }
-    }
-    const pathname = typeof window !== 'undefined' ? window.location?.pathname ?? '/' : '/'
-    const isAtRoot = pathname === '/' || pathname === '' || pathname === '/index.html'
-    if (!isAtRoot && typeof window !== 'undefined' && window.history.length > 1) {
-      window.history.back()
-      return
-    }
-    if (isRunningInHarmonyOS()) {
-      void invokeHarmonyAsync('system.moveToBackground', {}).catch(() => {})
-    }
+    dispatchHarmonyBackAction({ allowBackgroundAtRoot: true })
   })
 }
 

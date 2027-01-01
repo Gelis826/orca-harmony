@@ -23,6 +23,25 @@ export interface HarmonyTitleButtonRect {
   decorHidden: boolean
 }
 
+export interface HarmonyWindowEnv {
+  deviceType: string
+  inFreeWindowMode: boolean
+  windowStatus: number
+  decorHidden: boolean
+}
+
+export interface HarmonyPointerDevice {
+  hasPointerDevice: boolean
+  hasMouseOrTouchpad: boolean
+}
+
+export interface HarmonyDragRegionRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface HarmonyLocaleEntry {
   languageTag: string
   languageCode: string
@@ -64,6 +83,12 @@ export interface HarmonyInitialState {
   nativeBottomInset?: number
   titleButtonRect?: HarmonyTitleButtonRect
   icpFilingNo?: string
+  deviceType?: string
+  inFreeWindowMode?: boolean
+  windowStatus?: number
+  decorHidden?: boolean
+  hasPointerDevice?: boolean
+  hasMouseOrTouchpad?: boolean
 }
 
 export type HarmonyHapticKind =
@@ -333,6 +358,9 @@ export type HarmonyAsyncMethod = keyof HarmonyAsyncMethodMap
 export interface HarmonyEventMap {
   safeAreaChange: HarmonySafeAreaInsets
   titleButtonRectChange: HarmonyTitleButtonRect
+  windowEnvChange: HarmonyWindowEnv
+  pointerDeviceChange: HarmonyPointerDevice
+  mouseNav: { direction: 'back' | 'forward' }
   keyboardHeightChange: { height: number }
   colorSchemeChange: { colorScheme: 'light' | 'dark' }
   deepLink: { url: string }
@@ -406,6 +434,7 @@ export interface NativeOrcaHarmonyBridge {
   hideSplashScreen(): void
   startWindowMoving(): void
   toggleWindowMaximize(): void
+  setWindowDragRegionsJson(regionsJson: string): void
 
   // Sandbox file I/O (base64 encoded payloads)
   fileReadSync(uri: string): string | null

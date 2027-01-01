@@ -4,8 +4,10 @@ import type {
   HarmonyEventMap,
   HarmonyEventName,
   HarmonyInitialState,
+  HarmonyPointerDevice,
   HarmonySafeAreaInsets,
   HarmonyTitleButtonRect,
+  HarmonyWindowEnv,
   HarmonyWsEventPayload,
   NativeOrcaHarmonyBridge
 } from './harmony-bridge-protocol'
@@ -350,6 +352,22 @@ export function emitHarmonyEvent<K extends HarmonyEventName>(
       ...cachedInitialState,
       titleButtonRect: payload as HarmonyTitleButtonRect
     }
+  } else if (event === 'windowEnvChange' && cachedInitialState) {
+    const nextEnv = payload as HarmonyWindowEnv
+    cachedInitialState = {
+      ...cachedInitialState,
+      deviceType: nextEnv.deviceType,
+      inFreeWindowMode: nextEnv.inFreeWindowMode,
+      windowStatus: nextEnv.windowStatus,
+      decorHidden: nextEnv.decorHidden
+    }
+  } else if (event === 'pointerDeviceChange' && cachedInitialState) {
+    const nextPtr = payload as HarmonyPointerDevice
+    cachedInitialState = {
+      ...cachedInitialState,
+      hasPointerDevice: nextPtr.hasPointerDevice,
+      hasMouseOrTouchpad: nextPtr.hasMouseOrTouchpad
+    }
   } else if (event === 'keyboardHeightChange' && cachedInitialState) {
     cachedInitialState = {
       ...cachedInitialState,
@@ -467,7 +485,13 @@ export function getHarmonyInitialState(): HarmonyInitialState {
           height: 0,
           decorHidden: false
         },
-        icpFilingNo: typeof parsed.icpFilingNo === 'string' ? parsed.icpFilingNo : ''
+        icpFilingNo: typeof parsed.icpFilingNo === 'string' ? parsed.icpFilingNo : '',
+        deviceType: typeof parsed.deviceType === 'string' ? parsed.deviceType : 'phone',
+        inFreeWindowMode: Boolean(parsed.inFreeWindowMode),
+        windowStatus: typeof parsed.windowStatus === 'number' ? parsed.windowStatus : 0,
+        decorHidden: Boolean(parsed.decorHidden ?? parsed.titleButtonRect?.decorHidden),
+        hasPointerDevice: Boolean(parsed.hasPointerDevice),
+        hasMouseOrTouchpad: Boolean(parsed.hasMouseOrTouchpad)
       }
       return cachedInitialState
     } catch (error) {
@@ -520,7 +544,13 @@ export function getHarmonyInitialState(): HarmonyInitialState {
       height: 0,
       decorHidden: false
     },
-    icpFilingNo: ''
+    icpFilingNo: '',
+    deviceType: 'web',
+    inFreeWindowMode: false,
+    windowStatus: 0,
+    decorHidden: false,
+    hasPointerDevice: false,
+    hasMouseOrTouchpad: false
   }
   return cachedInitialState
 }

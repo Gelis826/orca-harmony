@@ -210,6 +210,7 @@ export struct ImmersiveTabBar {
           .layoutWeight(1)
           .height(56)
           .borderRadius(24)
+          .hoverEffect(HoverEffect.Highlight)
           .scale({
             x: index === this.currentIndex ? 1.04 : 1.0,
             y: index === this.currentIndex ? 1.04 : 1.0

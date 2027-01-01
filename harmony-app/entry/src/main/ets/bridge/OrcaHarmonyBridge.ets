@@ -8,6 +8,7 @@ import {
   BottomTabPressPayload,
   ColorSchemePayload,
   DeepLinkPayload,
+  DragRegionRectPayload,
   ErrorPayload,
   InitialStatePayload,
   KeyboardHeightPayload,
@@ -16,9 +17,11 @@ import {
   MemoryWarningPayload,
   NetworkStatePayload,
   OkPayload,
+  PointerDevicePayload,
   SafeAreaInsetsPayload,
   SandboxMediaEntry,
   TitleButtonRectPayload,
+  WindowEnvPayload,
   WsChannelSink
 } from './BridgeTypes';
 import { APP_ICP_FILING_NO } from '../constants/AppBrandConfig';
@@ -213,6 +216,7 @@ export class OrcaHarmonyBridge {
     'hideSplashScreen',
     'startWindowMoving',
     'toggleWindowMaximize',
+    'setWindowDragRegionsJson',
     'fileReadSync',
     'fileWriteSync',
     'fileStatJson',
@@ -240,6 +244,16 @@ export class OrcaHarmonyBridge {
     width: 0,
     height: 0,
     decorHidden: false
+  };
+  private windowEnv: WindowEnvPayload = {
+    deviceType: 'phone',
+    inFreeWindowMode: false,
+    windowStatus: 0,
+    decorHidden: false
+  };
+  private pointerDevice: PointerDevicePayload = {
+    hasPointerDevice: false,
+    hasMouseOrTouchpad: false
   };
   private nativeBottomInset: number = 0;
   private keyboardHeight: number = 0;
@@ -335,6 +349,39 @@ export class OrcaHarmonyBridge {
     this.titleButtonRect = rect;
     if (this.pageReady) {
       this.dispatchEventToWeb('titleButtonRectChange', JSON.stringify(rect));
+    }
+  }
+
+  updateWindowEnv(env: WindowEnvPayload): void {
+    this.windowEnv = env;
+    this.systemBridge.updateWindowEnvState(
+      env.inFreeWindowMode,
+      env.windowStatus,
+      env.decorHidden
+    );
+    if (this.pageReady) {
+      this.dispatchEventToWeb('windowEnvChange', JSON.stringify(env));
+    }
+  }
+
+  updatePointerDevice(state: PointerDevicePayload): void {
+    this.pointerDevice = state;
+    if (this.pageReady) {
+      this.dispatchEventToWeb('pointerDeviceChange', JSON.stringify(state));
+    }
+  }
+
+  canStartNativeTouchMove(): boolean {
+    return this.systemBridge.canStartNativeTouchMove();
+  }
+
+  isPointInDragRegion(xVp: number, yVp: number): boolean {
+    return this.systemBridge.isPointInDragRegion(xVp, yVp);
+  }
+
+  dispatchMouseNav(direction: 'back' | 'forward'): void {
+    if (this.pageReady) {
+      this.dispatchEventToWeb('mouseNav', JSON.stringify({ direction: direction }));
     }
   }
 
@@ -744,7 +791,13 @@ export class OrcaHarmonyBridge {
       cacheDir: this.storageBridge.getCacheDirUri(),
       nativeBottomInset: this.nativeBottomInset,
       titleButtonRect: this.titleButtonRect,
-      icpFilingNo: APP_ICP_FILING_NO
+      icpFilingNo: APP_ICP_FILING_NO,
+      deviceType: this.windowEnv.deviceType,
+      inFreeWindowMode: this.windowEnv.inFreeWindowMode,
+      windowStatus: this.windowEnv.windowStatus,
+      decorHidden: this.windowEnv.decorHidden,
+      hasPointerDevice: this.pointerDevice.hasPointerDevice,
+      hasMouseOrTouchpad: this.pointerDevice.hasMouseOrTouchpad
     };
     return JSON.stringify(state);
   }
@@ -863,6 +916,47 @@ export class OrcaHarmonyBridge {
       return;
     }
     this.systemBridge.toggleWindowMaximize();
+  }
+
+  setWindowDragRegionsJson(regionsJson: string): void {
+    if (!this.isTrustedWebOrigin()) {
+      return;
+    }
+    const next: Array<DragRegionRectPayload> = [];
+    if (regionsJson && regionsJson.length > 0 && regionsJson.length <= 16384) {
+      try {
+        const parsed = JSON.parse(regionsJson) as Array<DragRegionRectPayload>;
+        if (Array.isArray(parsed)) {
+          const limit = Math.min(parsed.length, 32);
+          for (let i = 0; i < limit; i++) {
+            const item = parsed[i];
+            if (
+              item &&
+              typeof item.x === 'number' &&
+              typeof item.y === 'number' &&
+              typeof item.width === 'number' &&
+              typeof item.height === 'number' &&
+              Number.isFinite(item.x) &&
+              Number.isFinite(item.y) &&
+              Number.isFinite(item.width) &&
+              Number.isFinite(item.height) &&
+              item.width > 0 &&
+              item.height > 0
+            ) {
+              next.push({
+                x: item.x,
+                y: item.y,
+                width: item.width,
+                height: item.height
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed drag regions JSON
+      }
+    }
+    this.systemBridge.setWindowDragRegions(next);
   }
 
   fileReadSync(uri: string): string | null {

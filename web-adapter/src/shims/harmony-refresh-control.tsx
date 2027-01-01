@@ -23,6 +23,31 @@ const INDICATOR_SIZE = 36
 const INDICATOR_TEST_ID = 'orca-refresh-indicator'
 const GHOST_CLICK_GUARD_MS = 450
 
+interface ActiveRefreshEntry {
+  trigger: () => boolean
+  isVisible: () => boolean
+}
+
+const activeRefreshEntries: ActiveRefreshEntry[] = []
+
+/**
+ * Triggers the topmost visible active `RefreshControl` (used by PC `F5` / `Ctrl+R` shortcut).
+ * Returns `true` when a local refresh was dispatched (or is already running inside the active view).
+ */
+export function triggerActiveHarmonyRefresh(): boolean {
+  for (let i = activeRefreshEntries.length - 1; i >= 0; i -= 1) {
+    const entry = activeRefreshEntries[i]!
+    try {
+      if (entry.isVisible() && entry.trigger()) {
+        return true
+      }
+    } catch {
+      // Ignore stale entry errors
+    }
+  }
+  return false
+}
+
 export interface ScrollableElementLike {
   scrollTop: number
   scrollHeight: number
@@ -612,6 +637,42 @@ export function RefreshControl(props: HarmonyRefreshControlProps) {
 
   const latestRef = useRef({ refreshing, onRefresh, enabled })
   latestRef.current = { refreshing, onRefresh, enabled }
+
+  useEffect(() => {
+    const entry: ActiveRefreshEntry = {
+      isVisible: () => {
+        const el = wrapperRef.current
+        if (!el) {
+          return false
+        }
+        if (typeof el.isConnected === 'boolean' && !el.isConnected) {
+          return false
+        }
+        if (typeof el.getBoundingClientRect === 'function') {
+          const rect = el.getBoundingClientRect()
+          return rect.width > 0 && rect.height > 0
+        }
+        return true
+      },
+      trigger: () => {
+        const cur = latestRef.current
+        if (!cur.enabled || typeof cur.onRefresh !== 'function') {
+          return false
+        }
+        if (!cur.refreshing) {
+          cur.onRefresh()
+        }
+        return true
+      }
+    }
+    activeRefreshEntries.push(entry)
+    return () => {
+      const idx = activeRefreshEntries.indexOf(entry)
+      if (idx >= 0) {
+        activeRefreshEntries.splice(idx, 1)
+      }
+    }
+  }, [])
 
   const showIndicator = refreshing || overlayActive
   overlayActiveRef.current = overlayActive

@@ -14,6 +14,7 @@ import {
   CloudFetchResponsePayload,
   ColorSchemePayload,
   ConnectionRevivalPayload,
+  DragRegionRectPayload,
   IpPayload,
   LocaleEntryPayload,
   NetworkStatePayload,
@@ -52,6 +53,10 @@ export class SystemBridge {
   private lastRevivalReason: string = '';
   private systemPreferenceOverride: string = 'system';
   private lastSystemColorScheme: string = 'dark';
+  private windowDecorHidden: boolean = false;
+  private inFreeWindowMode: boolean = false;
+  private windowStatus: window.WindowStatusType = window.WindowStatusType.UNDEFINED;
+  private dragRegions: Array<DragRegionRectPayload> = [];
   private rcpSession: rcp.Session | null = null;
   private rcpUnavailable: boolean = false;
   private inFlightRcpRequests: Map<string, rcp.Request> = new Map();
@@ -95,6 +100,51 @@ export class SystemBridge {
 
   setMainWindow(win: window.Window | null): void {
     this.mainWindow = win;
+  }
+
+  updateWindowEnvState(inFreeWindowMode: boolean, windowStatus: number, decorHidden: boolean): void {
+    this.inFreeWindowMode = inFreeWindowMode;
+    this.windowStatus = windowStatus as window.WindowStatusType;
+    this.windowDecorHidden = decorHidden;
+    if (!decorHidden || !this.canDragOrMaximizeWindow()) {
+      this.dragRegions = [];
+    }
+  }
+
+  setWindowDragRegions(regions: Array<DragRegionRectPayload>): void {
+    this.dragRegions = regions;
+  }
+
+  private canDragOrMaximizeWindow(): boolean {
+    if (!this.windowDecorHidden) {
+      return false;
+    }
+    const isFree = this.inFreeWindowMode || deviceInfo.deviceType === '2in1';
+    if (!isFree) {
+      return false;
+    }
+    return (
+      this.windowStatus === window.WindowStatusType.FLOATING ||
+      this.windowStatus === window.WindowStatusType.MAXIMIZE ||
+      this.windowStatus === window.WindowStatusType.SPLIT_SCREEN
+    );
+  }
+
+  canStartNativeTouchMove(): boolean {
+    return this.dragRegions.length > 0 && this.canDragOrMaximizeWindow();
+  }
+
+  isPointInDragRegion(xVp: number, yVp: number): boolean {
+    if (!this.canStartNativeTouchMove()) {
+      return false;
+    }
+    for (let i = 0; i < this.dragRegions.length; i++) {
+      const r = this.dragRegions[i];
+      if (xVp >= r.x && xVp <= r.x + r.width && yVp >= r.y && yVp <= r.y + r.height) {
+        return true;
+      }
+    }
+    return false;
   }
 
   getDeviceModel(): string {
@@ -245,7 +295,7 @@ export class SystemBridge {
   }
 
   startWindowMoving(): void {
-    if (!this.mainWindow) {
+    if (!this.mainWindow || !this.canDragOrMaximizeWindow()) {
       return;
     }
     try {
@@ -258,7 +308,7 @@ export class SystemBridge {
   }
 
   toggleWindowMaximize(): void {
-    if (!this.mainWindow) {
+    if (!this.mainWindow || !this.canDragOrMaximizeWindow()) {
       return;
     }
     try {
@@ -270,7 +320,10 @@ export class SystemBridge {
         this.mainWindow.recover().catch((err: Object) => {
           hilog.warn(DOMAIN, TAG, 'window.recover failed: %{public}s', JSON.stringify(err));
         });
-      } else {
+      } else if (
+        status === window.WindowStatusType.FLOATING ||
+        status === window.WindowStatusType.SPLIT_SCREEN
+      ) {
         this.mainWindow
           .maximize(window.MaximizePresentation.EXIT_IMMERSIVE)
           .catch((err: Object) => {
@@ -334,15 +387,7 @@ export class SystemBridge {
         navigationBarContentColor: isLight ? '#111111' : '#FFFFFF'
       };
       this.mainWindow.setWindowSystemBarProperties(sysBarProps).catch(() => {});
-      let shouldStyleDecor = deviceInfo.deviceType === '2in1';
-      if (!shouldStyleDecor && deviceInfo.deviceType === 'tablet') {
-        try {
-          shouldStyleDecor = this.mainWindow.isInFreeWindowMode();
-        } catch {
-          shouldStyleDecor = false;
-        }
-      }
-      if (shouldStyleDecor) {
+      if (this.windowDecorHidden) {
         try {
           const decorStyle: window.DecorButtonStyle = {
             colorMode: isLight

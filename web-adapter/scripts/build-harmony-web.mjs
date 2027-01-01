@@ -1750,6 +1750,21 @@ export function renderHarmonyIndexHtml({ entryFileName, scrollbarStyle }) {
     `${MOBILE_WEB_APP_ROOT_RESET}\n` +
     `${MOBILE_WEB_APP_NATIVE_PARITY_STYLE}\n` +
     '<style id="orca-harmony-touch">html,body,#root{overscroll-behavior:none}html,body,#root,button,[role="button"],[role="tab"],a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}[data-testid="bottom-drawer-sheet"]{will-change:transform,opacity;contain:layout style}[data-testid="native-chat-view"]{overscroll-behavior-y:contain;overflow-anchor:auto}</style>\n' +
+    '<style id="orca-harmony-pointer">' +
+    'html[data-orca-input="mouse"] body{-webkit-user-select:text;user-select:text}' +
+    'html[data-orca-input="mouse"] [data-testid="native-chat-view"] [dir="auto"],html[data-orca-input="mouse"] pre,html[data-orca-input="mouse"] code{-webkit-user-select:text !important;user-select:text !important}' +
+    'html[data-orca-input="mouse"] :where(button,[role="button"],[role="tab"],[role="switch"],[data-orca-no-select],nav),html[data-orca-input="mouse"] :where(button,[role="button"],[role="tab"],[role="switch"],[data-orca-no-select],nav) *{-webkit-user-select:none !important;user-select:none !important}' +
+    'html[data-orca-input="touch"] body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' +
+    'html[data-orca-input="touch"] :where(input,textarea,[contenteditable]){-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}' +
+    'html[data-orca-has-mouse="true"] [data-orca-scrollbars="sleek"] *,html[data-orca-has-mouse="true"] div{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted-foreground,#737373) 34%,transparent) transparent}' +
+    'html[data-orca-has-mouse="true"] ::-webkit-scrollbar{width:10px;height:10px}' +
+    'html[data-orca-has-mouse="true"] ::-webkit-scrollbar-track{background:transparent}' +
+    'html[data-orca-has-mouse="true"] ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted-foreground,#737373) 28%,transparent);border:2px solid transparent;background-clip:padding-box;border-radius:999px;min-height:28px}' +
+    'html[data-orca-has-mouse="true"] ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--muted-foreground,#737373) 50%,transparent)}' +
+    '@media (any-hover: hover) and (any-pointer: fine){html:not([data-orca-has-mouse="false"]) div[style*="overflow"]{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted-foreground,#737373) 34%,transparent) transparent}}' +
+    'html[data-orca-input="mouse"] :where(button,[role="button"],[role="tab"],a):not([disabled]):not([aria-disabled="true"]):hover{filter:brightness(1.06)}' +
+    'html[data-theme="light"][data-orca-input="mouse"] :where(button,[role="button"],[role="tab"],a):not([disabled]):not([aria-disabled="true"]):hover{filter:brightness(0.95)}' +
+    '</style>\n' +
     `<style id="orca-scrollbars">${scrollbarStyle}</style>\n` +
     '</head>\n' +
     '<body>\n' +

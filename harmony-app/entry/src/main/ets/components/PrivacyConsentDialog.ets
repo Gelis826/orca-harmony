@@ -94,6 +94,8 @@ export struct PrivacyConsentDialog {
               .fontWeight(FontWeight.Medium)
               .fontColor(this.accentColor())
               .padding({ right: 10, top: 4, bottom: 4 })
+              .borderRadius(8)
+              .hoverEffect(HoverEffect.Highlight)
               .onClick(() => {
                 this.setActiveDocAnimated('');
               })
@@ -263,6 +265,7 @@ export struct PrivacyConsentDialog {
             .labelStyle({ maxLines: 1, minFontSize: 12, maxFontSize: 17, overflow: TextOverflow.Ellipsis })
             .fontColor(this.isLight() ? '#333333' : '#E0E0E0')
             .backgroundColor(this.isLight() ? '#E8E9EC' : '#2C2C2E')
+            .hoverEffect(HoverEffect.Highlight)
             .onClick(() => {
               this.onDecline();
             })
@@ -275,6 +278,7 @@ export struct PrivacyConsentDialog {
             .fontWeight(FontWeight.Medium)
             .fontColor('#FFFFFF')
             .backgroundColor('#0A59F7')
+            .hoverEffect(HoverEffect.Highlight)
             .onClick(() => {
               this.onAccept();
             })

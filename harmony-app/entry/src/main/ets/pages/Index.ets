@@ -12,8 +12,10 @@ import {
   LegalDocumentSheetStatePayload,
   MemoryWarningSignalPayload,
   PastePromptStatePayload,
+  PointerDevicePayload,
   SafeAreaInsetsPayload,
-  TitleButtonRectPayload
+  TitleButtonRectPayload,
+  WindowEnvPayload
 } from '../bridge/BridgeTypes';
 import { STORAGE_KEY_PASTE_PROMPT } from '../bridge/MediaBridge';
 import {
@@ -37,9 +39,11 @@ import {
   STORAGE_KEY_MAIN_WINDOW,
   STORAGE_KEY_MEMORY_WARNING,
   STORAGE_KEY_NOTIFICATION_TAP,
+  STORAGE_KEY_POINTER_DEVICE,
   STORAGE_KEY_RESUME_SIGNAL,
   STORAGE_KEY_SAFE_AREA,
-  STORAGE_KEY_TITLE_BUTTON_RECT
+  STORAGE_KEY_TITLE_BUTTON_RECT,
+  STORAGE_KEY_WINDOW_ENV
 } from '../entryability/EntryAbility';
 
 const TAG = 'OrcaIndexPage';
@@ -148,11 +152,19 @@ struct Index {
   private renderNotRespondingActive: boolean = false;
   private pendingHangTermination: boolean = false;
   private splashSafetyTimer: number = -1;
+  private dragTouchPending: boolean = false;
+  private dragTouchStartX: number = 0;
+  private dragTouchStartY: number = 0;
+  private dragTouchStartedMoving: boolean = false;
 
   @StorageProp(STORAGE_KEY_SAFE_AREA) @Watch('onSafeAreaChanged') safeAreaJson: string =
     '{"top":0,"right":0,"bottom":0,"left":0}';
   @StorageProp(STORAGE_KEY_TITLE_BUTTON_RECT) @Watch('onTitleButtonRectChanged') titleButtonRectJson: string =
     '{"right":0,"top":0,"width":0,"height":0,"decorHidden":false}';
+  @StorageProp(STORAGE_KEY_WINDOW_ENV) @Watch('onWindowEnvChanged') windowEnvJson: string =
+    '{"deviceType":"phone","inFreeWindowMode":false,"windowStatus":0,"decorHidden":false}';
+  @StorageProp(STORAGE_KEY_POINTER_DEVICE) @Watch('onPointerDeviceChanged') pointerDeviceJson: string =
+    '{"hasPointerDevice":false,"hasMouseOrTouchpad":false}';
   @StorageProp(STORAGE_KEY_KEYBOARD_HEIGHT) @Watch('onKeyboardChanged') keyboardHeight: number = 0;
   @StorageProp(STORAGE_KEY_COLOR_SCHEME) @Watch('onColorSchemeChanged') colorScheme: string = 'dark';
   @StorageProp(STORAGE_KEY_DEEP_LINK) @Watch('onDeepLinkChanged') deepLink: string = '';
@@ -253,6 +265,8 @@ struct Index {
     }
     this.onSafeAreaChanged();
     this.onTitleButtonRectChanged();
+    this.onWindowEnvChanged();
+    this.onPointerDeviceChanged();
     this.onKeyboardChanged();
     this.onColorSchemeChanged();
     this.onBottomTabBarChanged();
@@ -849,6 +863,96 @@ struct Index {
     }
   }
 
+  onWindowEnvChanged(): void {
+    try {
+      const parsed = JSON.parse(this.windowEnvJson) as WindowEnvPayload;
+      if (parsed) {
+        this.bridge?.updateWindowEnv({
+          deviceType: typeof parsed.deviceType === 'string' ? parsed.deviceType : (deviceInfo.deviceType || 'phone'),
+          inFreeWindowMode: Boolean(parsed.inFreeWindowMode),
+          windowStatus: typeof parsed.windowStatus === 'number' && Number.isFinite(parsed.windowStatus) ? parsed.windowStatus : 0,
+          decorHidden: Boolean(parsed.decorHidden)
+        });
+      }
+    } catch {
+      // Ignore malformed windowEnv JSON
+    }
+  }
+
+  onPointerDeviceChanged(): void {
+    try {
+      const parsed = JSON.parse(this.pointerDeviceJson) as PointerDevicePayload;
+      if (parsed) {
+        this.bridge?.updatePointerDevice({
+          hasPointerDevice: Boolean(parsed.hasPointerDevice),
+          hasMouseOrTouchpad: Boolean(parsed.hasMouseOrTouchpad)
+        });
+      }
+    } catch {
+      // Ignore malformed pointerDevice JSON
+    }
+  }
+
+  private handleWebTouchForWindowDrag(event: TouchEvent): void {
+    if (!this.bridge || !this.bridge.canStartNativeTouchMove()) {
+      this.dragTouchPending = false;
+      this.dragTouchStartedMoving = false;
+      return;
+    }
+    if (event.source !== SourceType.Mouse) {
+      this.dragTouchPending = false;
+      this.dragTouchStartedMoving = false;
+      return;
+    }
+    const touches = event.touches;
+    if (!touches || touches.length !== 1) {
+      this.dragTouchPending = false;
+      this.dragTouchStartedMoving = false;
+      return;
+    }
+    const pt = touches[0];
+    if (event.type === TouchType.Down) {
+      this.dragTouchStartedMoving = false;
+      if (this.bridge.isPointInDragRegion(pt.x, pt.y)) {
+        this.dragTouchPending = true;
+        this.dragTouchStartX = pt.x;
+        this.dragTouchStartY = pt.y;
+      } else {
+        this.dragTouchPending = false;
+      }
+      return;
+    }
+    if (event.type === TouchType.Move) {
+      if (!this.dragTouchPending || this.dragTouchStartedMoving) {
+        return;
+      }
+      const dx = pt.x - this.dragTouchStartX;
+      const dy = pt.y - this.dragTouchStartY;
+      // Lightweight movement threshold prevents tapping the top bar in MAXIMIZE from restoring the window.
+      if (dx * dx + dy * dy >= 25) {
+        this.dragTouchStartedMoving = true;
+        this.dragTouchPending = false;
+        this.bridge.startWindowMoving();
+      }
+      return;
+    }
+    if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.dragTouchPending = false;
+      this.dragTouchStartedMoving = false;
+    }
+  }
+
+  private handleWebMouseSideButtons(event: MouseEvent): void {
+    if (!this.bridge || event.action !== MouseAction.Release) {
+      return;
+    }
+    if (event.button === MouseButton.Back) {
+      this.bridge.dispatchMouseNav('back');
+    } else if (event.button === MouseButton.Forward) {
+      this.bridge.dispatchMouseNav('forward');
+    }
+  }
+
   onKeyboardChanged(): void {
     this.bridge?.updateKeyboardHeight(this.keyboardHeight);
   }
@@ -978,7 +1082,7 @@ struct Index {
   }
 
   private resolveSheetType(): SheetType {
-    if (this.windowWidthVp >= 600 || deviceInfo.deviceType === '2in1') {
+    if (this.windowWidthVp >= 600) {
       return SheetType.CENTER;
     }
     return SheetType.BOTTOM;
@@ -1369,9 +1473,17 @@ struct Index {
                 this.bridge?.setPageReady(true);
                 this.bridge?.setupWsMessagePort();
                 this.onTitleButtonRectChanged();
+                this.onWindowEnvChanged();
+                this.onPointerDeviceChanged();
                 this.measureSafeAreaFromWindow(mainWin);
                 this.onKeyboardChanged();
                 this.scheduleIdleScriptPrecompile();
+              })
+              .onTouch((event: TouchEvent) => {
+                this.handleWebTouchForWindowDrag(event);
+              })
+              .onMouse((event: MouseEvent) => {
+                this.handleWebMouseSideButtons(event);
               })
               .onRenderExited((event) => {
                 this.handleRenderExited(event ? event.renderExitReason : -1);

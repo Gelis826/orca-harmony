@@ -50,6 +50,7 @@ function installMockBridge(overrides: Partial<NativeOrcaHarmonyBridge> = {}): Na
     hideSplashScreen: () => {},
     startWindowMoving: vi.fn(),
     toggleWindowMaximize: vi.fn(),
+    setWindowDragRegionsJson: vi.fn(),
     fileReadSync: () => null,
     fileWriteSync: () => true,
     fileStatJson: () => '{"exists":false,"isDirectory":false,"size":0,"modificationTime":null}',

@@ -19,6 +19,25 @@ export interface TitleButtonRectPayload {
   decorHidden: boolean;
 }
 
+export interface WindowEnvPayload {
+  deviceType: string;
+  inFreeWindowMode: boolean;
+  windowStatus: number;
+  decorHidden: boolean;
+}
+
+export interface PointerDevicePayload {
+  hasPointerDevice: boolean;
+  hasMouseOrTouchpad: boolean;
+}
+
+export interface DragRegionRectPayload {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface LocaleEntryPayload {
   languageTag: string;
   languageCode: string;
@@ -50,6 +69,12 @@ export interface InitialStatePayload {
   nativeBottomInset?: number;
   titleButtonRect?: TitleButtonRectPayload;
   icpFilingNo?: string;
+  deviceType?: string;
+  inFreeWindowMode?: boolean;
+  windowStatus?: number;
+  decorHidden?: boolean;
+  hasPointerDevice?: boolean;
+  hasMouseOrTouchpad?: boolean;
 }
 
 export interface LegalDocumentSheetStatePayload {
