@@ -48,6 +48,10 @@ import {
 } from './harmony-home-overlay-inset'
 import { InsideHarmonyModalContext } from './harmony-modal'
 import { useRouteShown } from './harmony-route-shown'
+import {
+  isStackPopTransitionActive,
+  POP_TAB_BAR_REVEAL_DELAY_MS
+} from './harmony-stack-transition-state'
 
 export { HOME_RAIL_MIN_HEIGHT, homeTabBarHeight, useHomeTabLabels, type HomeTabBadges }
 
@@ -287,6 +291,10 @@ function MobileHomeTabBarImpl(
     !blockingModal
 
   const lastSentTabBarJsonRef = useRef<string>('')
+  const prevNativeVisibleRef = useRef<boolean | null>(null)
+  const popRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const holdingPopRevealRef = useRef<boolean>(false)
+  const latestTabBarPayloadRef = useRef<HarmonyBottomTabBarState | null>(null)
 
   const fullBleedBottom = useNativeImmersiveBar && hostCtx.focused
 
@@ -318,15 +326,54 @@ function MobileHomeTabBarImpl(
       tabs: nativeTabs,
       fullBleedBottom
     }
-    try {
-      const serialized = JSON.stringify(payload)
-      if (serialized !== lastSentTabBarJsonRef.current) {
-        lastSentTabBarJsonRef.current = serialized
-        nativeBridge.setBottomTabBarJson(serialized)
+    latestTabBarPayloadRef.current = payload
+
+    const sendPayload = (nextPayload: HarmonyBottomTabBarState) => {
+      try {
+        const serialized = JSON.stringify(nextPayload)
+        if (serialized !== lastSentTabBarJsonRef.current) {
+          lastSentTabBarJsonRef.current = serialized
+          nativeBridge.setBottomTabBarJson(serialized)
+        }
+      } catch {
+        // Ignore bridge serialization errors
       }
-    } catch {
-      // Ignore bridge serialization errors
     }
+
+    const prevVisible = prevNativeVisibleRef.current
+    prevNativeVisibleRef.current = nativeVisible
+
+    if (!nativeVisible) {
+      if (popRevealTimerRef.current !== null) {
+        clearTimeout(popRevealTimerRef.current)
+        popRevealTimerRef.current = null
+      }
+      holdingPopRevealRef.current = false
+      sendPayload(payload)
+      return
+    }
+
+    if (prevVisible === false && isStackPopTransitionActive()) {
+      if (popRevealTimerRef.current !== null) {
+        clearTimeout(popRevealTimerRef.current)
+      }
+      holdingPopRevealRef.current = true
+      popRevealTimerRef.current = setTimeout(() => {
+        popRevealTimerRef.current = null
+        holdingPopRevealRef.current = false
+        const latest = latestTabBarPayloadRef.current
+        if (latest && latest.visible) {
+          sendPayload(latest)
+        }
+      }, POP_TAB_BAR_REVEAL_DELAY_MS)
+      return
+    }
+
+    if (holdingPopRevealRef.current) {
+      return
+    }
+
+    sendPayload(payload)
   }, [useNativeImmersiveBar, nativeBridge, nativeVisible, fullBleedBottom, colorScheme, nativeTabs])
 
   useEffect(() => {
@@ -334,6 +381,13 @@ function MobileHomeTabBarImpl(
       return
     }
     return () => {
+      if (popRevealTimerRef.current !== null) {
+        clearTimeout(popRevealTimerRef.current)
+        popRevealTimerRef.current = null
+      }
+      holdingPopRevealRef.current = false
+      prevNativeVisibleRef.current = null
+      latestTabBarPayloadRef.current = null
       lastSentTabBarJsonRef.current = ''
       try {
         nativeBridge.setBottomTabBarJson(

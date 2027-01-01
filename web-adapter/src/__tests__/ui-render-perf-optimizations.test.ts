@@ -271,14 +271,15 @@ describe('P0/P1 UI & Rendering Performance Optimizations', () => {
         win: win as unknown as EventTarget
       })
 
-      expect(WARMUP_INITIAL_DELAY_MS).toBeGreaterThanOrEqual(2000)
+      expect(WARMUP_INITIAL_DELAY_MS).toBeGreaterThanOrEqual(1200)
+      expect(WARMUP_INITIAL_DELAY_MS).toBeLessThanOrEqual(1500)
 
-      // User scrolls at t = 1800ms (just before initial timer at 2200ms)
-      nowMs = 1800
+      // User scrolls at t = 1000ms (just before initial timer at 1400ms)
+      nowMs = 1000
       for (const cb of listeners.get('scroll') ?? []) {
         cb()
       }
-      await vi.advanceTimersByTimeAsync(2200)
+      await vi.advanceTimersByTimeAsync(1400)
       expect(ran).toEqual([]) // paused due to recent scroll!
 
       // Still quiet-waiting while hidden

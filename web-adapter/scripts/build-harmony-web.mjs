@@ -1078,6 +1078,16 @@ function harmonyResolvePlugin(routes, sharedModules = [], anchoredLazyModules = 
         }
         return undefined
       })
+      build.onResolve({ filter: /^\.\.?\/views\/NativeStackView$/ }, (args) => {
+        if (
+          /[\\/]expo-router[\\/]build[\\/]react-navigation[\\/]native-stack[\\/]/.test(
+            args.importer
+          )
+        ) {
+          return { path: resolve(adapterDir, 'src/shims/harmony-native-stack-view.tsx') }
+        }
+        return undefined
+      })
 
       // 7. Reanimated / Gesture Handler web clean entries + HarmonyOS AppState bridge
       build.onResolve({ filter: /^react-native-reanimated$/ }, () => ({
@@ -1586,6 +1596,8 @@ function assertCoreShimInjection(metafile) {
     'web-adapter/src/shims/harmony-nav-bar.tsx',
     'web-adapter/src/shims/harmony-mobile-home-tab-header.tsx',
     'web-adapter/src/shims/harmony-expo-safe-area-provider.tsx',
+    'web-adapter/src/shims/harmony-native-stack-view.tsx',
+    'web-adapter/src/shims/harmony-stack-transition-state.ts',
     'web-adapter/src/shims/harmony-modal-focus-trap.tsx',
     'web-adapter/src/shims/harmony-websocket-payload-bytes.ts',
     'web-adapter/src/shims/harmony-generation-store-file-system.ts'
@@ -1615,7 +1627,8 @@ function assertCoreShimInjection(metafile) {
     'react-native-web/dist/exports/AccessibilityInfo/index.js',
     'react-native-web/dist/exports/Keyboard/index.js',
     'react-native-web/dist/exports/Share/index.js',
-    'react-native-web/dist/exports/RefreshControl/index.js'
+    'react-native-web/dist/exports/RefreshControl/index.js',
+    'expo-router/build/react-navigation/native-stack/views/NativeStackView.js'
   ]
   for (const suffix of forbiddenLeaks) {
     const leaked = allInputKeys.filter((k) => k.endsWith(suffix))
@@ -1886,11 +1899,24 @@ async function main() {
   const LOCALE_CATALOG_INPUT_RE = /(?:^|[\\/])src[\\/]i18n[\\/]locales[\\/][^\\/]+\.json$/
   const OPTIONAL_HEAVY_ENGINE_INPUT_RE =
     /(?:^|[\\/])(?:@xterm[\\/]|mermaid-page-renderer|pele[\\/]|katex[\\/]dist[\\/]katex)/
+  const SESSION_WARM_ENTRY_RE =
+    /(?:^|[\\/])(?:h[\\/]_layout\.tsx|h[\\/]\[hostId\][\\/](?:session[\\/]\[worktreeId\]|group[\\/]\[groupId\]|shared[\\/]\[environmentId\][\\/]\[sessionId\])\.(?:web\.)?tsx)$/
   const IDLE_PRECOMPILE_MAX_CHUNKS = 4
-  const IDLE_PRECOMPILE_MAX_BYTES = 4 * 1024 * 1024
+  const IDLE_PRECOMPILE_MAX_BYTES = 4.5 * 1024 * 1024
   const outputByBasename = new Map(
     Object.entries(result.metafile.outputs).map(([outPath, info]) => [basename(outPath), info])
   )
+  const sessionClosureBasenames = new Set()
+  for (const [outPath, info] of Object.entries(result.metafile.outputs)) {
+    if (info.entryPoint && SESSION_WARM_ENTRY_RE.test(info.entryPoint)) {
+      for (const reachable of entryStaticClosure(result.metafile, outPath)) {
+        const reachableBase = basename(reachable)
+        if (!closureBasenames.has(reachableBase)) {
+          sessionClosureBasenames.add(reachableBase)
+        }
+      }
+    }
+  }
   const isIdleCoreCandidate = (assetPath) => {
     if (!isScriptOutput(assetPath)) return false
     const base = basename(assetPath)
@@ -1910,7 +1936,12 @@ async function main() {
   let idlePrecompileBytes = 0
   for (const asset of [...manifestAssets]
     .filter((a) => isIdleCoreCandidate(a.path))
-    .sort((a, b) => b.bytes - a.bytes)) {
+    .sort((a, b) => {
+      const aSession = sessionClosureBasenames.has(basename(a.path)) ? 1 : 0
+      const bSession = sessionClosureBasenames.has(basename(b.path)) ? 1 : 0
+      if (aSession !== bSession) return bSession - aSession
+      return b.bytes - a.bytes
+    })) {
     if (idlePrecompilePaths.length >= IDLE_PRECOMPILE_MAX_CHUNKS) break
     if (
       idlePrecompilePaths.length > 0 &&
@@ -1921,6 +1952,38 @@ async function main() {
     idlePrecompilePaths.push(asset.path)
     idlePrecompileBytes += asset.bytes
   }
+  const REQUIRED_WARMUP_ROUTES = [
+    './h/_layout.tsx',
+    './h/[hostId]/session/[worktreeId].tsx',
+    './h/[hostId]/group/[groupId].tsx',
+    './h/[hostId]/shared/[environmentId]/[sessionId].tsx'
+  ]
+  const collectedRouteKeys = new Set(routes.map((r) => r.key))
+  const missingWarmupRoutes = REQUIRED_WARMUP_ROUTES.filter((key) => !collectedRouteKeys.has(key))
+  if (missingWarmupRoutes.length > 0) {
+    throw new Error(
+      `[build-harmony-web] Core session warmup route(s) missing from route table: ${missingWarmupRoutes.join(', ')}`
+    )
+  }
+  if (idlePrecompilePaths.length === 0) {
+    throw new Error('[build-harmony-web] idlePrecompilePaths must be non-empty')
+  }
+  const XTERM_INPUT_RE = /(?:^|[\\/])@xterm[\\/]/
+  const xtermInPrecompile = idlePrecompilePaths.filter((assetPath) => {
+    const metaOut = outputByBasename.get(basename(assetPath))
+    return Object.keys(metaOut?.inputs ?? {}).some((i) => XTERM_INPUT_RE.test(i))
+  })
+  if (xtermInPrecompile.length > 0) {
+    throw new Error(
+      `[build-harmony-web] idlePrecompilePaths must not contain @xterm chunks: ${xtermInPrecompile.join(', ')}`
+    )
+  }
+  console.log(
+    `[build-harmony-web] idlePrecompilePaths (${idlePrecompilePaths.length} chunks, ${(idlePrecompileBytes / 1024).toFixed(1)} KB, sessionClosure=${sessionClosureBasenames.size}): ${idlePrecompilePaths.join(', ')}`
+  )
+  console.log(
+    `[build-harmony-web] Anti-drift gates OK (${REQUIRED_WARMUP_ROUTES.length} warmup routes matched, ${idlePrecompilePaths.length} precompile chunks with 0 xterm, 0 NativeStackView.js leak)`
+  )
 
   const manifest = {
     schemaVersion: 2,

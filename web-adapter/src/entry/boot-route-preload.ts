@@ -101,10 +101,12 @@ export async function preloadBootRoutes(rawPathname: string): Promise<void> {
   ])
 }
 
-const COMMON_WARM_PATTERNS = [
+export const COMMON_WARM_PATTERNS = [
+  '/h/[hostId]/session/[worktreeId]',
+  '/h/[hostId]/group/[groupId]',
+  '/h/[hostId]/shared/[environmentId]/[sessionId]',
   '/settings',
   '/h/[hostId]',
-  '/h/[hostId]/session/[worktreeId]',
   '/pair-scan',
   '/pair'
 ]
@@ -118,9 +120,9 @@ const SECONDARY_WARM_PATTERNS = [
   '/about'
 ]
 
-export const WARMUP_INITIAL_DELAY_MS = 2200
-export const WARMUP_INTER_CHUNK_DELAY_MS = 350
-export const WARMUP_INTERACTION_QUIET_MS = 1200
+export const WARMUP_INITIAL_DELAY_MS = 1400
+export const WARMUP_INTER_CHUNK_DELAY_MS = 280
+export const WARMUP_INTERACTION_QUIET_MS = 750
 export const WARMUP_IDLE_TIMEOUT_MS = 2000
 export const WARMUP_MIN_IDLE_REMAINING_MS = 8
 

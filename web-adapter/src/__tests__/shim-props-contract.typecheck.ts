@@ -11,6 +11,7 @@ import type {
 import type { NavBar as UpstreamNavBar } from '../../../orca-upstream/mobile/src/components/nav-bar/NavBar'
 import type { BottomSearchBar as UpstreamBottomSearchBar } from '@orca-upstream-bottom-search-bar'
 import type { MobileHomeTabHeader as UpstreamMobileHomeTabHeader } from '../../../orca-upstream/mobile/src/home/tabs/MobileHomeTabHeader'
+import type { NativeStackView as UpstreamNativeStackView } from 'expo-router/build/react-navigation/native-stack/views/NativeStackView'
 import type * as UpstreamGlassSurface from '../../../orca-upstream/mobile/src/components/glass/glass-surface'
 
 // Local HarmonyOS shims replacing upstream UI components
@@ -29,6 +30,7 @@ import type { BottomSearchBar as HarmonyBottomSearchBar } from '../shims/harmony
 import type { NavBar as HarmonyNavBar } from '../shims/harmony-nav-bar'
 import type { MobileHomeTabHeader as HarmonyMobileHomeTabHeader } from '../shims/harmony-mobile-home-tab-header'
 import type HarmonyMobileOnboardingRoute from '../shims/harmony-mobile-onboarding-route'
+import type { NativeStackView as HarmonyNativeStackView } from '../shims/harmony-native-stack-view'
 import type * as HarmonyGlassSurface from '../shims/harmony-glass-surface'
 
 /**
@@ -124,6 +126,12 @@ export type _MobileOnboardingRouteContract = AssertTrue<
   AssertShimCoversUpstream<
     UpstreamMobileOnboardingRouteProps,
     ComponentProps<typeof HarmonyMobileOnboardingRoute>
+  >
+>
+export type _NativeStackViewContract = AssertTrue<
+  AssertShimCoversUpstream<
+    ComponentProps<typeof UpstreamNativeStackView>,
+    ComponentProps<typeof HarmonyNativeStackView>
   >
 >
 export type _GlassSurfaceContract = AssertTrue<
